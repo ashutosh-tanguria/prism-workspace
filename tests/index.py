@@ -32,3 +32,15 @@ with tempfile.TemporaryDirectory() as root:
     refresh()
     assert db.execute("SELECT count(*) FROM docs").fetchone()[0] == 399
     assert len(db.execute(query, ('"coastal"*',)).fetchall()) == 38
+    # Unchanged rows must never consume the next batch. Symlinks stay excluded.
+    for i in range(410):
+        (folder / f"extra-{i}.txt").write_text("additional record")
+    (folder / "link.md").symlink_to(folder / "1.md")
+    refresh()
+    assert db.execute("SELECT count(*) FROM docs").fetchone()[0] == 799
+    refresh()
+    assert db.execute("SELECT count(*) FROM docs").fetchone()[0] == 809
+    (folder / "1.md").unlink()
+    (folder / "1.md").symlink_to(folder / "2.md")
+    refresh()
+    assert db.execute("SELECT count(*) FROM docs").fetchone()[0] == 808

@@ -239,7 +239,7 @@ Drag-and-drop. | Not implemented | —
 Open With integration. | Not implemented | —
 Adjacent-file navigation. | In progress | —
 Archive support. | Not implemented | —
-Actual content indexing. | In progress | —
+Actual content indexing. | In progress | ui/index.h · text, DOCX and PDF matched. Improve coverage and navigation.
 Filename/path search. | In progress | —
 Current-document search. | In progress | —
 Spaces and notes search. | In progress | —
@@ -247,7 +247,7 @@ Annotation search. | In progress | —
 Command palette. | Not implemented | —
 Search-result snippets. | In progress | —
 Direct result-location navigation. | In progress | —
-Incremental indexing and stale-result cleanup. | In progress | —
+Incremental indexing and stale-result cleanup. | In progress | tests/index.py · 809 files, two batches and symlink replacement passed. Add failed-item cursor and stronger identity.
 
 ## K. Project Fluid — exceptional UI (4) · `ui/style.h`
 

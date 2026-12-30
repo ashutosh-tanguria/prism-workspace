@@ -273,7 +273,7 @@ static gboolean search_refresh(void *x) {
                 while (sqlite3_step(r) == SQLITE_ROW) {
                     const char *p = (const char *)sqlite3_column_text(r, 0);
                     GStatBuf st;
-                    if ((ext && !g_str_has_suffix(p, ext)) || g_lstat(p, &st) ||
+                    if ((ext && !g_str_has_suffix(p, ext)) || g_lstat(p, &st) || !S_ISREG(st.st_mode) ||
                         st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec !=
                             sqlite3_column_int64(r, 2))
                         continue;
@@ -325,7 +325,7 @@ static void index_done(GtkNativeDialog *n, int response, Shell *s) {
 static void index_choose(W *w, Spot *z) {
     Shell *s = z->s;
     GtkFileChooserNative *n =
-        gtk_file_chooser_native_new("Index up to 400 supported files in one folder", GTK_WINDOW(s->win),
+        gtk_file_chooser_native_new("Index up to 400 new or changed files in one folder", GTK_WINDOW(s->win),
                                     GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "Index locally", "Cancel");
     ON(n, "response", index_done, s);
     dismiss(w);

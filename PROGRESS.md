@@ -56,3 +56,7 @@ Genesis checks passed chained arithmetic, precedence, dependent recalculation, r
 ### Zenith · richer native exchange
 
 Extended DOCX to two heading levels, one of bold, italic, underline or strikethrough per run, and explicit page breaks. PPTX speaker notes now export with the slides. Optimized installed worker passed the multi-page DOCX and revised notes fixture without LibreOffice. Independent readers reopened all three formats. The native path still lacks images, tables, complex styling, full slide layouts, typed spreadsheet values and general formula compatibility. Added focused Office CI coverage. Remote CI unverified.
+
+### Zenith · incremental Spotlight
+
+Replaced repeated FTS path scans with one folder-scoped pass and rowid deletion. Unchanged records no longer consume the 400-change batch. Pinned regular file descriptors across plain text, PDF and ZIP readers. Limited Office XML scanning to 16 MiB. tests/index.py passed 400 → 399 → 799 → 809 → 808 documents, including symlink replacement. Separate synthetic DOCX and PDF both matched Quarterly. Debug FTS first query 1.277 ms, warm median 0.521 ms, excluding UI. Refresh remains opt-in, nonrecursive and mtime based. Repeated unreadable inputs can still consume batch slots.
