@@ -1,6 +1,8 @@
 package io.prism.pocket
 
 import android.content.SharedPreferences
+import android.os.SystemClock
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.horizontalScroll
@@ -45,22 +47,45 @@ fun Notebook(prefs: SharedPreferences) {
               catch (_: Exception) { "Could not save a copy. Choose a writable folder." }
         }
     }
+    fun addNote(value: String) {
+        if (ids.size >= 100) {
+            message = "This notebook has reached its 100-note limit."
+            return
+        }
+        val key = "note." + UUID.randomUUID()
+        ids = listOf(key) + ids
+        prefs.edit().putString("notebook.ids", ids.joinToString(","))
+            .putString(key, value).putString("notebook.active", key).apply()
+        id = key
+        archived = false
+        query = ""
+        message = ""
+    }
+    val importText = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    requireNotNull(resolver.openInputStream(uri)).use(::readNote)
+                }
+                addNote(text)
+            } catch (e: CancellationException) { throw e }
+              catch (_: Exception) { message = "Choose a readable UTF-8 text file up to 65,536 characters." }
+        }
+    }
     val visible = remember(ids, query, archived, revision) {
         ids.filter { prefs.getBoolean("archive.$it", false) == archived &&
             (query.isBlank() || read(it).contains(query, ignoreCase = true)) }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick = { archived = !archived; query = "" }) {
-            Text(if (archived) "Back to notes" else "Archive")
-        }
-        Button(enabled = ids.size < 100, onClick = {
-            val key = "note." + UUID.randomUUID()
-            ids = listOf(key) + ids
-            prefs.edit().putString("notebook.ids", ids.joinToString(",")).apply()
-            archived = false
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = {
+            archived = !archived
             query = ""
-            select(key)
-        }) { Text("New note") }
+            ids.firstOrNull { prefs.getBoolean("archive.$it", false) == archived }?.let { select(it) }
+        }) { Text(if (archived) "Back to notes" else "Archive") }
+        TextButton(enabled = ids.size < 100, onClick = {
+            importText.launch(arrayOf("text/plain", "text/markdown"))
+        }) { Text("Import text") }
+        Button(enabled = ids.size < 100, onClick = { addNote("") }) { Text("New note") }
     }
     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
         label = { Text(if (archived) "Search archived notes" else "Search notes") })
@@ -72,17 +97,46 @@ fun Notebook(prefs: SharedPreferences) {
     }
     if (visible.isEmpty()) Text(if (query.isBlank()) "No notes here" else "No matching notes")
     if (id in visible && query.isBlank()) key(id) {
-        var body by remember { mutableStateOf(read(id)) }
+        val history = remember { NoteHistory(read(id)) }
+        var body by remember { mutableStateOf(history.text) }
+        val recoveryKey = "notebook.previous.$id"
+        fun persist(previous: String?) {
+            body = history.text
+            val editor = prefs.edit().putString(id, body)
+            if (previous != null) editor.putString(recoveryKey, previous)
+            editor.apply()
+            revision++
+            message = ""
+        }
+        if (!archived) {
+            var preview by remember { mutableStateOf<String?>(null) }
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                TextButton(enabled = history.canUndo, onClick = { persist(history.replay(false)) }) { Text("Undo") }
+                TextButton(enabled = history.canRedo, onClick = { persist(history.replay(true)) }) { Text("Redo") }
+                TextButton(enabled = prefs.contains(recoveryKey), onClick = {
+                    preview = prefs.getString(recoveryKey, null)
+                }) { Text("Previous version") }
+            }
+            preview?.let { prior ->
+                AlertDialog(onDismissRequest = { preview = null },
+                    title = { Text("Previous version") },
+                    text = { Text(prior.ifEmpty { "Empty note" }, maxLines = 10, overflow = TextOverflow.Ellipsis) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            persist(history.edit(prior, SystemClock.elapsedRealtime(), separate = true))
+                            preview = null
+                        }) { Text("Restore version") }
+                    },
+                    dismissButton = { TextButton(onClick = { preview = null }) { Text("Cancel") } })
+            }
+        }
         OutlinedTextField(body, {
-            if (it.length <= 65536 || it.length < body.length) {
-                body = it
-                prefs.edit().putString(id, it).apply()
-                revision++
-                message = ""
+            if (it.length <= NOTE_LIMIT || it.length < body.length) {
+                persist(history.edit(it, SystemClock.elapsedRealtime()))
             } else message = "Note limit reached. Start a new note."
         }, Modifier.fillMaxWidth(), minLines = 6, maxLines = 16, readOnly = archived,
             label = { Text(if (archived) "Archived note" else "First line becomes the title") })
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
                 prefs.edit().putBoolean("archive.$id", !archived).apply()
                 revision++
