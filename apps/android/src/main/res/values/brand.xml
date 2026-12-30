@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">PRISM</string>
+    <color name="obsidian">#151219</color>
+    <style name="PrismBase" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch</item>
+        <item name="android:statusBarColor">@color/obsidian</item>
+        <item name="android:navigationBarColor">@color/obsidian</item>
+    </style>
+    <style name="Prism" parent="PrismBase"/>
+</resources>

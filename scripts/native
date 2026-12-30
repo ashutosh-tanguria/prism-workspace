@@ -6,6 +6,6 @@ if test -d .dev/usr/include; then
 else
  flags=($(pkg-config --cflags gtk4 gtksourceview-5 sqlite3 libarchive json-c))
 fi
-xxd -i -n prism_svg assets/io.prism.Workspace.svg >"$OUT_DIR/icon.c"
+xxd -i -n prism_svg assets/prism-premium.svg >"$OUT_DIR/icon.c"
 xxd -i -n prism_css assets/material.css >>"$OUT_DIR/icon.c"
 gcc -D_GNU_SOURCE -fPIC -O2 -Wall -Werror=implicit-function-declaration -Wno-deprecated-declarations "${flags[@]}" -include "$OUT_DIR/icon.c" -ffunction-sections -fdata-sections -c "${PRISM_SOURCE:-ui/main.c}" -o "$OUT_DIR/native.o"

@@ -9,7 +9,12 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 install -Dm755 target/release/prism "$stage/usr/bin/prism"
-install -Dm644 assets/io.prism.Workspace.svg "$stage/usr/share/icons/hicolor/scalable/apps/io.prism.Workspace.svg"
+scripts/icons
+for size in 16 24 32 48 64 128 256 512; do
+ icon="${size}x${size}/apps/io.prism.Workspace.png"
+ install -Dm644 ".dev/icons/$icon" "$stage/usr/share/icons/hicolor/$icon"
+done
+install -Dm644 assets/prism-premium.svg "$stage/usr/share/icons/hicolor/scalable/apps/io.prism.Workspace.svg"
 install -Dm644 packaging/io.prism.Workspace.desktop "$stage/usr/share/applications/io.prism.Workspace.desktop"
 install -Dm644 packaging/io.prism.Workspace.xml "$stage/usr/share/mime/packages/io.prism.Workspace.xml"
 docs="$stage/usr/share/doc/prism"

@@ -114,7 +114,8 @@ static void home_page(Shell *s, gboolean spaces) {
     clear(b);
     W *r = box(0, 10);
     APP(b, r);
-    APP(r, wide(title(spaces ? "Spaces" : "Home", "headline")));
+    APP(r, brand_mark(48));
+    APP(r, wide(title(spaces ? "Spaces" : "PRISM", "headline")));
     if (!spaces && gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs)))
         line_button(r, s, "go-next-symbolic", "Open tabs", "Tabs", "glass");
     line_button(r, s, "list-add-symbolic", "Create", "Create", "primary");

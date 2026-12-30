@@ -1,3 +1,5 @@
+<img src="assets/prism-premium.svg" alt="PRISM" width="96" />
+
 # PRISM
 
 A native local workspace for Linux with an experimental Android companion. Version 0.1.0 is for evaluation. Keep independent copies of important files.
@@ -19,7 +21,7 @@ The package installs the prism command, desktop entry, icon, .prism MIME definit
 
 Open files with Ctrl+O, create with Ctrl+N and search with Ctrl+K. Use Ctrl+Shift+F for Focus or F9 / Ctrl+Shift+Z for Pure. Power User settings offer alternate Ctrl+Shift+G / Y bindings. F11 toggles fullscreen independently. F10 or the top edge reveals navigation. Escape dismisses temporary controls and restores the previous mode.
 
-For a PDF, use Page Up / Down, Ctrl+F to load searchable words, Enter to find and drag across words for actions. Text access requires Poppler and an embedded text layer. Ctrl+Shift+A opens the ink palette. Its settings control ink, layer and docking. Lasso delete removes strokes whose starting point lies inside the loop. Annotations are stored locally. The design-copy button transfers the displayed page and ink to a raster artboard.
+Reading options switch between single, continuous and two-page views. Search and drawing return to a single page. For a PDF, use Page Up / Down, Ctrl+F to load searchable words, Enter to find and drag across words for actions. Text access requires Poppler and an embedded text layer. Ctrl+Shift+A opens the ink palette. Its settings control ink, layer and docking. Lasso delete removes strokes whose starting point lies inside the loop. Annotations are stored locally. The design-copy button transfers the displayed page and ink to a raster artboard.
 
 Genesis saves local projects under Spaces. Export .prism for editable interchange. PDF and PNG are rendered copies. Use a new destination for each export. A conflicting save leaves the project dirty. Export a separate editable copy before closing.
 
@@ -27,7 +29,7 @@ Genesis saves local projects under Spaces. Export .prism for editable interchang
 
 |Input|Native workflow|Limits or dependency|
 |---|---|---|
-|PDF|Single-page preview, word search, local markup, marked page, page restoration, fit and zoom|Poppler and qpdf. No secure redaction, certificate signing or standard embedded ink export|
+|PDF|Single, continuous and two-page reading, word search, local markup, marked page, page restoration, fit and zoom|Poppler and qpdf. No secure redaction, certificate signing or standard embedded ink export|
 |PDF Studio|Merge, extract, reorder, insert, replace, rotate, compress, render, extract text|Select two PDFs in tab order for insert or replace. The second entire file goes before or replaces the indicated page in the first|
 |DOCX, PPTX, XLSX, ODT, ODP, ODS|Optional conversion to PDF preview, selected XML text indexing|LibreOffice and isolation requirements apply. No native Office fidelity or editable round trip|
 |Markdown, TXT, JSON, source|GtkSourceView editing, search, local drafts, Markdown preview and JSON formatting|First 2 MiB preview for large inputs. Invalid UTF-8 opens read-only|

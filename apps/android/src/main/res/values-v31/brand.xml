@@ -1,0 +1,6 @@
+<resources>
+    <style name="Prism" parent="PrismBase">
+        <item name="android:windowSplashScreenBackground">@color/obsidian</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/prism</item>
+    </style>
+</resources>

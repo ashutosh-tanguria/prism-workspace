@@ -7,7 +7,7 @@ Use a separate branch and small Conventional Commits. Include a reproducible exa
 Use modern stable Rust with edition 2024, Bash, GCC, xxd, pkg-config and the development libraries below. Package names are for Ubuntu. Install dependencies only on a machine you manage.
 
 ```sh
-sudo apt install build-essential pkg-config xxd libgtk-4-dev libgtksourceview-5-dev libarchive-dev libjson-c-dev libsqlite3-dev libssl-dev qpdf poppler-utils python3-pil desktop-file-utils
+sudo apt install build-essential pkg-config xxd libgtk-4-dev libgtksourceview-5-dev libarchive-dev libjson-c-dev libsqlite3-dev libssl-dev qpdf poppler-utils python3-pil python3-gi gir1.2-rsvg-2.0 desktop-file-utils
 cargo build --locked
 cargo run --locked -- path/to/file.pdf
 cargo fmt --check
@@ -19,6 +19,10 @@ bash scripts/package
 ```
 
 A normal checkout uses pkg-config. The ignored .dev/usr tree is an optional local header override. Package generation targets Ubuntu amd64 and needs Python 3, desktop-file-utils, dpkg-deb and the locked Cargo packages cached. Tests use temporary directories. Connect tests open loopback sockets. The optional native paint test runs with PRISM_TEST_SOURCE=tests/paint.c bash tests/genesis on a display. For desktop QA set temporary XDG_DATA_HOME and XDG_CONFIG_HOME before launch. Use an isolated display for tests/bench.py with xdotool and the three local sample files named by that script.
+
+## Brand assets
+
+The sole source is [prism-premium.svg](assets/prism-premium.svg). Run scripts/icons using Python 3, PyGObject, librsvg introspection and Pillow before packaging. Commit the generated Android PNG resources with any official source revision. The DEB includes the scalable SVG and eight raster sizes. The native title bar, About dialog and Home use the embedded SVG.
 
 ## Extension points
 

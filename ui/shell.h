@@ -521,13 +521,13 @@ static Shell *window(void) {
     gtk_window_set_titlebar(GTK_WINDOW(w), h);
 #define left(w) gtk_header_bar_pack_start(GTK_HEADER_BAR(h), w)
 #define right(w) gtk_header_bar_pack_end(GTK_HEADER_BAR(h), w)
-    g_autoptr(GBytes) svg = g_bytes_new_static(prism_svg, prism_svg_len);
-    g_autoptr(GdkTexture) logo = gdk_texture_new_from_bytes(svg, NULL);
-    W *mark = logo ? gtk_image_new_from_paintable(GDK_PAINTABLE(logo))
-                   : icon("application-x-executable-symbolic");
-    gtk_image_set_pixel_size(GTK_IMAGE(mark), 26);
-    left(mark);
-    left(title("PRISM", "brand"));
+    gtk_window_set_icon_name(GTK_WINDOW(w), "io.prism.Workspace");
+    W *brand = btn(NULL, NULL, "About PRISM", about_prism, s);
+    W *lockup = box(0, 7);
+    APP(lockup, brand_mark(28));
+    APP(lockup, title("PRISM", "brand"));
+    gtk_button_set_child(GTK_BUTTON(brand), lockup);
+    left(brand);
     left(cmd(NULL, s, "sidebar-show-symbolic", "Cycle sidebar   F6", "Sidebar"));
     left(cmd(NULL, s, "go-previous-symbolic", "Previous folder", "Back"));
     left(cmd(NULL, s, "go-next-symbolic", "Next folder", "Forward"));
@@ -710,6 +710,7 @@ int desktop(int argc, char **argv) {
                      "user_version=1",
                      NULL, NULL, NULL))
         return 1;
+    g_set_application_name("PRISM");
     app = gtk_application_new("io.prism.Workspace", G_APPLICATION_HANDLES_COMMAND_LINE);
     ON(app, "command-line", launch, NULL);
     int code = g_application_run(G_APPLICATION(app), argc, argv);

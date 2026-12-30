@@ -153,6 +153,25 @@ static gboolean sheet_keys(GtkEventControllerKey *c, guint k, guint code, GdkMod
     }
     return FALSE;
 }
+static GdkTexture *brand_texture(void) {
+    static GdkTexture *texture;
+    if (!texture) {
+        g_autoptr(GBytes) svg = g_bytes_new_static(prism_svg, prism_svg_len);
+        texture = gdk_texture_new_from_bytes(svg, NULL);
+    }
+    return texture;
+}
+static W *brand_mark(int size) {
+    W *image = gtk_image_new_from_paintable(GDK_PAINTABLE(brand_texture()));
+    gtk_image_set_pixel_size(GTK_IMAGE(image), size);
+    return image;
+}
+static void about_prism(W *w, Shell *s) {
+    gtk_show_about_dialog(GTK_WINDOW(s->win), "program-name", "PRISM", "version",
+                          "0.1.0 · Experimental", "logo", brand_texture(), "comments",
+                          "Beautiful by default. Invisible when needed. Powerful on demand.",
+                          "license-type", GTK_LICENSE_GPL_3_0, NULL);
+}
 static W *dialog(Shell *s, const char *title, int x, int y) {
     W *w = cl(gtk_window_new(), "sheet");
     gtk_window_set_title(GTK_WINDOW(w), title);

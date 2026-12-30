@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <title>PRISM — Obsidian Prism</title>
+  <defs>
+    <linearGradient id="tile" x1="50" y1="22" x2="450" y2="490" gradientUnits="userSpaceOnUse"><stop stop-color="#29242E"/><stop offset=".48" stop-color="#1A1720"/><stop offset="1" stop-color="#110F15"/></linearGradient>
+    <radialGradient id="ambient" cx="0" cy="0" r="1" gradientTransform="translate(254 113) rotate(90) scale(342 270)" gradientUnits="userSpaceOnUse"><stop stop-color="#87627E" stop-opacity=".22"/><stop offset="1" stop-color="#87627E" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rim" x1="24" y1="20" x2="478" y2="490" gradientUnits="userSpaceOnUse"><stop stop-color="#FFF4EF" stop-opacity=".43"/><stop offset=".45" stop-color="#AA8FA6" stop-opacity=".12"/><stop offset="1" stop-color="#BFA5BD" stop-opacity=".27"/></linearGradient>
+    <linearGradient id="silver" x1="121" y1="337" x2="263" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#967BAE"/><stop offset=".44" stop-color="#D7BEDD"/><stop offset="1" stop-color="#FFF3E9"/></linearGradient>
+    <linearGradient id="violet" x1="258" y1="109" x2="402" y2="381" gradientUnits="userSpaceOnUse"><stop stop-color="#EAD4F4"/><stop offset=".38" stop-color="#A490C6"/><stop offset="1" stop-color="#51446D"/></linearGradient>
+    <linearGradient id="rose" x1="110" y1="374" x2="394" y2="324" gradientUnits="userSpaceOnUse"><stop stop-color="#87566C"/><stop offset=".5" stop-color="#D99A9D"/><stop offset="1" stop-color="#F1CBB7"/></linearGradient>
+    <linearGradient id="inner" x1="176" y1="199" x2="338" y2="341" gradientUnits="userSpaceOnUse"><stop stop-color="#F8E5E8" stop-opacity=".64"/><stop offset="1" stop-color="#B19ACE" stop-opacity=".1"/></linearGradient>
+    <clipPath id="tileClip"><rect x="16" y="16" width="480" height="480" rx="112"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#tile)"/>
+  <g clip-path="url(#tileClip)"><rect x="16" y="16" width="480" height="480" fill="url(#ambient)"/></g>
+  <rect x="17" y="17" width="478" height="478" rx="111" stroke="url(#rim)" stroke-width="2"/>
+  <!-- Three interlocking optical facets, with a real open triangular aperture. -->
+  <g stroke-linejoin="round">
+    <path d="M245 104 Q256 85 267 104 L296 154 L174 365 H117 Q100 365 108 350 Z" fill="url(#silver)"/>
+    <path d="M267 104 L405 350 Q414 365 396 365 H338 L216 154 Z" fill="url(#violet)"/>
+    <path d="M117 365 H396 Q414 365 405 350 L376 300 H136 L108 350 Q100 365 117 365 Z" fill="url(#rose)"/>
+    <!-- Beveled optical edges give the mark depth without bitmap effects. -->
+    <path d="M245 104 Q256 85 267 104 L281 128 L252 127 L123 350 H108 Z" fill="#FFF7F0" fill-opacity=".22"/>
+    <path d="M267 104 L405 350 L376 350 L246 124 Z" fill="#EAD5FF" fill-opacity=".21"/>
+    <path d="M117 365 H396 Q414 365 405 350 H108 Q100 365 117 365 Z" fill="#3C203F" fill-opacity=".20"/>
+    <!-- Crisp folds and aperture edges. -->
+    <path d="M216 154 L245 104 Q256 85 267 104 L296 154" stroke="#FFF3F6" stroke-opacity=".52" stroke-width="1.7"/>
+    <path d="M216 154 L300 300 M376 300 L405 350" stroke="#F5DFFC" stroke-opacity=".39" stroke-width="1.7"/>
+    <path d="M296 154 L212 300 M136 300 H376" stroke="url(#inner)" stroke-width="1.7"/>
+    <path d="M174 365 L212 300" stroke="#F8E4E7" stroke-opacity=".42" stroke-width="1.7"/>
+  </g>
+</svg>

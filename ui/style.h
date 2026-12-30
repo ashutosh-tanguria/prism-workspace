@@ -288,9 +288,9 @@ static void settings(Shell *s) {
     gtk_notebook_append_page(GTK_NOTEBOOK(n), scroll(a), gtk_label_new("Appearance"));
     W *sample = cl(box(0, 12), "glass");
     APP(a, sample);
-    APP(sample, pad(cl(gtk_image_new_from_icon_name("applications-graphics-symbolic"), "accent"), 12));
+    APP(sample, pad(brand_mark(40), 10));
     APP(sample, wide(cl(label("Appearance Studio"), "title")));
-    APP(sample, pad(cl(label("Live preview"), "accent"), 14));
+    btn(sample, NULL, "About PRISM", about_prism, s);
     setting(a, s, "Theme", "material-theme", 0, 0, 0);
     setting(a, s, "Material", "glass-mode", 0, 0, 0);
     APP(a, cl(label(composite() ? "Native alpha available • no compositor blur"
