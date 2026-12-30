@@ -6,3 +6,6 @@ Prefer short-lived workers over loading Office and PDF engines into the UI. Dire
 
 ## Project Liquid Glass
 Host GTK 4.22 renders semantic palette tokens and gradients via GSK. Soft Glass uses composited in-app materials. GDK queries alpha and compositing support for optional Native alpha. No portable GTK desktop blur radius is assumed. Solid mode avoids the ambient gradient. GTK stack separates Home, Files and tabbed content so browsing does not consume document width. User-triggered content indexing uses system SQLite FTS5 to avoid another search runtime.
+
+## Genesis
+Use a shared versioned JSON page model for documents, slides, artboards and sheets. Separate style tokens for exported content and application chrome. Cairo and Pango render visible pages and PDF surfaces. Project data lives under its own SQLite key. Import creates an independent editable copy. No scripting, linked content execution or executable template plugins.

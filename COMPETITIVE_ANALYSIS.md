@@ -20,3 +20,8 @@ Source samples pinned below. License column uses GitHub repository license detec
 |[Syncthing](https://github.com/syncthing/syncthing/blob/522e01711/lib/protocol/bep_fileinfo.go)|Explicit block sizes in file metadata.|Reference for future resume. Whole-file transfer simpler initially.|MPL-2.0|
 
 Remaining comparative work includes alternative Office fidelity, larger file-manager, media, sync and drawing surveys, dependency and advisory audits, mobile rendering benchmarks and physical accessibility tests.
+
+## Genesis decisions
+- [LibreOffice Writer flow frames](https://github.com/LibreOffice/core/blob/master/sw/source/core/layout/flowfrm.cxx) (MPL-2.0 file header) and [Scribus text frames](https://github.com/scribusproject/scribus/blob/master/scribus/pageitem_textframe.cpp) (mixed historical GPL notices) separate frame layout from text content. Reference only. Avoid claiming their page fidelity.
+- [Pango Layout](https://docs.gtk.org/Pango/class.Layout.html) documents paragraph layout and line measurement. [Cairo PDF](https://www.cairographics.org/manual/cairo-PDF-Surfaces.html) supports page sizing and streaming. Adopt installed libraries for the same typographic layout on screen and in export.
+- [IronCalc](https://github.com/ironcalc/IronCalc) advertises MIT and Apache licensing. Consider after a size and interoperability audit. The initial sheet evaluator has deliberately limited syntax. [pyHanko](https://github.com/py-pdf/pyHanko) would add a Python toolchain and a trust-policy dependency. No cryptographic signing UI until validated. No benchmarks or broad compatibility conclusions from this survey.

@@ -4,7 +4,7 @@ def test(args):
  for i in range(6):
   start=time.monotonic()
   p=sp.Popen([sys.argv[1],*args],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
-  while sp.run(['xdotool','search','--onlyvisible','--pid',str(p.pid),'--name','^PRISM$'],stdout=sp.DEVNULL).returncode:
+  while sp.run(['xdotool','search','--onlyvisible','--all','--pid',str(p.pid),'--name','^PRISM$'],stdout=sp.DEVNULL).returncode:
    assert time.monotonic()-start<10; time.sleep(.006)
   times.append(round(1000*(time.monotonic()-start)))
   if i==5:
