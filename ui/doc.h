@@ -284,6 +284,7 @@ static void delete_cache(void *data) {
 }
 static void reset_selection(Doc *);
 static void render(Doc *d) {
+    flow_single(d);
     reset_selection(d);
     g_clear_object(&d->original);
     gtk_picture_set_paintable(GTK_PICTURE(d->pic), NULL);
@@ -304,12 +305,20 @@ static void office_ready(Doc *d, const char *path) {
     d->pdf = g_strdup(path);
     render(d);
 }
-static void page(W *w, Doc *d) {
-    int n = d->number + (EQ(gtk_widget_get_tooltip_text(w), "Previous") ? -1 : 1);
+static void turn_page(Doc *d, int dir) {
+    Flow *f = d->flow;
+    if (f && f->columns) {
+        flow_move(f, floor(f->row) + dir, 0);
+        return;
+    }
+    int n = d->number + dir;
     if (d->pdf && n >= 1 && (!d->count || n <= d->count)) {
         d->number = n;
         render(d);
     }
+}
+static void page(W *w, Doc *d) {
+    turn_page(d, EQ(gtk_widget_get_tooltip_text(w), "Previous") ? -1 : 1);
 }
 #include "pdf_text.h"
 static void reset_selection(Doc *d) {
@@ -355,8 +364,10 @@ static void picture(Doc *d) {
     APP(r, d->strip);
     W *frame = ink_frame(d);
     APP(r, wide(frame));
-    if (pdf)
+    if (pdf) {
         pdf_attach(d, frame);
+        flow_attach(d, r, frame);
+    }
     if (EQ(d->kind, "Office")) {
         S(out) = scratch("pdf");
         job(d->s, d, "office", out, (char *[]){d->path, NULL}, office_ready);

@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <signal.h>
+#include <fcntl.h>
 #define W GtkWidget
 #define BOX GTK_BOX
 #define APP(b, x) gtk_box_append(BOX(b), x)
@@ -24,7 +25,7 @@ typedef struct {
     guint draft;
     int number, serial, count;
     W *strip, *list, *export;
-    void *ink, *text;
+    void *ink, *text, *flow;
     GHashTable *cache;
     gboolean dirty, pin;
     double zoom;
@@ -291,6 +292,7 @@ typedef struct json_object J;
 #define push json_object_array_add
 #define jd json_object_new_double
 #define encode(o) json_object_to_json_string_ext(o, JSON_C_TO_STRING_PLAIN)
+static void flow_switch(Doc *, int);
 #include "ink.h"
 static const char *symbol(const char *);
 static void project_open(Shell *, const char *);

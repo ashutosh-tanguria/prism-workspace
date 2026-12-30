@@ -1,4 +1,6 @@
 static void render(Doc *);
+static char *reading_key(Doc *, const char *);
+#include "flow.h"
 static void zoom_apply(Doc *d) {
     if (!d->surface)
         return;
@@ -20,7 +22,11 @@ static void resized_reader(GtkAdjustment *a, GParamSpec *p, Doc *d) { zoom_apply
 static void zoom_step(Doc *d, int k) {
     d->fit_width = k == 2;
     d->zoom = k && k != 2 ? CLAMP(d->zoom + k * .25, 1, 5) : 1;
-    zoom_apply(d);
+    Flow *f = d->flow;
+    if (f && f->columns)
+        flow_move(f, f->row, 0);
+    else
+        zoom_apply(d);
 }
 static void reader_invert(Doc *d) {
     GdkTexture *src = d->original;
@@ -64,14 +70,19 @@ static char *reading_key(Doc *d, const char *type) {
 static void reader_action(W *w, Shell *s) {
     Doc *d = current(s);
     if (!d || !d->pic)
-
         return;
     const char *a = gtk_widget_get_tooltip_text(w);
     if (EQ(a, "Fit width"))
         zoom_step(d, 2);
     else if (EQ(a, "Invert / original")) {
         d->invert = !d->invert;
-        reader_invert(d);
+        Flow *f = d->flow;
+        if (f && f->columns)
+            gtk_widget_queue_draw(f->area);
+        else
+            reader_invert(d);
+    } else if (d->pdf && (EQ(a, "Continuous") || EQ(a, "Two pages") || EQ(a, "Single page"))) {
+        flow_switch(d, EQ(a, "Two pages") ? 2 : EQ(a, "Continuous") ? 1 : 0);
     } else if (d->pdf) {
         S(k) = reading_key(d, "bookmark");
         if (EQ(a, "Mark page")) {
@@ -99,6 +110,11 @@ static void reader_options(W *b, Shell *s, gboolean pdf) {
     btn(v, NULL, "Fit width", reader_action, s);
     btn(v, NULL, "Invert / original", reader_action, s);
     if (pdf) {
+        W *layouts = box(0, 2);
+        APP(v, layouts);
+        btn(layouts, NULL, "Single page", reader_action, s);
+        btn(layouts, NULL, "Continuous", reader_action, s);
+        btn(layouts, NULL, "Two pages", reader_action, s);
         W *r = box(0, 4);
         APP(v, r);
         btn(r, NULL, "Mark page", reader_action, s);

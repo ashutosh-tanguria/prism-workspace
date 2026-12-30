@@ -249,11 +249,7 @@ static void action(Shell *s, const char *a) {
         int mode = EQ(a, "Focus") ? FOCUS : PURE;
         view_mode(s, s->zen == mode ? NORMAL : mode);
     } else if (d && d->pdf && (EQ(a, "Previous page") || EQ(a, "Next page"))) {
-        int n = d->number + (EQ(a, "Next page") ? 1 : -1);
-        if (n >= 1 && (!d->count || n <= d->count)) {
-            d->number = n;
-            render(d);
-        }
+        turn_page(d, EQ(a, "Previous page") ? -1 : 1);
     } else if (d && d->pic && (EQ(a, "Smaller") || EQ(a, "Larger") || EQ(a, "Fit page"))) {
         zoom_step(d, EQ(a, "Smaller") ? -1 : EQ(a, "Larger") ? 1 : 0);
     } else if (EQ(a, "Up")) {

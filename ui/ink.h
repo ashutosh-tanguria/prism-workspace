@@ -13,7 +13,7 @@ typedef struct {
     Doc *d;
     W *layer;
     J *lines, *active;
-    double x, y, w, h, sx, sy;
+    double x, y, w, h, sx, sy, aspect;
     char *key;
 } Ink;
 static void ink_release(void *p) {
@@ -55,7 +55,7 @@ static void ink_draw(GtkDrawingArea *area, cairo_t *c, int w, int h, void *data)
     GdkPaintable *p = gtk_picture_get_paintable(GTK_PICTURE(i->d->pic));
     if (!p || !i->lines)
         return;
-    double ratio = gdk_paintable_get_intrinsic_aspect_ratio(p);
+    double ratio = i->aspect ? i->aspect : gdk_paintable_get_intrinsic_aspect_ratio(p);
     if (ratio <= 0)
         return;
     i->w = MIN(w, h * ratio);

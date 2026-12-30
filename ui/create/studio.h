@@ -586,17 +586,41 @@ static void project_open(Shell *s, const char *p) {
     GStatBuf st;
     S(data) = NULL;
     gsize size = 0;
-    if (g_lstat(p, &st) || !S_ISREG(st.st_mode) || st.st_size > 33554432 ||
-        !g_file_get_contents(p, &data, &size, NULL)) {
+    int fd = g_open(p, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0);
+    if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        st.st_size > PROJECT_LIMIT) {
+        if (fd >= 0)
+            close(fd);
         msg(s, "Cannot read PRISM file (32 MiB limit)");
         return;
     }
+    data = g_malloc(st.st_size + 1);
+    while (size <= (gsize)st.st_size) {
+        ssize_t n = read(fd, data + size, st.st_size + 1 - size);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        size += n;
+    }
+    close(fd);
+    if (size != (gsize)st.st_size) {
+        msg(s, "Project changed while reading");
+        return;
+    }
+    data[size] = 0;
     S(name) = g_path_get_basename(p);
     S(k) = F("Project:%s · %lld", name, (long long)g_get_real_time());
     studio_open(s, k, parse_project(data, size), NULL);
 }
 
 static void design_copy(W *w, Doc *d) {
+    Flow *f = d->flow;
+    if (f && f->columns) {
+        flow_switch(d, 0);
+        msg(d->s, "Single page restored • choose Design again when ready");
+        return;
+    }
     GdkPaintable *p = GDK_PAINTABLE(d->original);
     if (!GDK_IS_TEXTURE(p)) {
         msg(d->s, "Wait for the page to render");

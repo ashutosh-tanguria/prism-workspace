@@ -141,6 +141,8 @@ static void ink_end(GtkGestureDrag *g, double x, double y, Ink *i) {
     ink_store(i);
 }
 static void palette_toggle(W *w, Ink *i) {
+    if (i->d->flow && !gtk_widget_get_visible(i->palette))
+        flow_switch(i->d, 0);
     gboolean show = !gtk_widget_get_visible(i->palette);
     gtk_widget_set_visible(i->palette, show);
     gtk_widget_set_can_target(i->layer, show);

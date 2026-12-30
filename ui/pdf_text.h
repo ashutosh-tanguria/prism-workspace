@@ -122,6 +122,7 @@ static void words_ready(Doc *d, const char *path) {
     pdf_find(t->query, t);
 }
 static void pdf_search(Doc *d) {
+    flow_switch(d, 0);
     PdfText *t = d->text;
     gtk_widget_show(t->search);
     gtk_widget_grab_focus(t->query);
