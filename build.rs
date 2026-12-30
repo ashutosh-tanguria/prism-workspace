@@ -22,6 +22,7 @@ fn main() {
         "gdk_pixbuf-2.0.so.0",
         "sqlite3.so.0",
         "cairo.so.2",
+        "poppler-glib.so.8",
         "pangocairo-1.0.so.0",
         "pango-1.0.so.0",
         "archive.so.13",

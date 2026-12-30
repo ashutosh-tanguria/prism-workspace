@@ -55,7 +55,9 @@ static int unpack(char **v) {
     return code != ARCHIVE_EOF || (f && fclose(f));
 }
 static int index_dir(const char *);
+#include "pdf_worker.h"
 int codec(int argc, char **v) {
+    if (argc == 2 && !strcmp(v[0], "--pdf-worker")) return pdf_worker(v[1]);
     if (argc == 3 && !strcmp(v[0], "index"))
         return index_dir(v[2]);
     if (!strcmp(v[0], "list") || !strcmp(v[0], "extract"))

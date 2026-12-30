@@ -13,7 +13,12 @@ typedef struct {
 } Leaf;
 typedef struct {
     Doc *d;
-    W *area, *single;
+    W *area, *single, *rail;
+    GtkAdjustment *scroll;
+    GSubprocess *worker;
+    gboolean busy, fallback, syncing;
+    guint idle;
+    gint64 input_time;
     Leaf leaves[FLOW_SLOTS];
     double *ratios, *offsets;
     int ratio_count, rows, columns, width, height;
@@ -31,9 +36,12 @@ static void drop_leaf(Leaf *l) {
 }
 static void flow_free(gpointer p) {
     Flow *f = p;
+    if (f->idle) g_source_remove(f->idle);
     if (f->load) g_source_remove(f->load);
     if (f->save) g_source_remove(f->save);
     for (int j = 0; j < FLOW_SLOTS; j++) drop_leaf(&f->leaves[j]);
+    if (f->worker) g_subprocess_force_exit(f->worker);
+    g_clear_object(&f->worker);
     g_free(f->ratios);
     g_free(f->offsets);
     g_free(f);
@@ -94,6 +102,10 @@ static void flow_move(Flow *f, double y, double pan) {
     f->y = prism_clamp(y, 0, f->offsets[f->rows] - f->height);
     double maxpan = MAX(0., (f->width * f->d->zoom - f->width) / 2);
     f->pan = CLAMP(pan, -maxpan, maxpan);
+    if (g_getenv("PRISM_PROFILE") && !f->input_time) f->input_time = g_get_monotonic_time();
+    f->syncing = TRUE;
+    gtk_adjustment_configure(f->scroll,f->y,0,MAX(f->height,f->offsets[f->rows]),48,f->height*.9,f->height);
+    f->syncing = FALSE;
     int first = 1 + f->columns * prism_row_at(f->offsets, f->rows, f->y + MIN(32., f->height / 4.));
     if (f->y >= f->offsets[f->rows] - f->height - 1 && f->y > 0)
         first = f->d->count;
@@ -153,13 +165,32 @@ static void flow_trim(Flow *f, Leaf *keep) {
     }
 }
 // Decode immutable preview pixels off the GTK thread, then publish through a weak owner.
-typedef struct { GWeakRef owner; char *path; } LeafDecode;
+typedef struct { GWeakRef owner; char *path; GSubprocess *worker; int page, edge; gint64 start; } LeafDecode;
 static void leaf_decode_free(gpointer p) {
     LeafDecode *r = p;
-    g_weak_ref_clear(&r->owner); g_free(r->path); g_free(r);
+    g_clear_object(&r->worker); g_weak_ref_clear(&r->owner); g_free(r->path); g_free(r);
 }
 static void leaf_decode_thread(GTask *task, gpointer source, gpointer data, GCancellable *cancel) {
     LeafDecode *r = data;
+    if (r->worker) {
+        GInputStream *in = g_subprocess_get_stdout_pipe(r->worker);
+        GOutputStream *out = g_subprocess_get_stdin_pipe(r->worker);
+        S(cmd) = F("%d %d\n", r->page, r->edge);
+        int dims[2];
+        gsize n;
+        cairo_surface_t *s = NULL;
+        if (g_output_stream_write_all(out,cmd,strlen(cmd),NULL,NULL,NULL) &&
+            g_input_stream_read_all(in,dims,sizeof dims,&n,NULL,NULL) && n == sizeof dims &&
+            dims[0]>0 && dims[1]>0 && MAX(dims[0],dims[1]) == r->edge) {
+            s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,dims[0],dims[1]);
+            gsize bytes = cairo_image_surface_get_stride(s)*dims[1];
+            if (cairo_surface_status(s) || !g_input_stream_read_all(in,cairo_image_surface_get_data(s),bytes,&n,NULL,NULL) || n != bytes)
+                g_clear_pointer(&s,cairo_surface_destroy);
+            else cairo_surface_mark_dirty(s);
+        }
+        g_task_return_pointer(task,s,(GDestroyNotify)cairo_surface_destroy);
+        return;
+    }
     g_autoptr(GdkPixbuf) pix = gdk_pixbuf_new_from_file(r->path, NULL);
     g_unlink(r->path);
     cairo_surface_t *image = NULL;
@@ -190,6 +221,13 @@ static void leaf_decode_thread(GTask *task, gpointer source, gpointer data, GCan
     }
     g_task_return_pointer(task, image, image ? (GDestroyNotify)cairo_surface_destroy : NULL);
 }
+static gboolean flow_retire(gpointer data) {
+    Flow *f = data;
+    f->idle = 0;
+    if (f->worker) g_subprocess_force_exit(f->worker);
+    g_clear_object(&f->worker);
+    return G_SOURCE_REMOVE;
+}
 static void leaf_decoded(GObject *source, GAsyncResult *result, gpointer data) {
     GTask *task = G_TASK(result);
     LeafDecode *request = g_task_get_task_data(task);
@@ -198,11 +236,22 @@ static void leaf_decoded(GObject *source, GAsyncResult *result, gpointer data) {
     Doc *d = owner ? g_object_get_data(owner, "doc") : NULL;
     if (!d || !d->flow || !gtk_widget_get_root(d->root)) { if (image) cairo_surface_destroy(image); return; }
     Flow *f = d->flow;
+    if (request->worker && request->worker == f->worker) {
+        f->busy = FALSE;
+        f->idle = g_timeout_add_seconds(45,flow_retire,f);
+        if (g_getenv("PRISM_PROFILE")) g_printerr("page=%d edge=%d ready_us=%ld\n",
+            request->page, request->edge, (long)(g_get_monotonic_time()-request->start));
+        if (!image) {
+            f->fallback = TRUE;
+            g_subprocess_force_exit(f->worker);
+            g_clear_object(&f->worker);
+        }
+    }
     for (int j = 0; j < FLOW_SLOTS; j++) {
         Leaf *l = &f->leaves[j];
         if (!EQ(l->pending, request->path)) continue;
         l->decoding = FALSE;
-        l->failed = !image;
+        l->failed = !image && !request->worker;
         if (image) { g_clear_pointer(&l->image, cairo_surface_destroy); l->image = image; image = NULL;
             l->resolution = l->requested_resolution; }
         g_clear_pointer(&l->pending, g_free);
@@ -230,6 +279,16 @@ static void leaf_ready(Doc *d, const char *path) {
     if (!wanted) { g_unlink(path); return; }
     LeafDecode *r = g_new0(LeafDecode, 1);
     r->path = g_strdup(path); g_weak_ref_init(&r->owner, d->root);
+    if (f->worker && !f->fallback) {
+        r->worker = g_object_ref(f->worker);
+        if (f->idle) { g_source_remove(f->idle); f->idle = 0; }
+        f->busy = TRUE;
+        r->start = g_get_monotonic_time();
+        for (int j=0; j<FLOW_SLOTS; j++) {
+            Leaf *l = &f->leaves[j];
+            if (EQ(l->pending,path)) { r->page=l->number; r->edge=l->requested_resolution; break; }
+        }
+    }
     GTask *task = g_task_new(NULL, NULL, leaf_decoded, NULL);
     g_task_set_task_data(task, r, leaf_decode_free);
     g_task_run_in_thread(task, leaf_decode_thread);
@@ -238,6 +297,7 @@ static void leaf_ready(Doc *d, const char *path) {
 static gboolean flow_load(gpointer data) {
     Flow *f = data; f->load = 0;
     if (!f->columns || !f->offsets || !f->rows || !gtk_widget_get_mapped(f->area)) return G_SOURCE_REMOVE;
+    if (f->busy) return G_SOURCE_REMOVE;
     int pending = 0;
     int first = prism_row_at(f->offsets, f->rows, f->y) * f->columns + 1;
     int last = MIN(f->d->count, (prism_row_at(f->offsets, f->rows, f->y + f->height) + 1) * f->columns);
@@ -259,10 +319,16 @@ static gboolean flow_load(gpointer data) {
         Leaf *l = flow_leaf(f, page, TRUE);
         if (!l || l->pending || l->failed) continue;
         double h = flow_height(f, page);
-        int target = MIN(per_page_limit, CLAMP((int)ceil(MAX(h, h * flow_ratio(f, page)) * 1.2 / 256.) * 256, 256, 2400));
+        int target = MIN(per_page_limit, CLAMP((int)ceil(MAX(h, h * flow_ratio(f, page)) * 1.2 / 256.) * 256, 256, 4096));
         if (l->image && l->resolution >= target * .75) continue;
         l->requested_resolution = target;
         l->pending = scratch("png");
+        if (!f->fallback) {
+            if (!f->worker) f->worker = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE,
+                NULL,"/proc/self/exe","--pdf-worker",f->d->pdf,NULL);
+            if (f->worker) { leaf_ready(f->d,l->pending); break; }
+            f->fallback = TRUE;
+        }
         S(n) = F("%d", page);
         S(size) = F("%d", target);
         job(f->d->s, f->d, "flow-render", l->pending, (char *[]){f->d->pdf, n, size, NULL}, leaf_ready);
@@ -272,7 +338,7 @@ static gboolean flow_load(gpointer data) {
 }
 static void flow_schedule(Flow *f) {
     if (f->columns && !f->load && gtk_widget_get_mapped(f->area))
-        f->load = g_timeout_add(f->pinching ? 110 : 30, flow_load, f);
+        f->load = g_timeout_add(f->pinching ? 90 : 8, flow_load, f);
 }
 static void flow_pdf_selection(Doc *, cairo_t *, int, int, int);
 static void flow_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, gpointer data) {
@@ -318,17 +384,28 @@ static void flow_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, gpoi
             cairo_restore(c);
         }
     }
+    if (f->input_time) {
+        g_printerr("draw_us=%ld\n",(long)(g_get_monotonic_time()-f->input_time));
+        f->input_time = 0;
+    }
     if (missing) flow_schedule(f);
 }
 static void flow_zoom_at(Flow *f, double zoom, double x, double y) {
     if (!f->offsets || !f->rows) return;
     int row = prism_row_at(f->offsets, f->rows, f->y + y);
-    double frac = (f->y + y - f->offsets[row]) / MAX(1., f->offsets[row + 1] - f->offsets[row]);
+    double local = f->y + y - f->offsets[row] - 6.;
     double old = f->d->zoom;
     f->d->zoom = CLAMP(zoom, .35, 5.);
     flow_layout(f, f->width, f->height);
     double pan = (f->pan - (x - f->width / 2.)) * f->d->zoom / old + x - f->width / 2.;
-    flow_move(f, f->offsets[row] + frac * (f->offsets[row + 1] - f->offsets[row]) - y, pan);
+    flow_move(f, f->offsets[row] + 6. + local * f->d->zoom / old - y, pan);
+}
+static void flow_tap(GtkGestureClick *g, int n, double x, double y, Flow *f) {
+    if (n == 2) flow_zoom_at(f, f->d->zoom > 1.05 ? 1. : 2., x, y);
+}
+static void flow_scroll_changed_proxy(GtkAdjustment *adj, W *a) {
+    Flow *f = g_object_get_data(G_OBJECT(a),"flow");
+    if (!f->syncing && f->columns) flow_move(f, gtk_adjustment_get_value(adj), f->pan);
 }
 static gboolean flow_wheel(GtkEventControllerScroll *ctrl, double x, double y, Flow *f) {
     double scale = gtk_event_controller_scroll_get_unit(ctrl) == GDK_SCROLL_UNIT_WHEEL ? 90 : 1;
@@ -363,7 +440,7 @@ static void flow_single(Doc *d) {
     if (!f || !f->columns) return;
     f->columns = 0;
     if (f->save) { g_source_remove(f->save); f->save = 0; flow_save(f); }
-    gtk_widget_hide(f->area); gtk_widget_show(f->single);
+    gtk_widget_hide(f->rail); gtk_widget_hide(f->area); gtk_widget_show(f->single);
     for (int j = 0; j < FLOW_SLOTS; j++) {
         if (f->leaves[j].pending) cancel_preview(f->leaves[j].pending);
         drop_leaf(&f->leaves[j]);
@@ -379,7 +456,7 @@ static void flow_switch(Doc *d, int columns) {
         f->aspect = CLAMP(gdk_paintable_get_intrinsic_aspect_ratio(GDK_PAINTABLE(d->original)), .01, 100.);
         Ink *i = d->ink;
         if (gtk_widget_get_visible(i->palette)) palette_toggle(NULL, i);
-        gtk_widget_hide(f->single); gtk_widget_show(f->area);
+        gtk_widget_hide(f->single); gtk_widget_show(f->rail); gtk_widget_show(f->area);
     }
     f->columns = columns; f->pan = 0;
     gtk_widget_grab_focus(f->area);
@@ -393,6 +470,11 @@ static void flow_default(Doc *d) {
         if (pref("continuous-default", 1)) { d->fit_width = TRUE; flow_switch(d, 1); }
     }
 }
+static void flow_resize(GtkDrawingArea *area, int width, int height, Flow *f) {
+    if (!f->columns || width < 2 || height < 2) return;
+    flow_layout(f,width,height);
+    flow_move(f,f->y,f->pan);
+}
 static void flow_attach(Doc *d, W *row, W *single) {
     Flow *f = d->flow = g_new0(Flow, 1);
     f->single = single; f->d = d; f->aspect = .707;
@@ -401,9 +483,17 @@ static void flow_attach(Doc *d, W *row, W *single) {
     APP(row, wide(grow(a))); gtk_widget_hide(a);
     g_object_set_data_full(G_OBJECT(a), "flow", f, flow_free);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a), flow_draw, f, NULL);
+    ON(a,"resize",flow_resize,f);
     GtkEventController *ctrl = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
     ON(ctrl, "scroll", flow_wheel, f); gtk_widget_add_controller(a, ctrl);
-    GtkGesture *g = gtk_gesture_drag_new();
+    f->scroll = gtk_adjustment_new(0,0,1,48,1,1);
+    f->rail = gtk_scrollbar_new(GTK_ORIENTATION_VERTICAL,f->scroll);
+    APP(row,f->rail); gtk_widget_hide(f->rail);
+    g_signal_connect_object(f->scroll,"value-changed",G_CALLBACK(flow_scroll_changed_proxy),a,0);
+    GtkGesture *g = gtk_gesture_click_new();
+    ON(g,"pressed",flow_tap,f);
+    gtk_widget_add_controller(a,GTK_EVENT_CONTROLLER(g));
+    g = gtk_gesture_drag_new();
     ON(g, "drag-begin", flow_press, f); ON(g, "drag-update", flow_drag, f);
     gtk_widget_add_controller(a, GTK_EVENT_CONTROLLER(g));
     g = gtk_gesture_zoom_new();

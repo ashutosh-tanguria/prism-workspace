@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential xxd pkg-config libgtk-4-dev libgtksourceview-5-dev libarchive-dev libjson-c-dev libsqlite3-dev libssl-dev qpdf poppler-utils python3-pil python3-gi gir1.2-rsvg-2.0 desktop-file-utils
+          sudo apt-get install -y build-essential xxd pkg-config libpoppler-glib-dev libgtk-4-dev libgtksourceview-5-dev libarchive-dev libjson-c-dev libsqlite3-dev libssl-dev qpdf poppler-utils python3-pil python3-gi gir1.2-rsvg-2.0 desktop-file-utils
       - run: /usr/bin/python3 scripts/icons
       - run: cargo fmt --check && cargo build --locked
       - run: bash tests/refinement

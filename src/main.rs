@@ -553,6 +553,10 @@ fn main() {
                 std::process::exit(1)
             }
         }
+        Some("--pdf-worker") if a.len() == 3 => {
+            limit();
+            std::process::exit(native(&a[1..], false))
+        }
         Some("--version") => println!("PRISM 0.1.0"),
         Some("--help") => println!(
             "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\nmerge pages insert replace rotate compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr mp3 wav"
