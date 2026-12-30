@@ -10,7 +10,7 @@ Earlier test host lacked Office and FFmpeg; dependency availability must be dete
 
 ## Handoff
 - Xvfb produced transient GTK zero-width warnings on Zen changes. Portal/file chooser integration unverified. Peek return and spreadsheet focus fixes need retest. Earlier sheet screenshot showed formulas after focus loss.
-- Authoring is a partial source-and-preview editor. Sheets are 8×20 with limited direct numeric formulas. Imported projects are separate copies. Raster artboards lose selectable source content. No verified PDF redaction or certificate signing.
+- Authoring is a partial source-and-preview editor. Sheets are 8×20 with chained arithmetic and five range functions. Imported projects are separate copies. Raster artboards lose selectable source content. No verified PDF redaction or certificate signing.
 - Search indexing is manual and capped. Connect is one-file LAN only. Historical early-stage status: superseded by prior baseline verification in docs/VERIFICATION.md. New Velocity source has not received full runtime or package verification.
 
 ## Velocity validation gates

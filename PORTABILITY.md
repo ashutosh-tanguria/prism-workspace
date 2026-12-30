@@ -7,7 +7,7 @@
 | Debian, Mint, Arch, Fedora | Linux adapter candidate | No | None | None |
 | Windows, macOS, iOS | Portable library candidate only | No | None | None |
 
-Run `cargo test --locked --no-default-features --lib` to exercise the Rust CSV, JSON, sheet and PR1 validation boundary without GTK, OpenSSL or a Linux SDK. This checks separation on the host only. Pocket implements the wire format independently. See [PR1](docs/CONNECT_PROTOCOL.md).
+Run `cargo test --locked --no-default-features --lib` to exercise the Rust CSV, JSON, OOXML, sheet and PR1 validation boundary without GTK, OpenSSL or a Linux SDK. This checks separation on the host only. Pocket implements the wire format independently. See [PR1](docs/CONNECT_PROTOCOL.md).
 
 The desktop feature selects the Linux host. Its adapter owns resource limits, secure file opening, no-replace publication, disconnect polling and sandboxed Office execution. It restricts Office discovery to trusted executables mounted inside the namespace. Missing sandbox capability fails closed. The shell obtains its executable from Rust and data and temporary directories from GLib.
 

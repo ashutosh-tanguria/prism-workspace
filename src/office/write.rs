@@ -95,6 +95,31 @@ fn sheet(p: &Value) -> Result<String> {
         r#"<worksheet xmlns="{NS}/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#
     ))
 }
+fn notes(w: &mut PackageWriter, i: usize, raw: &str) -> Result<()> {
+    if raw.is_empty() {
+        return Ok(());
+    }
+    if raw.len() > 16384 {
+        return Err("Notes exceed 16 KiB".into());
+    }
+    let mut paras = String::new();
+    for line in escape(raw)?.split('\n') {
+        paras += &format!("<a:p><a:r><a:t>{line}</a:t></a:r></a:p>")
+    }
+    w.links(
+        &format!("ppt/slides/_rels/slide{i}.xml.rels"),
+        &link(
+            1,
+            "notesSlide",
+            &format!("../notesSlides/notesSlide{i}.xml"),
+        ),
+    )?;
+    w.links(
+        &format!("ppt/notesSlides/_rels/notesSlide{i}.xml.rels"),
+        &link(1, "slide", &format!("../slides/slide{i}.xml")),
+    )?;
+    w.part(&format!("ppt/notesSlides/notesSlide{i}.xml"),"presentationml.notesSlide",&format!(r#"<p:notes xmlns:p="{NS}/presentationml/2006/main" xmlns:a="{NS}/drawingml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>{paras}</p:txBody></p:sp></p:spTree></p:cSld></p:notes>"#))
+}
 pub fn export(input: &Path, output: &Path) -> Result<()> {
     if input.metadata()?.len() > 32 << 20 {
         return Err("Project too large".into());
@@ -127,8 +152,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                     body += r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#
                 }
                 for line in value.split('\n') {
-                    body +=
-                        &format!(r#"<w:p><w:r><w:t xml:space="preserve">{line}</w:t></w:r></w:p>"#)
+                    body += &super::word::paragraph(line);
                 }
             }
             1 => {
@@ -137,6 +161,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                     paragraphs +=
                         &format!(r#"<a:p><a:r><a:rPr sz="2400"/><a:t>{line}</a:t></a:r></a:p>"#)
                 }
+                notes(&mut w, i, p["notes"].as_str().unwrap_or(""))?;
                 let path = format!("slides/slide{i}.xml");
                 links += &link(i, "slide", &path);
                 body += &format!(r#"<p:sldId id="{}" r:id="rId{i}"/>"#, 255 + i);
@@ -196,6 +221,13 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
             )
         }
     };
+    if kind == 0 {
+        w.links(
+            "word/_rels/document.xml.rels",
+            &link(1, "styles", "styles.xml"),
+        )?;
+        w.part("word/styles.xml","wordprocessingml.styles",&format!(r#"<w:styles xmlns:w="{NS}/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style></w:styles>"#))?;
+    }
     w.part(path, ty, &data)?;
     w.links("_rels/.rels", &link(1, "officeDocument", path))?;
     let types = w.types.clone() + "</Types>";

@@ -52,3 +52,7 @@ Genesis checks passed chained arithmetic, precedence, dependent recalculation, r
 - Ubuntu user-local DEB extraction matched the optimized binary. Refreshed launcher and shortcut. DOCX Edit copy, rendered body, typed changes and previous-version recovery passed with isolated XDG state. Fixed temporary import names. Installed XLSX demonstrated 4 → 8 → 15 and 10 → 20 → 33 after editing A1. Formula inspection and sheet title are visible in the grid. Both focused suites passed.
 - Android offline release signed with existing local key, compared certificate before adb install -r, pulled identical installed APK. Activity start 1092 ms. Spaces showed the existing notebook. Archive and restore passed. Search, multi-note persistence and SAF export still need device tests. No physical multitouch test.
 - Local Downloads contain prism_0.1.0-zenith_amd64.deb, PRISM-Pocket-zenith.apk and PRISM-zenith.sha256. No system elevation, public APK or stable release.
+
+### Zenith · richer native exchange
+
+Extended DOCX to two heading levels, one of bold, italic, underline or strikethrough per run, and explicit page breaks. PPTX speaker notes now export with the slides. Optimized installed worker passed the multi-page DOCX and revised notes fixture without LibreOffice. Independent readers reopened all three formats. The native path still lacks images, tables, complex styling, full slide layouts, typed spreadsheet values and general formula compatibility. Added focused Office CI coverage. Remote CI unverified.

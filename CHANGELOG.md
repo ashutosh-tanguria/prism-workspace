@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased • Zenith
+
+- Import editable DOCX headings and emphasis, slide text and notes, and small XLSX workbooks. Export new OOXML packages with a limited feature set.
+- Recalculate chained formulas and open the previous saved project as a copy.
+- Search, archive, restore and export local Pocket notes.
+
+
 ## Unreleased • Omni
 
 - Reuse an isolated Poppler renderer for continuous reading. Added a right rail, fixed page-gap zoom drift and restored partial-page positions.

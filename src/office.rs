@@ -195,7 +195,7 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     let mut pages = vec![];
     let kind = match node.tag_name().name() {
         "document" => {
-            pages.push(page(&paragraphs(node, 65536)?));
+            pages = word::read(node)?;
             0
         }
         "presentation" | "workbook" => {
@@ -274,5 +274,6 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     File::create(output)?.write_all(&serde_json::to_vec(&project)?)?;
     Ok(())
 }
+mod word;
 mod write;
 pub use write::export;

@@ -359,7 +359,7 @@ static void native_ready(Doc *d, const char *path) {
     if (g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
         project_open(d->s, path, d->path);
         g_unlink(path);
-        msg(d->s, "Editable copy • Text and cells only • Original unchanged");
+        msg(d->s, "Editable copy • Check formatting and missing objects • Original unchanged");
     }
     if (!d->pdf)
         office_retry(NULL, d);
@@ -422,7 +422,7 @@ static void picture(Doc *d) {
         if (g_str_has_suffix(lower, ".docx") || g_str_has_suffix(lower, ".pptx") ||
             g_str_has_suffix(lower, ".xlsx")) {
             W *edit = btn(b, NULL, "Edit copy", native_edit, d);
-            gtk_widget_set_tooltip_text(edit, "Import text or A1:H20 cells. Layout, pictures, charts and styles are omitted.");
+            gtk_widget_set_tooltip_text(edit, "Import text, speaker notes or A1:H20 cells. Pictures, charts and complex styles are omitted.");
         }
         W *notice = d->engine_error = cl(pad(box(1, 8), 12), "glass");
         gtk_box_insert_child_after(BOX(d->root), notice, d->bar);

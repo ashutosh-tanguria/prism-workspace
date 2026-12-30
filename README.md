@@ -38,7 +38,7 @@ Genesis saves local projects under Spaces. Export .prism for editable interchang
 |---|---|---|
 |PDF|Single, continuous and two-page reading, word search, local markup, marked page, page restoration, fit and zoom|Poppler and qpdf. No secure redaction, certificate signing or standard embedded ink export|
 |PDF Studio|Merge, extract, reorder, insert, replace, rotate, compress, render, extract text|Select two PDFs in tab order for insert or replace. The second entire file goes before or replaces the indicated page in the first|
-|DOCX, PPTX, XLSX, ODT, ODP, ODS|Optional conversion to PDF preview, selected XML text indexing|LibreOffice and isolation requirements apply. No native Office fidelity or editable round trip|
+|DOCX, PPTX, XLSX, ODT, ODP, ODS|Optional conversion to PDF preview, selected XML text indexing|LibreOffice and isolation requirements apply. Native OOXML editing covers a subset below|
 |Markdown, TXT, JSON, source|GtkSourceView editing, search, local drafts, Markdown preview and JSON formatting|First 2 MiB preview for large inputs. Invalid UTF-8 opens read-only|
 |CSV|Text, records conversion, editable .prism sheet import, values CSV export|UTF-8, 1 MiB, 8×20 single-line fields up to 240 characters for sheet import. Leading equals interpreted as a limited formula|
 |Images|Preview, ink, bounded image layers, rotation, flip and conversion|Installed codecs determine formats. Artboard copies are rasterized|
@@ -61,8 +61,8 @@ Open a DOCX, PPTX or XLSX and choose **Edit copy**. Export a fresh file from Cre
 
 | Format | Editable subset | Limits |
 |---|---|---|
-| DOCX | Paragraph text | Flattened into one body up to 64 KiB. No original pagination |
-| PPTX | Slide text in presentation order, body notes on import | Export creates one text box per slide, no speaker notes or master layouts |
+| DOCX | Paragraphs, two heading levels, basic emphasis, explicit page breaks | 64 KiB per explicit page. One inline style per run. No automatic source pagination |
+| PPTX | Slide text in presentation order, speaker notes | Export creates one text box per slide, no master layouts |
 | XLSX | Sheet titles, A1:H20 values, local arithmetic and basic range formulas | No typed dates or number formats. Numeric-looking text can become numbers. Out-of-grid cells and shared formulas reject import |
 
-Up to 100 slides or sheets. Formatting, images, charts, links, macros and unsupported objects do not transfer. PRISM markup can change text appearance. Keep the source for fidelity and use the sandboxed preview for visual comparison. Test with `python tests/native_office.py target/release/prism` using python-docx, python-pptx and openpyxl.
+Up to 100 slides or sheets. Complex formatting, images, charts, links, macros and unsupported objects do not transfer. PRISM markup can change text appearance. Keep the source for fidelity and use the sandboxed preview for visual comparison. Test with `python tests/native_office.py target/release/prism` using python-docx, python-pptx and openpyxl.

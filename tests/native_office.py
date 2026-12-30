@@ -19,6 +19,9 @@ with TemporaryDirectory() as tmp:
     root = Path(tmp)
     doc = Document()
     doc.add_paragraph("Test π & <hello>")
+    doc.add_page_break()
+    doc.add_heading("Results", 1)
+    doc.add_paragraph().add_run("Important").bold = True
     doc.save(root / "in.docx")
     deck = Presentation()
     for title in ("Second", "First"):
@@ -40,9 +43,11 @@ with TemporaryDirectory() as tmp:
         pages = data["pages"]
         if ext == "docx":
             assert pages[0]["body"] == "Test π & <hello>"
+            assert pages[1]["body"] == "# Results\n**Important**"
         if ext == "pptx":
             assert [p["body"].rstrip() for p in pages] == ["Second", "First"]
             assert pages[0]["notes"] == "Notes Second"
+            pages[1]["notes"] = "Revised notes & π"
             pages.reverse()
             for p in pages:
                 p["body"] = p["body"].rstrip()
@@ -61,6 +66,8 @@ with TemporaryDirectory() as tmp:
         if ext == "docx":
             assert Document(dest).paragraphs[0].text == pages[0]["body"]
         if ext == "pptx":
+            assert copy[0]["notes"] == "Revised notes & π"
+            assert Presentation(dest).slides[0].notes_slide.notes_text_frame.text == "Revised notes & π"
             assert Presentation(dest).slides[0].shapes[0].text == "First & edited"
         if ext == "xlsx":
             sheet = load_workbook(dest).active

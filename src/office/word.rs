@@ -1,0 +1,132 @@
+//! The Create body has two heading levels and one inline style per text span.
+use super::*;
+
+fn attr<'a>(n: Node<'a, '_>, key: &str) -> Option<&'a str> {
+    n.attributes().find(|a| a.name() == key).map(|a| a.value())
+}
+fn enabled(n: Node, name: &str) -> bool {
+    n.children()
+        .any(|x| named(x, name) && !matches!(attr(x, "val"), Some("0" | "false" | "off" | "none")))
+}
+fn push(pages: &mut Vec<Value>, body: &mut String) -> Result<()> {
+    if pages.len() >= 100 || body.len() > 65536 {
+        return Err("Document exceeds 100 pages or 64 KiB per page".into());
+    }
+    pages.push(page(body));
+    body.clear();
+    Ok(())
+}
+pub(super) fn read(doc: Node) -> Result<Vec<Value>> {
+    let mut pages = Vec::new();
+    let mut body = String::new();
+    let mut newline = false;
+    for p in doc.descendants().filter(|n| named(*n, "p")) {
+        let props = p.children().find(|n| named(*n, "pPr"));
+        if props.is_some_and(|n| enabled(n, "pageBreakBefore")) && newline {
+            push(&mut pages, &mut body)?;
+            newline = false
+        }
+        let start = body.len();
+        if newline {
+            body.push('\n')
+        }
+        newline = true;
+        let heading = props
+            .and_then(|n| n.children().find(|x| named(*x, "pStyle")))
+            .and_then(|n| attr(n, "val"));
+        match heading {
+            Some("Heading1" | "Title") => body.push_str("# "),
+            Some("Heading2") => body.push_str("## "),
+            _ => (),
+        }
+        for run in p.descendants().filter(|n| named(*n, "r")) {
+            if run.ancestors().find(|n| named(*n, "p")) != Some(p) {
+                continue;
+            }
+            let style = run
+                .children()
+                .find(|n| named(*n, "rPr"))
+                .and_then(|n| {
+                    [("b", "**"), ("i", "//"), ("u", "__"), ("strike", "~~")]
+                        .into_iter()
+                        .find(|(k, _)| enabled(n, k))
+                })
+                .map_or("", |(_, code)| code);
+            for item in run.children().filter(|n| n.is_element()) {
+                match item.tag_name().name() {
+                    "t" => {
+                        let value = item.text().unwrap_or("");
+                        if !value.is_empty() {
+                            body += style;
+                            body += value;
+                            body += style;
+                            newline = true
+                        }
+                    }
+                    "tab" => body.push('\t'),
+                    "br" if attr(item, "type") == Some("page") => {
+                        if body.len() == start + 1 && body.ends_with('\n') {
+                            body.pop();
+                        }
+                        push(&mut pages, &mut body)?;
+                        newline = false
+                    }
+                    "br" | "cr" => body.push('\n'),
+                    _ => (),
+                }
+                if body.len() > 65536 {
+                    return Err("Text exceeds native page limit".into());
+                }
+            }
+        }
+    }
+    push(&mut pages, &mut body)?;
+    Ok(pages)
+}
+pub(super) fn paragraph(line: &str) -> String {
+    let (heading, mut rest) = if let Some(t) = line.strip_prefix("# ") {
+        ("Heading1", t)
+    } else if let Some(t) = line.strip_prefix("## ") {
+        ("Heading2", t)
+    } else {
+        ("", line)
+    };
+    let mut out = String::from("<w:p>");
+    if !heading.is_empty() {
+        out += &format!(r#"<w:pPr><w:pStyle w:val="{heading}"/></w:pPr>"#)
+    }
+    let mut plain = String::new();
+    let emit =
+        |s: &str, style: &str| format!(r#"<w:r>{style}<w:t xml:space="preserve">{s}</w:t></w:r>"#);
+    while !rest.is_empty() {
+        let mut matched = false;
+        for (token, tag) in [
+            ("**", "<w:b/>"),
+            ("//", "<w:i/>"),
+            ("__", r#"<w:u w:val="single"/>"#),
+            ("~~", "<w:strike/>"),
+        ] {
+            if let Some(after) = rest.strip_prefix(token)
+                && let Some((value, tail)) = after.split_once(token)
+            {
+                if !plain.is_empty() {
+                    out += &emit(&plain, "");
+                    plain.clear()
+                }
+                out += &emit(value, &format!("<w:rPr>{tag}</w:rPr>"));
+                rest = tail;
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            let c = rest.chars().next().unwrap();
+            plain.push(c);
+            rest = &rest[c.len_utf8()..]
+        }
+    }
+    if !plain.is_empty() {
+        out += &emit(&plain, "")
+    }
+    out + "</w:p>"
+}

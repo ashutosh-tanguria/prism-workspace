@@ -58,20 +58,20 @@ Fullscreen and Pure Mode. | In progress | —
 
 Requirement | Status | Evidence and remaining work
 ---|---|---
-Native document data model. | In progress | —
-Native presentation data model. | In progress | —
-Native spreadsheet data model. | In progress | —
+Native document data model. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
+Native presentation data model. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
+Native spreadsheet data model. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 OOXML container and relationship handling. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Native DOCX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Native PPTX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Native XLSX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
-Styles and themes. | Not implemented | —
+Styles and themes. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 Embedded images and resources. | In progress | —
 Text layout and typography. | In progress | —
 Tables and charts. | Not implemented | —
 Formula parsing and evaluation. | In progress | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
-Native rendering of supported imported content. | In progress | —
-Native editing of supported imported content. | In progress | —
+Native rendering of supported imported content. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
+Native editing of supported imported content. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 Native export and round-trip verification. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Explicit unsupported-feature reporting. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Preservation of unsupported content where feasible. | Not implemented | —
@@ -115,7 +115,7 @@ Custom backgrounds. | In progress | —
 Object layers and grouping. | In progress | —
 Alignment and distribution. | In progress | ui/create · test representative multi-page projects and exports
 Snap guides. | In progress | —
-Speaker notes. | In progress | —
+Speaker notes. | In progress | tests/native_office.py · imported, changed and independently reopened. Presenter workflow pending
 Presenter mode. | In progress | ui/create · test representative multi-page projects and exports
 Fullscreen presentation. | In progress | ui/create · test representative multi-page projects and exports
 Slide transitions. | Not implemented | —
@@ -341,19 +341,19 @@ Physical-device verification. | In progress | Notebook.kt · installed archive a
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Authenticated QR pairing. | In progress | —
-Trusted-device management. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
-Device revocation. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
-Local network discovery. | In progress | —
+Trusted-device management. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
+Device revocation. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
+Local network discovery. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
 Manual connection fallback. | In progress | —
 Bidirectional transfers. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
-Multi-file transfers. | In progress | —
-Folder transfers. | In progress | —
+Multi-file transfers. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
+Folder transfers. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
 Streaming large files. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Transfer cancellation. | In progress | —
 Resume after interruption. | Not implemented | —
 Integrity verification. | In progress | —
 Safe receive destinations. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
-Transfer history. | In progress | —
+Transfer history. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
 Duplicate handling. | In progress | —
 Different-network connectivity. | Not implemented | —
 Authenticated internet P2P. | Not implemented | —
@@ -361,7 +361,7 @@ NAT traversal. | Not implemented | —
 Encrypted relay fallback where configured. | Not implemented | —
 Network-change recovery. | Not implemented | —
 Direct-to-Space sharing. | Not implemented | —
-Explicit clipboard sharing. | In progress | —
+Explicit clipboard sharing. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
 Reading-position handoff. | Not implemented | —
 Annotation handoff. | Not implemented | —
 Selective workspace synchronization. | Not implemented | —
