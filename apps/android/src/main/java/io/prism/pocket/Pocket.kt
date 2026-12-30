@@ -26,6 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.*
@@ -111,7 +115,7 @@ class Pocket:ComponentActivity(){
         }}
         LaunchedEffect(uri,page){
             val u=uri?:return@LaunchedEffect
-            body="";bitmap=null;edit=false;mime=""
+            body="";bitmap=null;edit=false;mime="";status=""
             try{withContext(Dispatchers.IO){
                 val (n,size)=info(u);filename=n
                 val ext=n.substringAfterLast('.').lowercase()
@@ -134,6 +138,14 @@ class Pocket:ComponentActivity(){
         DisposableEffect(Unit){onDispose{active?.cancel()}}
         val sections=listOf("Home","Files","Spaces","Tools","Connect")
         val colors=MaterialTheme.colorScheme
+        SideEffect {
+            val light = colors.background.luminance() > .5f
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
+        val tabScroll = remember(tab) { ScrollState(0) }
         var menu by remember{mutableStateOf(false)}
         var search by remember{mutableStateOf("")}
         var pure by remember(uri) { mutableStateOf(false) }
@@ -189,26 +201,70 @@ class Pocket:ComponentActivity(){
             return
         }
         Scaffold(bottomBar={
-            Surface(shape=RoundedCornerShape(28.dp),border=BorderStroke(1.dp,colors.outline.copy(alpha=.3f)),color=colors.surface.copy(alpha=.92f),modifier=Modifier.padding(8.dp).navigationBarsPadding()){
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                    sections.forEachIndexed{i,t->Text(t,color=if(i==tab)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.background(colors.primary.copy(alpha=if(i==tab).13f else 0f),RoundedCornerShape(24.dp)).clickable{tab=i}.padding(vertical=18.dp,horizontal=6.dp)) }
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                border = BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
+                color = colors.surfaceVariant.copy(alpha = .90f),
+                modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(4.dp)) {
+                    sections.forEachIndexed { index, title ->
+                        val selected = index == tab
+                        Box(Modifier.weight(if(index == 4) 1.2f else 1f)
+                            .background(if(selected) colors.primary.copy(alpha=.16f)
+                                        else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(23.dp))
+                            .clickable { tab = index }.heightIn(min=48.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(title, color = if(selected) colors.primary else colors.onSurface,
+                                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontWeight = if(selected) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
                 }
             }
         }){padding->
-            Column(Modifier.padding(padding).fillMaxSize().background(Brush.linearGradient(listOf(colors.surface,colors.background,colors.background))).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Column(Modifier.padding(padding).fillMaxSize().background(Brush.linearGradient(listOf(colors.surface,colors.background,colors.background))).verticalScroll(tabScroll).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    Text("PRISM   /   Pocket",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,color=colors.primary)
+                    Image(androidx.compose.ui.res.painterResource(R.drawable.prism_brand), null, Modifier.size(38.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("PRISM",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,color=colors.primary)
                     TextButton(onClick={theme(if(style in 5..6)0 else 5)}){Text(if(style in 5..6)"Dark" else "Light")}
                 }
-                Text(sections[tab],style=MaterialTheme.typography.headlineLarge)
+                if (tab != 0) Text(sections[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
                 if(status.isNotEmpty())Text(status,style=MaterialTheme.typography.bodyMedium)
                 when(tab){
                     0->{
-                        Button(onClick={pick.launch(arrayOf("*/*"))}){Text("Open document")}
-                        TextButton(onClick={menu=true}){Text(names[style])}
-                        DropdownMenu(menu,{menu=false}){names.forEachIndexed{i,n->DropdownMenuItem(text={Text(n)},onClick={theme(i);menu=false})}}
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp),
+                            border = BorderStroke(1.dp, colors.primary.copy(alpha=.22f)),
+                            color = colors.surface.copy(alpha=.54f)
+                        ) {
+                            Column(Modifier.background(Brush.linearGradient(listOf(
+                                colors.primary.copy(alpha=.13f), colors.surface.copy(alpha=.2f))))
+                                .padding(22.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Text("Open a file",style=MaterialTheme.typography.headlineMedium,
+                                    fontWeight=FontWeight.SemiBold)
+                                Text("Read a PDF, view an image or edit a text copy.",
+                                    style=MaterialTheme.typography.bodyMedium, color=colors.onSurfaceVariant)
+                                Button(onClick={pick.launch(arrayOf("*/*"))},
+                                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Browse files") }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Text("Appearance", Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                            Box {
+                                TextButton(onClick={menu=true}){Text(names[style])}
+                                DropdownMenu(menu,{menu=false}){names.forEachIndexed{i,n->
+                                    DropdownMenuItem(text={Text(n)},onClick={theme(i);menu=false})}}
+                            }
+                        }
+                        HorizontalDivider(color=colors.outline.copy(alpha=.22f))
                         Text("Incoming",style=MaterialTheme.typography.titleMedium)
-                        if(items.isEmpty())Text("Files received over Connect appear here.")
+                        if(items.isEmpty()) {
+                            Text("Receive a file from a nearby computer. It stays on this device.",
+                                style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                            OutlinedButton(onClick={tab=4}) { Text("Open Connect") }
+                        }
                         if(items.isNotEmpty())OutlinedTextField(search,{search=it},label={Text("Search incoming files")})
                         items.filter{it.name.contains(search,true)}.forEach{f->TextButton(onClick={uri=Uri.fromFile(f);tab=1}){Text(f.name)}}
                     }
@@ -218,7 +274,7 @@ class Pocket:ComponentActivity(){
                         if(u!=null){
                             Text(filename,style=MaterialTheme.typography.titleMedium)
                             if(pages>0)Row{TextButton(enabled=page>0,onClick={page--}){Text("Previous")};Text("${page+1} / $pages");TextButton(enabled=page+1<pages,onClick={page++}){Text("Next")}}
-                            if(bitmap!=null) TextButton(onClick={pure=true}){Text("Pure • tap for controls")}
+                            if(bitmap!=null) OutlinedButton(onClick={pure=true}){Text("Pure • tap for controls")}
                             bitmap?.let{Image(it.asImageBitmap(),filename,Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))}
                             if(mime.startsWith("audio/")||mime.startsWith("video/"))key(u){
                                 AndroidView(factory={ctx->VideoView(ctx).apply{setVideoURI(u);setMediaController(MediaController(ctx));setOnPreparedListener{seekTo(1)}}},modifier=Modifier.fillMaxWidth().height(260.dp))
@@ -235,7 +291,9 @@ class Pocket:ComponentActivity(){
                     3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text("Export ${images.size} pages")}}
                     4->{
                         Text("One transfer over your local network. Compare the six digits before approving on desktop.")
-                        OutlinedTextField(invitation,{invitation=it},label={Text("Desktop invitation")})
+                        OutlinedTextField(invitation,{invitation=it.take(300)},label={Text("Desktop invitation")},
+                            modifier=Modifier.fillMaxWidth(),singleLine=true,
+                            visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
                         OutlinedButton(onClick={runCatching{scan.launch(null)}.onFailure{status="Camera unavailable"}}){Text("Scan QR with camera")}
                         if(active!=null)Button(onClick={active?.cancel()}){Text("Cancel")}
                         else for(send in listOf(false,true)){
@@ -248,9 +306,21 @@ class Pocket:ComponentActivity(){
                                         link.join(invitation,incoming,send,n,size,{cr.openInputStream(u!!)!!}){status=it}
                                         items=incoming.listFiles()?.filter{!it.name.endsWith(".part")}.orEmpty()
                                         status="Transfer verified";invitation=""
-                                    }finally{active=null}
+                                    } catch (e: Exception) {
+                                        status = when {
+                                            link.cancelled -> "Transfer cancelled"
+                                            e is java.nio.file.FileAlreadyExistsException -> "Already received. Existing file kept."
+                                            e is java.net.SocketTimeoutException -> "Connection timed out. Create a new invitation."
+                                            e is IllegalArgumentException -> "Check invitation and direction."
+                                            e is javax.net.ssl.SSLException -> "Could not verify the connection."
+                                            else -> "Transfer interrupted. Check Wi-Fi, access and storage."
+                                        }
+                                    } finally {
+                                        invitation = ""
+                                        active = null
+                                    }
                                 }
-                            }){Text(if(send)"Send $filename" else "Receive one file")}
+                            }){Text(if(send) if(u==null) "Open a file to send" else "Send $filename" else "Receive one file")}
                         }
                     }
                 }

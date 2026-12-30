@@ -18,7 +18,13 @@ private class Invitation(val pin:String): X509TrustManager {
 }
 class Direct {
     @Volatile private var socket:Socket? = null
-    fun cancel() { socket?.close() }
+    @Volatile var cancelled = false
+        private set
+
+    fun cancel() {
+        cancelled = true
+        socket?.close()
+    }
     fun join(code:String,folder:File,sending:Boolean,name:String,size:Long,source:()->InputStream,report:(String)->Unit):File? {
         val fields=code.trim().split('|')
         require(fields.size==5 && fields[0]=="PR1" && fields[3].matches(Regex("[a-f0-9]{48}")))
@@ -32,6 +38,7 @@ class Direct {
         val tcp=Socket()
         socket=tcp
         tcp.use {
+            if (cancelled) throw InterruptedIOException()
             tcp.connect(InetSocketAddress(addr,port.toInt()),8000)
             val tls=ctx.socketFactory.createSocket(tcp,ip,port.toInt(),true) as SSLSocket
             tls.enabledProtocols=arrayOf("TLSv1.3")
@@ -75,7 +82,13 @@ class Direct {
                 tmp.outputStream().use { pump(input,it,total);it.fd.sync() }
                 val expected=ByteArray(32);input.readFully(expected)
                 require(hash.digest().contentEquals(expected))
-                java.nio.file.Files.createLink(dest.toPath(),tmp.toPath())
+                // Android can reject hard links in app storage. Only this process writes
+                // Incoming, and all sessions share this lock. Never replace a prior file.
+                synchronized(Direct::class.java) {
+                    if (cancelled) throw InterruptedIOException()
+                    if (dest.exists()) throw java.nio.file.FileAlreadyExistsException(filename)
+                    java.nio.file.Files.move(tmp.toPath(), dest.toPath())
+                }
                 output.writeByte(75);output.flush()
                 return dest
             }finally{tmp.delete()}
