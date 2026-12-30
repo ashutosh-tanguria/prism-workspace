@@ -117,7 +117,7 @@ static void home_page(Shell *s, gboolean spaces) {
     APP(r, wide(title(spaces ? "Spaces" : "Home", "headline")));
     if (!spaces && gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs)))
         line_button(r, s, "go-next-symbolic", "Open tabs", "Tabs", "glass");
-    line_button(r,s,"list-add-symbolic","Create","Create","primary");
+    line_button(r, s, "list-add-symbolic", "Create", "Create", "primary");
     W *actions = box(0, 10);
     APP(b, actions);
     gtk_box_set_homogeneous(GTK_BOX(actions), TRUE);
@@ -132,7 +132,8 @@ static void home_page(Shell *s, gboolean spaces) {
     sqlite3_stmt *q = NULL;
     sqlite3_prepare_v2(db,
                        spaces
-                           ? "SELECT k FROM state WHERE k LIKE 'Project:%' OR k LIKE 'Space:%' OR k LIKE 'Note:%' OR k LIKE "
+                           ? "SELECT k FROM state WHERE k LIKE 'Project:%' OR k LIKE 'Space:%' OR k "
+                             "LIKE 'Note:%' OR k LIKE "
                              "'workspace:%' ORDER BY rowid DESC LIMIT 60"
                            : "SELECT v FROM state WHERE k LIKE 'recent:%' ORDER BY rowid DESC LIMIT 14",
                        -1, &q, NULL);
@@ -211,7 +212,10 @@ static void home_page(Shell *s, gboolean spaces) {
 static void page_view(Shell *s, const char *id) {
     if (!s->stack)
         return;
-    if(s->zen&&!EQ(id,"Tabs")){s->zen=0;panels(s);}
+    if (s->zen && !EQ(id, "Tabs")) {
+        s->zen = 0;
+        panels(s);
+    }
     if (EQ(id, "Home") || EQ(id, "Spaces"))
         home_page(s, EQ(id, "Spaces"));
     gtk_stack_set_visible_child_name(GTK_STACK(s->stack), EQ(id, "Spaces") ? "Home" : id);
@@ -246,7 +250,7 @@ static void sidebar(Shell *s) {
         gtk_widget_remove_css_class(s->side, "rail");
     gtk_widget_set_hexpand(s->side, FALSE);
     gtk_widget_set_size_request(s->side, rail ? 54 : 155, -1);
-    gtk_paned_set_position(GTK_PANED(s->split), rail ? 58 : pref("width", 202));
+    gtk_paned_set_position(GTK_PANED(s->split), rail ? 58 : pref("width", 190));
 }
 static void set_width(W *w, GParamSpec *p, Shell *s) {
     int n = gtk_paned_get_position(GTK_PANED(w));

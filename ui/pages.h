@@ -55,7 +55,7 @@ static void pages_toggle(W *w, Doc *d) {
     APP(d->strip, cl(label(t), "section"));
     d->list = box(1, 5);
     W *sc = scroll(d->list);
-    gtk_widget_set_size_request(sc, 224, -1);
+    gtk_widget_set_size_request(sc, 202, -1);
     APP(d->strip, sc);
     for (int n = start; n <= end; n++) {
         W *r = box(0, 3);
@@ -66,7 +66,7 @@ static void pages_toggle(W *w, Doc *d) {
         APP(r, check);
         W *go = btn(r, NULL, "View", jump, d);
         W *pic = gtk_picture_new();
-        gtk_widget_set_size_request(pic, 68, 85);
+        gtk_widget_set_size_request(pic, 62, 72);
         gtk_button_set_child(GTK_BUTTON(go), pic);
         g_object_set_data(G_OBJECT(go), "number", GINT_TO_POINTER(n));
         g_object_set_data(G_OBJECT(r), "number", GINT_TO_POINTER(n));
@@ -85,7 +85,9 @@ static void page_count(Doc *d, const char *p) {
     if (g_file_get_contents(p, &n, NULL, NULL)) {
         d->count = atoi(n);
         S(t) = F("%d / %d", d->number, d->count);
-        gtk_label_set_text(GTK_LABEL(d->page), t);if(current(d->s)==d)gtk_label_set_text(GTK_LABEL(d->s->folio),t);
+        gtk_label_set_text(GTK_LABEL(d->page), t);
+        if (current(d->s) == d)
+            gtk_label_set_text(GTK_LABEL(d->s->folio), t);
     }
     g_unlink(p);
 }

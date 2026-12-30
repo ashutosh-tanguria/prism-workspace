@@ -88,10 +88,10 @@ static void style(void) {
                                "12%% 96%%,alpha(@glow,.27),alpha(@glow,0) "
                                "48%%),linear-gradient(125deg,alpha(@tint,.65),alpha(@tint,0) 84%%);}",
                                dec(br, pref("brightness", 48) * .01));
-    S(bg)=get("reading-color",NULL);
-    if(bg&&gdk_rgba_parse(&c,bg)){
-        S(safe)=gdk_rgba_to_string(&c);
-        g_string_append_printf(sheet,".prism .paper,.prism.immersive .paper{background:%s;}",safe);
+    S(bg) = get("reading-color", NULL);
+    if (bg && gdk_rgba_parse(&c, bg)) {
+        S(safe) = gdk_rgba_to_string(&c);
+        g_string_append_printf(sheet, ".prism .paper,.prism.immersive .paper{background:%s;}", safe);
     }
     gtk_css_provider_load_from_string(css, sheet->str);
     g_string_free(sheet, TRUE);
@@ -156,11 +156,13 @@ static void reset_style(W *w, Shell *s) {
                  "opacity','side-alpha','font','width','accent','compact','motion','board-dark')",
                  NULL, NULL, NULL);
     style();
-    gtk_paned_set_position(GTK_PANED(s->split), 202);
+    gtk_paned_set_position(GTK_PANED(s->split), 190);
     dismiss(w);
 }
 static void privacy_clear(W *w, Shell *s) {
-    sqlite3_exec(db, "DELETE FROM state WHERE k LIKE 'recent:%' OR k LIKE 'reading:%' OR k IN ('session','closed','shelf')",
+    sqlite3_exec(db,
+                 "DELETE FROM state WHERE k LIKE 'recent:%' OR k LIKE 'reading:%' OR k IN "
+                 "('session','closed','shelf')",
                  NULL, NULL, NULL);
     recent(s);
     msg(s, "Recent files, shelf and session cleared");
@@ -300,7 +302,7 @@ static void settings(Shell *s) {
     setting(a, s, "Sidebar opacity", "side-alpha", 24, 0, 100);
     setting(a, s, "Toolbar opacity", "toolbar-alpha", 45, 0, 100);
     setting(a, s, "Tab opacity", "tabs-alpha", 11, 4, 40);
-    setting(a, s, "Sidebar width", "width", 202, 170, 320);
+    setting(a, s, "Sidebar width", "width", 190, 170, 320);
     setting(a, s, "Type size", "font", 10, 9, 17);
     setting(a, s, "Larger glyphs • DejaVu Sans", "font-choice", 0, 0, 0);
     setting(a, s, "Icons", "icons", 16, 14, 23);
@@ -345,7 +347,8 @@ static void settings(Shell *s) {
     W *power = pad(box(1, 12), 12);
     gtk_notebook_append_page(GTK_NOTEBOOK(n), power, gtk_label_new("Power User"));
     setting(power, s, "Show technical metadata", "power", 0, 0, 0);
-    setting(power,s,"Ctrl+Shift+G / Y for Focus / Pure (default F / Z)","alternate-reader-keys",0,0,0);
+    setting(power, s, "Ctrl+Shift+G / Y for Focus / Pure (default F / Z)", "alternate-reader-keys", 0,
+            0, 0);
     S(stats) = F("SQLite %s    •    %d active jobs", sqlite3_libversion(), g_slist_length(running));
     APP(power, label(stats));
     S(path) = g_build_filename(g_get_user_data_dir(), "prism", "search.sqlite", NULL);

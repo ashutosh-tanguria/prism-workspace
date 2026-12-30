@@ -1,6 +1,6 @@
 window.prism,window.sheet {color:@ink;background-color:@base;}
 window.prism {background-image:radial-gradient(ellipse at 68% 8%,alpha(@glow,.49),transparent 62%),radial-gradient(ellipse at 15% 88%,alpha(@glow,.34),transparent 56%),linear-gradient(125deg,alpha(@tint,.60),transparent 80%);}
-.prism headerbar {color:@ink;background:none;box-shadow:none;border:none;min-height:46px;padding:0 10px;}
+.prism headerbar {color:@ink;background:none;box-shadow:none;border:none;min-height:39px;padding:0 8px;}
 .prism headerbar windowhandle {padding:0;}
 .prism .brand {font-weight:700;font-size:1.15em;letter-spacing:.7px;}
 .prism button,.sheet button,.prism entry,.sheet entry,.sheet textview,.sheet textview text,.prism searchentry,.sheet searchentry {color:@ink;text-shadow:none;box-shadow:none;background:alpha(@mist,.067);border:1px solid alpha(@mist,.14);min-height:26px;padding:3px 9px;}
@@ -27,12 +27,12 @@ window.prism {background-image:radial-gradient(ellipse at 68% 8%,alpha(@glow,.49
 .prism separator,.sheet separator {background:alpha(@mist,.13);min-height:1px;min-width:1px;}
 .prism paned>separator {background:none;min-width:5px;}
 .prism notebook,.prism notebook>stack,.prism viewport,.prism listview,.sheet viewport,.sheet notebook>stack,.sheet notebook,.sheet notebook>header {border:none;background:none;color:@ink;}
-.prism notebook>header {background:none;border:none;box-shadow:none;padding:3px 8px 6px;}
-.prism notebook>header tab,.sheet notebook>header tab {min-height:26px;padding:2px 8px;border-radius:10px;color:alpha(@ink,.72);box-shadow:none;border:1px solid transparent;margin:0 2px;}
+.prism notebook>header {background:none;border:none;box-shadow:none;padding:1px 5px 4px;}
+.prism notebook>header tab,.sheet notebook>header tab {min-height:22px;padding:1px 6px;border-radius:9px;color:alpha(@ink,.72);box-shadow:none;border:1px solid transparent;margin:0 2px;}
 .prism notebook>header tab:checked,.sheet notebook>header tab:checked {background:alpha(@mist,.11);color:@ink;box-shadow:0 2px 6px alpha(black,.075);border-color:alpha(@mist,.13);}
 .prism notebook>header tab button {min-height:16px;min-width:16px;padding:1px;opacity:.73;}
 .prism .paper {background:alpha(@base,.72);border-radius:14px;}
-.prism .bar {background:alpha(@tint,.49);border-radius:12px;border:1px solid alpha(@mist,.085);padding:3px 7px;margin:0 1px 7px;}
+.prism .bar {background:alpha(@tint,.49);border-radius:12px;border:1px solid alpha(@mist,.085);padding:2px 6px;margin:0 1px 5px;}
 .prism .bar button {padding:1px 6px;min-height:24px;}
 .prism row {border-radius:9px;padding:7px 10px;}
 .prism row:hover {background:alpha(@mist,.07);}
@@ -88,3 +88,7 @@ popover.network button.primary {background:linear-gradient(115deg,alpha(@accent,
 .prism.immersive .paper {border-radius:0;background:#16181c;}
 .prism.immersive notebook>stack {border-radius:0;}
 .prism .float button {padding:3px 6px;min-height:24px;}
+
+.prism notebook>header tab:checked {box-shadow:inset 0 1px alpha(white,.08),0 2px 7px alpha(black,.09);border-bottom-color:alpha(@accent,.55);}
+.prism .float {background:linear-gradient(145deg,alpha(@tint,.99),alpha(@base,.96));box-shadow:inset 0 1px alpha(white,.1),0 4px 15px alpha(black,.18);}
+.prism .float button:focus-visible {outline:2px solid @accent;outline-offset:-2px;}
