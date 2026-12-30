@@ -42,3 +42,7 @@ Recovered main at 055b68c by importing the clone metadata and reading its index 
 ## Zenith · native interchange
 
 Portable ZIP/XML import and fresh Office export now feed Create. Independent Python producers/readers passed all three synthetic round trips with PATH disabled, including Unicode, reordered slides, imported notes, local formulas, malformed package rejection and no overwrite. See README for material losses. Native compatibility remains partial. Full-fidelity preview still uses the sandbox.
+
+### Zenith · Sheets and storage
+
+Genesis checks passed chained arithmetic, precedence, dependent recalculation, range aggregation, cycle and divide errors. SQLite now preserves one previous committed Create revision transactionally. Tests covered rollback, stale writes and deletion. The recovery control opens a separate copy. No protection for uncommitted edits during debounce or database corruption. Formula evaluation still walks dependencies on demand within A1:H20.

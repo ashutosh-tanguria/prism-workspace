@@ -713,6 +713,7 @@ int desktop(int argc, char **argv) {
                      "user_version=1",
                      NULL, NULL, NULL))
         return 1;
+    if (!project_recovery_init()) return 1;
     g_set_application_name("PRISM");
     app = gtk_application_new("io.prism.Workspace", G_APPLICATION_HANDLES_COMMAND_LINE);
     ON(app, "command-line", launch, NULL);

@@ -1,88 +1,11 @@
-// Cell formulas use only direct numeric references, never a language evaluator.
+// Shared grid, print and CSV evaluation.
 static const char *cell(J *p, int x, int y) {
     char k[8];
     g_snprintf(k, sizeof k, "%c%d", 'A' + x, y + 1);
     const char *t = str(field(p, "cells"), k);
     return t ? t : "";
 }
-static gboolean parse_ref(const char *t, int *x, int *y, int *n) {
-    char col;
-    int row;
-    if (sscanf(t, "%c%2d%n", &col, &row, n) != 2 || col < 'A' || col > 'H' || row < 1 || row > 20)
-        return FALSE;
-    *x = col - 'A';
-    *y = row - 1;
-    return TRUE;
-}
-static double number(J *p, int x, int y) {
-    const char *t = cell(p, x, y);
-    if (!*t)
-        return 0;
-    char *end;
-    double v = g_ascii_strtod(t, &end);
-    return end == t || *end || !isfinite(v) ? NAN : v;
-}
-static char *computed(J *p, int x, int y) {
-    const char *t = cell(p, x, y);
-    if (*t != '=')
-        return g_strdup(t);
-    S(form) = g_ascii_strup(t + 1, -1);
-    int a, b, c, d, n = 0, m = 0;
-    double result = NAN;
-    gboolean minimum = g_str_has_prefix(form, "MIN("), maximum = g_str_has_prefix(form, "MAX("),
-             average = g_str_has_prefix(form, "AVERAGE("), counting = g_str_has_prefix(form, "COUNT(");
-    const char *start = minimum || maximum                   ? form + 4
-                        : counting                           ? form + 6
-                        : g_str_has_prefix(form, "SUM(")     ? form + 4
-                        : g_str_has_prefix(form, "AVERAGE(") ? form + 8
-                                                             : form;
-    if (parse_ref(start, &a, &b, &n) && start[n] && parse_ref(start + n + 1, &c, &d, &m)) {
-        const char *end = start + n + m + 1;
-        if (start != form && start[n] == ':' && EQ(end, ")") && a <= c && b <= d) {
-            result = 0;
-            int count = 0;
-            for (int i = a; i <= c; i++)
-                for (int j = b; j <= d; j++)
-                    if (*cell(p, i, j)) {
-                        double value = number(p, i, j);
-                        if (counting && !isfinite(value))
-                            continue;
-                        if (!isfinite(value))
-                            return g_strdup("#VALUE!");
-                        if (minimum || maximum)
-                            result = !count ? value : minimum ? MIN(result, value) : MAX(result, value);
-                        else
-                            result += value;
-                        count++;
-                    }
-            if (counting)
-                result = count;
-            else if (average)
-                result = count ? result / count : NAN;
-        } else if (start == form && !*end) {
-            double left = number(p, a, b), right = number(p, c, d);
-            switch (start[n]) {
-            case '+':
-                result = left + right;
-                break;
-            case '-':
-                result = left - right;
-                break;
-            case '*':
-                result = left * right;
-                break;
-            case '/':
-                if (right)
-                    result = left / right;
-                break;
-            }
-        }
-    }
-    if (!isfinite(result))
-        return g_strdup("#VALUE!");
-    char buf[G_ASCII_DTOSTR_BUF_SIZE];
-    return g_strdup(g_ascii_formatd(buf, sizeof buf, "%.10g", result));
-}
+#include "formula.h"
 static void sheet_draw(cairo_t *c, J *p, int w, int h, int paper) {
     double cw = (w - 72.) / 8, ch = (h - 102.) / 21;
     color(c, inks[paper]);
@@ -124,7 +47,7 @@ static gboolean sheet_csv(J *p, const char *path) {
     g_string_free(t, TRUE);
     return ok;
 }
-static void studio_save(Studio *s);
+static void studio_schedule_save(Studio *s);
 static void remember_state(Studio *s);
 static void cell_display(W *w, Studio *s) {
     int k = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "cell"));
@@ -171,7 +94,7 @@ static void cell_edit(W *w, Studio *s) {
             }
         }
     s->loading = FALSE;
-    studio_save(s);
+    studio_schedule_save(s);
 }
 static W *sheet_ui(Studio *s) {
     W *b = box(1, 8);
@@ -189,7 +112,7 @@ static W *sheet_ui(Studio *s) {
         gtk_grid_attach(GTK_GRID(g), pad(label(t), 5), 0, i + 1, 1, 1);
         for (int j = 0; j < 8; j++) {
             W *w = entry("");
-            gtk_entry_set_max_length(GTK_ENTRY(w), 240);
+            gtk_entry_set_max_length(GTK_ENTRY(w), 1024);
             gtk_editable_set_width_chars(GTK_EDITABLE(w), 10);
             g_object_set_data(G_OBJECT(w), "cell", GINT_TO_POINTER(i * 8 + j));
             gtk_grid_attach(GTK_GRID(g), w, j + 1, i + 1, 1, 1);

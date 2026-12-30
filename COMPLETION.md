@@ -15,11 +15,11 @@ Efficient native rendering coordination. | In progress | —
 Bounded background workers. | In progress | —
 Priority scheduling and cancellation. | In progress | —
 Safe C/Rust ownership boundaries. | Not implemented | —
-Transactional storage. | In progress | —
+Transactional storage. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 Asset deduplication and compression. | Not implemented | —
 Incremental autosave. | In progress | —
 Command-based undo/redo. | In progress | —
-Crash recovery. | Not implemented | —
+Crash recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 Backward-compatible migrations. | Not implemented | —
 Resource lifecycle management. | In progress | —
 Capability-based engine discovery. | In progress | —
@@ -69,7 +69,7 @@ Styles and themes. | Not implemented | —
 Embedded images and resources. | In progress | —
 Text layout and typography. | In progress | —
 Tables and charts. | Not implemented | —
-Formula parsing and evaluation. | In progress | —
+Formula parsing and evaluation. | In progress | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
 Native rendering of supported imported content. | In progress | —
 Native editing of supported imported content. | In progress | —
 Native export and round-trip verification. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
@@ -95,7 +95,7 @@ Document templates. | In progress | —
 Comments and links. | Not implemented | —
 Document outline. | Not implemented | —
 Reliable undo/redo. | In progress | —
-Autosave and recovery. | In progress | —
+Autosave and recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 Print and export. | In progress | —
 Editable native storage. | In progress | —
 Supported DOCX interoperability. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
@@ -134,10 +134,10 @@ Keyboard editing. | In progress | —
 Clipboard operations. | Not implemented | —
 Cell formatting. | In progress | —
 Common formula library. | In progress | —
-Dependency tracking. | Not implemented | —
-Automatic recalculation. | Not implemented | —
-Formula error handling. | In progress | —
-Cycle detection. | Not implemented | —
+Dependency tracking. | In progress | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
+Automatic recalculation. | Verified | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
+Formula error handling. | In progress | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
+Cycle detection. | Verified | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
 Sorting and filtering. | Not implemented | —
 Freeze panes. | Not implemented | —
 Row and column operations. | Not implemented | —
@@ -421,7 +421,7 @@ No automatic execution of Office macros. | Not implemented | —
 Safe temporary files. | Not implemented | —
 Atomic saves. | Not implemented | —
 Appropriate file overwrite protections. | Not implemented | —
-Database recovery. | Not implemented | —
+Database recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 Scoped permissions. | In progress | —
 Secure credential handling. | Not implemented | —
 Sandboxed compatibility engines. | In progress | —
@@ -429,7 +429,7 @@ Safe network authorization. | Not implemented | —
 Resource exhaustion protections. | Not implemented | —
 Android permission handling. | In progress | —
 Useful diagnostics. | In progress | —
-Accessible recovery behavior. | Not implemented | —
+Accessible recovery behavior. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 
 ## R. Professional open-source release (2) · `scripts/package-deb`
 

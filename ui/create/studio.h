@@ -1,5 +1,6 @@
 #include "render.h"
 #include "sheet.h"
+#include "recovery.h"
 static Studio *studio_of(Doc *d) { return d ? g_object_get_data(G_OBJECT(d->root), "studio") : NULL; }
 static void studio_load(Studio *s);
 // Update only the exact revision opened by this editor, including across processes.
@@ -438,6 +439,16 @@ static W *author_text(Studio *s, int height) {
     ON(gtk_text_view_get_buffer(GTK_TEXT_VIEW(w)), "changed", edit_body, s);
     return w;
 }
+static void studio_open(Shell *, const char *, J *, const char *);
+static void recover_project(W *w, Studio *s) {
+    S(data) = project_previous(s->d->path);
+    if (!data) {
+        msg(s->d->s, "No previous save yet");
+        return;
+    }
+    S(key) = F("%s · Recovered %lld", s->d->path, (long long)g_get_real_time());
+    studio_open(s->d->s, key, parse_project(data, strlen(data)), NULL);
+}
 static void studio_open(Shell *shell, const char *k, J *root, const char *saved) {
     if (!root || !valid_project(root)) {
         if (root)
@@ -476,6 +487,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     btn(r, "edit-redo-symbolic", "Redo layout", studio_history, s);
     if (s->kind != SHEET)
         btn(r, "view-fullscreen-symbolic", "Present", toggle_present, s);
+    btn(r, "document-revert-symbolic", "Open previous save as a new project", recover_project, s);
     btn(r, NULL, "Export", studio_export, s);
     W *main = box(0, 9);
     APP(d->root, grow(main));

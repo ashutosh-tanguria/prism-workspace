@@ -10,12 +10,22 @@ int main(int argc, char **argv) {
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
     assert(sqlite3_exec(db, "CREATE TABLE state(k TEXT PRIMARY KEY,v TEXT,t INTEGER)", NULL, NULL,
                         NULL) == SQLITE_OK);
+    assert(project_recovery_init());
     assert(commit_project("Project:a", "one", NULL));
     assert(!commit_project("Project:a", "collision", NULL));
     assert(commit_project("Project:a", "two", "one"));
     assert(!commit_project("Project:a", "lost", "one"));
     S(recovered) = get("Project:a", NULL);
     assert(EQ(recovered, "two"));
+    S(prior) = project_previous("Project:a");
+    assert(EQ(prior, "one"));
+    assert(sqlite3_exec(db, "BEGIN", NULL, NULL, NULL) == SQLITE_OK);
+    assert(commit_project("Project:a", "three", "two"));
+    assert(sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL) == SQLITE_OK);
+    S(rolled_back) = project_previous("Project:a");
+    assert(EQ(rolled_back, "one"));
+    assert(sqlite3_exec(db, "DELETE FROM state", NULL, NULL, NULL) == SQLITE_OK);
+    assert(!project_previous("Project:a"));
     sqlite3_close(db);
     J *r = project(SHEET, 1, "Review / 01\n• दस्तावेज़ 🪐", 0), *p = at(field(r, "pages"), 0),
       *cells = field(p, "cells");
@@ -36,6 +46,20 @@ int main(int argc, char **argv) {
     S(csv) = NULL;
     assert(g_file_get_contents("test.csv", &csv, NULL, NULL));
     assert(g_str_has_prefix(csv, "\"a,\"\"b\"\"\"") && strstr(csv, "\n\"\",\"252\","));
+    setj(cells, "D1", js("=($B$4 + SUM(B2:B3)) / 2 - 3*2"));
+    setj(cells, "E1", js("=D1+1"));
+    S(chain) = computed(p, 4, 0);
+    assert(EQ(chain, "137"));
+    setj(cells, "B2", js("16"));
+    S(changed) = computed(p, 4, 0);
+    assert(EQ(changed, "156"));
+    setj(cells, "B2", js("=E1"));
+    S(cycle) = computed(p, 4, 0);
+    assert(EQ(cycle, "#CYCLE!"));
+    setj(cells, "B2", js("=1/0"));
+    S(divide) = computed(p, 4, 0);
+    assert(EQ(divide, "#DIV/0!"));
+    setj(cells, "B2", js("14"));
     S(bad) = g_strconcat(encode(r), " trailing", NULL);
     assert(!parse_project(bad, strlen(bad)));
     setj(cells, "I1", js("invalid"));
