@@ -85,6 +85,26 @@ static int build_index(const char *folder) {
     sqlite3_prepare_v2(ix, "SELECT stamp FROM docs WHERE path=?", -1, &check, NULL);
     sqlite3_prepare_v2(ix, "INSERT INTO docs VALUES(?,?,?)", -1, &insert, NULL);
     sqlite3_prepare_v2(ix, "DELETE FROM docs WHERE path=?", -1, &del, NULL);
+    // Retire disappeared and replaced files only within the explicitly refreshed folder.
+    sqlite3_stmt *old = NULL;
+    if (sqlite3_prepare_v2(ix, "SELECT path FROM docs", -1, &old, NULL) != SQLITE_OK)
+        return 1;
+    g_autoptr(GPtrArray) stale = g_ptr_array_new_with_free_func(g_free);
+    while (sqlite3_step(old) == SQLITE_ROW) {
+        const char *path = (const char *)sqlite3_column_text(old, 0);
+        S(parent) = g_path_get_dirname(path);
+        GStatBuf st;
+        if (EQ(parent, folder) &&
+            (g_lstat(path, &st) || !S_ISREG(st.st_mode) || st.st_size > 64 * 1024 * 1024))
+            g_ptr_array_add(stale, g_strdup(path));
+    }
+    sqlite3_finalize(old);
+    for (guint j = 0; j < stale->len; j++) {
+        sqlite3_bind_text(del, 1, stale->pdata[j], -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(del) != SQLITE_DONE)
+            return 1;
+        sqlite3_reset(del);
+    }
     const char *name;
     int count = 0;
     while ((name = g_dir_read_name(dir)) && count < 400) {

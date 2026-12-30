@@ -22,11 +22,13 @@ static void panels(Shell *s) {
         W *z = g_object_get_data(G_OBJECT(d->bar), "zoom");
         if (z)
             gtk_widget_set_visible(z, !(mask & 8));
-        reader_mask(d->strip,s->zen);
-        reader_mask(d->extra,s->zen);
-        reader_mask(d->editor,s->zen);
-        if(d->surface)pad(d->surface,s->zen?0:14);
-        if(d==current(s)&&d->pdf&&d->page)gtk_label_set_text(GTK_LABEL(s->folio),gtk_label_get_text(GTK_LABEL(d->page)));
+        reader_mask(d->strip, s->zen);
+        reader_mask(d->extra, s->zen);
+        reader_mask(d->editor, s->zen);
+        if (d->surface)
+            pad(d->surface, s->zen ? 0 : 14);
+        if (d == current(s) && d->pdf && d->page)
+            gtk_label_set_text(GTK_LABEL(s->folio), gtk_label_get_text(GTK_LABEL(d->page)));
     }
     num("panels", s->panels);
 }
@@ -82,7 +84,10 @@ static void discard(W *w, Doc *d) {
 }
 #include "create/studio.h"
 static void action(Shell *s, const char *a) {
- if(EQ(a,"Create")){create_menu(s);return;}
+    if (EQ(a, "Create")) {
+        create_menu(s);
+        return;
+    }
     Doc *d = current(s);
     const char *file = selected(s);
     if (EQ(a, "Commands"))
@@ -181,6 +186,32 @@ static void action(Shell *s, const char *a) {
     else if (g_str_has_prefix(a, "Workspace:")) {
         S(k) = F("workspace:%s", a + 10);
         load_tabs(s, k, FALSE);
+    } else if (g_str_has_prefix(a, "Annotation:")) {
+        const char *path = strchr(a + 11, ':') + 1;
+        int page = atoi(a + 11);
+        open_path(s, path);
+        Doc *target = current(s);
+        if (target && target->pdf && EQ(target->path, path) && target->number != page) {
+            target->number = page;
+            render(target);
+        }
+    } else if (g_str_has_prefix(a, "Match:")) {
+        const char *value = strchr(a + 6, ':') + 1;
+        int size = atoi(a + 6);
+        S(q) = g_strndup(value, size);
+        const char *path = value + size;
+        open_path(s, path);
+        Doc *target = current(s);
+        if (target && target->pdf && EQ(target->path, path)) {
+            PdfText *t = target->text;
+            gtk_editable_set_text(GTK_EDITABLE(t->query), q);
+            pdf_search(target);
+            pdf_find(t->query, t);
+        } else if (target && target->view && EQ(target->path, path)) {
+            gtk_widget_show(target->extra);
+            gtk_editable_set_text(GTK_EDITABLE(CHILD(target->extra)), q);
+            replace_all(CHILD(target->extra), target);
+        }
     } else if (g_str_has_prefix(a, "Open:"))
         open_path(s, a + 5);
     else if (EQ(a, "Collect") && d) {
@@ -209,17 +240,22 @@ static void action(Shell *s, const char *a) {
             gtk_window_unfullscreen(GTK_WINDOW(s->win));
         else
             gtk_window_fullscreen(GTK_WINDOW(s->win));
-    } else if(d&&d->ink&&EQ(a,"Annotate")){palette_toggle(NULL,d->ink);
-    } else if(EQ(a,"Normal")||EQ(a,"Escape")){
-        gtk_widget_hide(s->address);view_mode(s,NORMAL);
-    } else if(EQ(a,"Zen")||EQ(a,"Pure")||EQ(a,"Focus")){
-        int mode=EQ(a,"Focus")?FOCUS:PURE;
-        view_mode(s,s->zen==mode?NORMAL:mode);
-    } else if(d&&d->pdf&&(EQ(a,"Previous page")||EQ(a,"Next page"))){
-        int n=d->number+(EQ(a,"Next page")?1:-1);
-        if(n>=1&&(!d->count||n<=d->count)){d->number=n;render(d);}
-    } else if(d&&d->pic&&(EQ(a,"Smaller")||EQ(a,"Larger")||EQ(a,"Fit page"))){
-        zoom_step(d,EQ(a,"Smaller")?-1:EQ(a,"Larger")?1:0);
+    } else if (d && d->ink && EQ(a, "Annotate")) {
+        palette_toggle(NULL, d->ink);
+    } else if (EQ(a, "Normal") || EQ(a, "Escape")) {
+        gtk_widget_hide(s->address);
+        view_mode(s, NORMAL);
+    } else if (EQ(a, "Zen") || EQ(a, "Pure") || EQ(a, "Focus")) {
+        int mode = EQ(a, "Focus") ? FOCUS : PURE;
+        view_mode(s, s->zen == mode ? NORMAL : mode);
+    } else if (d && d->pdf && (EQ(a, "Previous page") || EQ(a, "Next page"))) {
+        int n = d->number + (EQ(a, "Next page") ? 1 : -1);
+        if (n >= 1 && (!d->count || n <= d->count)) {
+            d->number = n;
+            render(d);
+        }
+    } else if (d && d->pic && (EQ(a, "Smaller") || EQ(a, "Larger") || EQ(a, "Fit page"))) {
+        zoom_step(d, EQ(a, "Smaller") ? -1 : EQ(a, "Larger") ? 1 : 0);
     } else if (EQ(a, "Up")) {
         S(p) = g_path_get_dirname(s->folder);
         folder(s, p);
@@ -287,18 +323,34 @@ static void action(Shell *s, const char *a) {
     }
 }
 static gboolean keys(GtkEventControllerKey *c, guint k, guint code, GdkModifierType m, Shell *s) {
-    Studio*studio=studio_of(current(s));
- if((!studio||!studio->present)&&reader_keys(s,k,m))return TRUE;
- if(studio&&EQ(gtk_stack_get_visible_child_name(GTK_STACK(s->stack)),"Tabs")){
- if(studio->present){
- if(k==GDK_KEY_Escape||k==GDK_KEY_F9)toggle_present(NULL,studio);
- else if(k==GDK_KEY_Left||k==GDK_KEY_Right||k==GDK_KEY_space)step_page(studio,k==GDK_KEY_Left?-1:1);
- return TRUE;}
- if(m&GDK_CONTROL_MASK){
- if(k==GDK_KEY_s){studio_save(studio);if(!studio->d->dirty)msg(s,"Saved locally");return TRUE;}
- if(k==GDK_KEY_e){studio_export(NULL,studio);return TRUE;}
- if(studio->kind!=SHEET&&(k==GDK_KEY_b||k==GDK_KEY_i||k==GDK_KEY_u)){format_selection(studio,k==GDK_KEY_b?"**":k==GDK_KEY_i?"//":"__");return TRUE;}
- }}
+    Studio *studio = studio_of(current(s));
+    if ((!studio || !studio->present) && reader_keys(s, k, m))
+        return TRUE;
+    if (studio && EQ(gtk_stack_get_visible_child_name(GTK_STACK(s->stack)), "Tabs")) {
+        if (studio->present) {
+            if (k == GDK_KEY_Escape || k == GDK_KEY_F9)
+                toggle_present(NULL, studio);
+            else if (k == GDK_KEY_Left || k == GDK_KEY_Right || k == GDK_KEY_space)
+                step_page(studio, k == GDK_KEY_Left ? -1 : 1);
+            return TRUE;
+        }
+        if (m & GDK_CONTROL_MASK) {
+            if (k == GDK_KEY_s) {
+                studio_save(studio);
+                if (!studio->d->dirty)
+                    msg(s, "Saved locally");
+                return TRUE;
+            }
+            if (k == GDK_KEY_e) {
+                studio_export(NULL, studio);
+                return TRUE;
+            }
+            if (studio->kind != SHEET && (k == GDK_KEY_b || k == GDK_KEY_i || k == GDK_KEY_u)) {
+                format_selection(studio, k == GDK_KEY_b ? "**" : k == GDK_KEY_i ? "//" : "__");
+                return TRUE;
+            }
+        }
+    }
     const char *a = NULL;
     if (s->quick && (k == GDK_KEY_Escape || k == GDK_KEY_Right || k == GDK_KEY_Left)) {
         Doc *d = s->quick;
@@ -369,7 +421,7 @@ static gboolean keys(GtkEventControllerKey *c, guint k, guint code, GdkModifierT
             a = "Close";
             break;
         case GDK_KEY_n:
-            a = m&GDK_SHIFT_MASK?"New window":"Create";
+            a = m & GDK_SHIFT_MASK ? "New window" : "Create";
             break;
         case GDK_KEY_f:
             a = "Find";
@@ -494,8 +546,8 @@ static Shell *window(void) {
     gtk_button_set_child(GTK_BUTTON(spot), q);
     gtk_widget_set_size_request(spot, 204, -1);
     gtk_header_bar_set_title_widget(GTK_HEADER_BAR(h), spot);
-    right(cmd(NULL,s,"view-reveal-symbolic","PRISM Pure • F9","Pure"));
-    right(cmd(NULL,s,"view-paged-symbolic","Focus mode","Focus"));
+    right(cmd(NULL, s, "view-reveal-symbolic", "PRISM Pure • F9", "Pure"));
+    right(cmd(NULL, s, "view-paged-symbolic", "Focus mode", "Focus"));
     right(cmd(NULL, s, "emblem-system-symbolic", "Settings", "Settings"));
     right(cmd(NULL, s, "display-brightness-symbolic", "Toggle light and dark", "Light / dark"));
     s->link = gtk_menu_button_new();
@@ -509,7 +561,7 @@ static Shell *window(void) {
     ON(s->pop, "closed", link_closed, s);
     ON(s->pop, "show", on_pop, s);
     W *b = box(1, 0);
-    reader_controls(s,b);
+    reader_controls(s, b);
     W *split = s->split = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     APP(b, grow(split));
     W *side = s->side = cl(box(1, 7), "side");
@@ -565,7 +617,8 @@ static Shell *window(void) {
     W *row = cl(box(0, 4), "bar");
     APP(t, row);
     cmd(row, s, "go-up-symbolic", "Parent", "Up");
-    APP(row, wide(s->crumb = box(0, 4)));cmd(row,s,"list-add-symbolic","Create","Create");
+    APP(row, wide(s->crumb = box(0, 4)));
+    cmd(row, s, "list-add-symbolic", "Create", "Create");
     cmd(row, s, "document-edit-symbolic", "Location   Ctrl+L", "Location");
     cmd(row, s, "folder-new-symbolic", "New folder", "New folder");
     cmd(row, s, "starred-symbolic", "Pin folder", "Favorite");

@@ -64,6 +64,59 @@ static gboolean search_refresh(void *x) {
     }
     S(q) = g_string_free(phrase, FALSE);
     int hits = 0;
+    if (mode >= 6 || (mode == 0 && *q && !ext)) {
+        const char *queries[] = {
+            "SELECT k,v FROM state WHERE k LIKE 'Note:%' AND (instr(lower(v),lower(?1)) OR "
+            "instr(lower(k),lower(?1))) LIMIT 25",
+            "SELECT k,coalesce(json_extract(j.value,'$.file'),json_extract(j.value,'$.text')) AS "
+            "detail FROM state,json_each(CASE WHEN k LIKE 'Space:%' AND json_valid(v) THEN v "
+            "END,'$.nodes') j WHERE detail<>'' AND instr(lower(detail),lower(?1)) LIMIT 25",
+            "SELECT k,json_extract(j.value,'$[0].note') AS detail FROM state,json_each(CASE WHEN k "
+            "LIKE 'ink:%' AND json_valid(v) THEN v END) j WHERE detail IS NOT NULL AND "
+            "instr(lower(detail),lower(?1)) LIMIT 25"};
+        for (int n = 0; n < 3; n++) {
+            if (mode && mode != 6 + n)
+                continue;
+            sqlite3_stmt *rows = NULL;
+            if (sqlite3_prepare_v2(db, queries[n], -1, &rows, NULL) != SQLITE_OK)
+                continue;
+            sqlite3_bind_text(rows, 1, q, -1, SQLITE_TRANSIENT);
+            while (sqlite3_step(rows) == SQLITE_ROW) {
+                const char *key = (const char *)sqlite3_column_text(rows, 0),
+                           *detail = (const char *)sqlite3_column_text(rows, 1);
+                S(path) = g_strdup(n == 2 ? key + 4 : key);
+                int page = 0;
+                if (n == 2) {
+                    for (int j = 0; j < 3; j++) {
+                        char *sep = strrchr(path, ':');
+                        if (!sep) {
+                            page = 0;
+                            break;
+                        }
+                        if (!j)
+                            page = atoi(sep + 1);
+                        *sep = 0;
+                    }
+                    if (page < 1 || !g_path_is_absolute(path))
+                        continue;
+                    GStatBuf st;
+                    if (g_stat(path, &st))
+                        continue;
+                    S(expected) =
+                        F("ink:%s:%ld:%ld:%d", path, (long)st.st_size, (long)st.st_mtime, page);
+                    if (!EQ(key, expected))
+                        continue;
+                }
+                S(name) = g_path_get_basename(path);
+                S(title) = page ? F("%s · page %d", name, page) : g_strdup(name);
+                S(act) = page ? F("Annotation:%d:%s", page, path) : F("Open:%s", path);
+                result_item(z, "edit-find-symbolic", title, detail, act);
+            }
+            sqlite3_finalize(rows);
+        }
+        if (mode)
+            return FALSE;
+    }
     if (mode == 3) {
         Doc *d = current(s);
         if (d && d->view && *q) {
@@ -84,7 +137,8 @@ static gboolean search_refresh(void *x) {
         return FALSE;
     }
     if ((mode == 0 || mode == 5) && !ext) {
-        const char *items[] = {"Create     Ctrl+N","Open files     Ctrl+O",
+        const char *items[] = {"Create     Ctrl+N",
+                               "Open files     Ctrl+O",
                                "Open folder",
                                "New space",
                                "New note",
@@ -93,7 +147,9 @@ static gboolean search_refresh(void *x) {
                                "Shelf",
                                "Connect",
                                "Settings     Ctrl+,",
-                               "Pure     F9", "Focus", "Normal",
+                               "Pure     F9",
+                               "Focus",
+                               "Normal",
                                "Fullscreen     F11",
                                "Sidebar     F6",
                                "File browser     F7",
@@ -180,15 +236,18 @@ static gboolean search_refresh(void *x) {
     if ((mode == 0 || mode == 4) && !ext) {
         sqlite3_stmt *r = NULL;
         sqlite3_prepare_v2(db,
-                           "SELECT k,v FROM state WHERE k LIKE 'Project:%' OR k LIKE 'Space:%' OR k LIKE 'Note:%' OR k LIKE "
+                           "SELECT k,v FROM state WHERE k LIKE 'Project:%' OR k LIKE 'Space:%' OR k "
+                           "LIKE 'Note:%' OR k LIKE "
                            "'workspace:%' OR k LIKE 'recent:%' ORDER BY rowid DESC LIMIT 150",
                            -1, &r, NULL);
         while (sqlite3_step(r) == SQLITE_ROW) {
             const char *k = (const char *)sqlite3_column_text(r, 0);
             const char *v = (const char *)sqlite3_column_text(r, 1);
+            if (mode == 0 && *q && (g_str_has_prefix(k, "Note:") || g_str_has_prefix(k, "Space:")))
+                continue;
             if (g_str_has_prefix(k, "recent:") && mode == 4)
                 continue;
-            if (!fuzzy(k, q) && !strcasestr(v, q))
+            if (!fuzzy(k, q) && (g_str_has_prefix(k, "Project:") || !strcasestr(v, q)))
                 continue;
             S(a) = g_str_has_prefix(k, "workspace:")
                        ? F("Workspace:%s", k + 10)
@@ -219,7 +278,7 @@ static gboolean search_refresh(void *x) {
                             sqlite3_column_int64(r, 2))
                         continue;
                     S(n) = g_path_get_basename(p);
-                    S(a) = F("Open:%s", p);
+                    S(a) = F("Match:%zu:%s%s", strlen(q), q, p);
                     result_item(z, symbol(p), n, (const char *)sqlite3_column_text(r, 1), a);
                 }
                 sqlite3_finalize(r);
@@ -282,8 +341,8 @@ static void palette(Shell *s) {
     APP(r, icon("edit-find-symbolic"));
     z->query = wide(entry("Search files, spaces and actions…"));
     APP(r, z->query);
-    const char *modes[] = {"Everything", "File names", "In files", "Current file",
-                           "Spaces",     "Commands",   NULL};
+    const char *modes[] = {"Everything", "File names", "In files",       "Current file", "Spaces",
+                           "Commands",   "Notes",      "Canvas objects", "Annotations",  NULL};
     z->scope = gtk_drop_down_new_from_strings(modes);
     APP(r, z->scope);
     z->hint = cl(label(""), "mini");

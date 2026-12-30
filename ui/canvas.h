@@ -104,6 +104,10 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
         double x = val(n, "x"), y = val(n, "y");
         J *ink = field(n, "prismInk");
         if (ink) {
+            if (field(n, "minX") &&
+                (x + b->x + val(n, "maxX") < -10 || y + b->y + val(n, "maxY") < -10 ||
+                 x + b->x + val(n, "minX") > w / z + 10 || y + b->y + val(n, "minY") > h / z + 10))
+                continue;
             gboolean marker = val(n, "marker");
             cairo_set_source_rgba(c, .95, .42, .33, marker ? .45 : 1);
             cairo_set_line_width(c, marker ? 16 : 3);
@@ -208,6 +212,15 @@ static void drag_update(GtkGestureDrag *g, double x, double y, Board *b) {
     if (b->item) {
         J *a = field(b->item, "prismInk");
         if (a) {
+            if (len(a) >= 65536 || hypot(x - json_object_get_double(at(a, len(a) - 2)),
+                                         y - json_object_get_double(at(a, len(a) - 1))) *
+                                           b->z <
+                                       .75)
+                return;
+            setj(b->item, "minX", jd(MIN(x, val(b->item, "minX"))));
+            setj(b->item, "maxX", jd(MAX(x, val(b->item, "maxX"))));
+            setj(b->item, "minY", jd(MIN(y, val(b->item, "minY"))));
+            setj(b->item, "maxY", jd(MAX(y, val(b->item, "maxY"))));
             push(a, jd(x));
             push(a, jd(y));
         } else {
