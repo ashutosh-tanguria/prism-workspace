@@ -59,3 +59,5 @@
 - UI: second inspection confirmed tab widths. Found GdkPixbuf replacing output inode, corrected validation to read final path, PNG conversion retested.
 - Pocket: debug APK assembled from full Compose sources. Direct client exercised against Rust on JDK 21 loopback, not on Android hardware.
 - Desktop: async monitored GtkDirectoryList + virtualized GtkListView replaced initial capped listing. Xvfb confirmed light/dark, PDF and image preview, palette theme change, shelf → board, sticky note, saved Markdown edit. Panel keys exercised.
+- PDF/ink checkpoint: Xvfb verified page thumbnails, arrow reorder, export, page-bound pen restoration. CLI workflow suite passed. Local release APK shrunk to 2,111,999 bytes, evaluation signature verified.
+- Latest direction: Project Liquid Glass supersedes earlier interface. Preserve core and test with .dev/prism-before. Rebuild title, sidebar, home, viewer controls, search and materials, then Pocket and package.

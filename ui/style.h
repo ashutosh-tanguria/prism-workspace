@@ -17,7 +17,7 @@ static void style(void){
  ".prism tab:checked {background:%s;color:%s;box-shadow:0 1px 4px alpha(black,.12);}"
  ".prism tab button {padding:1px;min-height:18px;min-width:18px;}"
  ".prism stack {background:%s;} .prism .paper {background:%s;} .prism .bar {background:%s;padding:6px 12px;border-bottom:1px solid alpha(%s,.08);}"
- ".prism .side list,.prism .side viewport {background:transparent;color:%s;} .prism row {border-radius:9px;padding:3px;}"
+ ".prism .side listview,.prism .side list,.prism .side viewport {background:transparent;color:%s;} .prism row {border-radius:9px;padding:3px;}"
  ".prism row:selected,.prism button.flat:hover {background:alpha(%s,.15);color:%s;}"
  ".prism button.flat {border-radius:9px;min-height:%dpx;padding:3px 7px;color:%s;}"
  ".prism .accent,.prism .dirty {color:%s;font-weight:700;} .prism entry {border-radius:9px;}"

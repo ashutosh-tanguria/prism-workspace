@@ -168,14 +168,19 @@ fn worker(a: &[String]) -> Result<()> {
             }
             run(c.arg("-").stdout(tmp.reopen()?))?;
         }
-        "render" => {
+        "count" => {
+ let info=Command::new("qpdf").args(["--show-npages",src]).output()?;
+ if !info.status.success(){return Err("Unable to count PDF pages".into())}
+ fs::write(out,info.stdout)?;
+ }
+ "render" | "mini" => {
             let p = arg.parse::<u32>()?.to_string();
             run(Command::new("pdftocairo")
                 .args([
                     "-png",
                     "-singlefile",
                     "-scale-to",
-                    "1800",
+                    if op=="mini" {"190"} else {"1800"},
                     "-f",
                     &p,
                     "-l",

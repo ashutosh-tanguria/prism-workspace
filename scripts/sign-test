@@ -1,0 +1,14 @@
+#!/bin/bash
+# Local evaluation only. Never publish or distribute this key.
+set -eu
+umask 077
+mkdir -p .dev/signing release
+if ! test -f .dev/signing/local.jks; then
+ openssl rand -hex 32 > .dev/signing/password
+ keytool -genkeypair -keystore .dev/signing/local.jks -storepass:file .dev/signing/password -alias local -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=PRISM Local Evaluation"
+fi
+bt="${ANDROID_HOME:?}/build-tools/35.0.0"
+out=release/PRISM-Pocket-0.1.0.apk
+"$bt/apksigner" sign --ks .dev/signing/local.jks --ks-pass file:.dev/signing/password --out "$out" apps/android/build/outputs/apk/release/Pocket-release-unsigned.apk
+"$bt/apksigner" verify --verbose "$out"
+"$bt/aapt" dump badging "$out" | grep -E 'launchable-activity|sdkVersion|targetSdkVersion|uses-permission'

@@ -7,7 +7,7 @@ typedef struct json_object J;
 #define val(o,k) json_object_get_double(field(o,k))
 #define str(o,k) json_object_get_string(field(o,k))
 #define at json_object_array_get_idx
-#define len json_object_array_length
+#define len(a) json_object_array_length(a)
 #define push json_object_array_add
 #define encode(o) json_object_to_json_string_ext(o,JSON_C_TO_STRING_PLAIN)
 typedef struct{Doc*d;J*root,*nodes,*item;double x,y,z,ox,oy;W*area,*note,*pen;GQueue undo,redo;} Board;

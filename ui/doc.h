@@ -1,7 +1,7 @@
 static GtkTextBuffer*buffer(Doc*d){return gtk_text_view_get_buffer(GTK_TEXT_VIEW(d->view));}
 static char*content(Doc*d){GtkTextIter a,b;gtk_text_buffer_get_bounds(buffer(d),&a,&b);return gtk_text_buffer_get_text(buffer(d),&a,&b,FALSE);}
 static char*etag(const char*path){g_autoptr(GFile)f=g_file_new_for_path(path);g_autoptr(GFileInfo)i=g_file_query_info(f,G_FILE_ATTRIBUTE_ETAG_VALUE,0,NULL,NULL);return i?g_strdup(g_file_info_get_etag(i)):NULL;}
-static void changed(GtkTextBuffer*b,Doc*d){d->dirty=TRUE;cl(d->title,"dirty");}
+static void changed(GtkTextBuffer*b,Doc*d){d->serial=++sequence;d->dirty=TRUE;cl(d->title,"dirty");}
 static void save(Doc*d){
  if(!d||!d->view||!d->dirty)return;
  S(text)=content(d);
@@ -13,7 +13,7 @@ static void save(Doc*d){
  if(!g_file_replace_contents(f,text,strlen(text),d->stamp,FALSE,G_FILE_CREATE_NONE,&next,NULL,&e)){msg(d->s,e->message);g_error_free(e);return;}
  g_free(d->stamp);d->stamp=next;}
  d->dirty=FALSE;gtk_widget_remove_css_class(d->title,"dirty");msg(d->s,"Saved locally");}
-static void free_doc(void*x){Doc*d=x;g_free(d->path);g_free(d->kind);g_free(d->pdf);g_free(d->stamp);g_free(d);}
+static void free_doc(void*x){Doc*d=x;g_free(d->path);g_free(d->kind);g_free(d->pdf);g_free(d->stamp);if(d->cache)g_hash_table_unref(d->cache);g_free(d);}
 static void close_doc(W*w,Doc*d){
  if(d->pin){msg(d->s,"Unpin this tab first");return;}
  if(d->dirty){msg(d->s,"Save changes with Ctrl+S or choose Discard changes in Ctrl+K");return;}
@@ -54,6 +54,8 @@ static void editor(Doc*d,const char*text,gboolean editable){
  gtk_text_buffer_set_text(buffer(d),text,-1);
  if(editable){ON(buffer(d),"changed",changed,d);cmd(d->bar,d->s,"document-save-symbolic","Save   Ctrl+S","Save");}
  btn(d->bar,"edit-find-symbolic","Find   Ctrl+F",search_toggle,d);btn(d->bar,"format-justify-left-symbolic","Wrap",wrap,d);
+ if(editable&&g_str_has_suffix(d->path,".json"))btn(d->bar,NULL,"Format JSON",format_buffer,d);
+ if(editable&&(g_str_has_suffix(d->path,".md")||EQ(d->kind,"Note")))btn(d->bar,NULL,"Preview",markdown,d);
  APP(d->bar,wide(label(l?gtk_source_language_get_name(l):d->kind)));
  APP(d->bar,cl(label(editable?"UTF-8":"Read only"),"dim-label"));
  W*f=d->extra=pad(box(0,5),6);APP(d->root,f);W*e=entry("Find");APP(f,wide(e));ON(e,"activate",replace_all,d);
@@ -69,23 +71,29 @@ static void read_editor(Doc*d,const char*path){
  if(n>2097152)msg(d->s,"Large file • first 2 MiB only");if(!valid)msg(d->s,"Invalid UTF-8 • read-only preview");}
 static void zoom(W*w,Doc*d){int k=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"dir"));d->zoom=k?CLAMP(d->zoom+k*.25,1,5):1;gtk_widget_set_size_request(d->pic,k&&d->zoom>1?800*d->zoom:-1,k&&d->zoom>1?550*d->zoom:-1);}
 static void show_pic(Doc*d,const char*path){
- gtk_picture_set_filename(GTK_PICTURE(d->pic),path);
- if(d->pdf){S(t)=F("%d",d->number);gtk_label_set_text(GTK_LABEL(d->page),t);}}
+ gtk_picture_set_filename(GTK_PICTURE(d->pic),path);ink_read(d);
+ if(d->pdf&&d->cache&&!g_hash_table_contains(d->cache,GINT_TO_POINTER(d->number))){
+ if(g_hash_table_size(d->cache)>=6)g_hash_table_remove_all(d->cache);
+ g_hash_table_insert(d->cache,GINT_TO_POINTER(d->number),g_strdup(path));}
+ if(d->pdf){S(t)=d->count?F("%d / %d",d->number,d->count):F("%d",d->number);gtk_label_set_text(GTK_LABEL(d->page),t);}}
+static void delete_cache(void*data){g_unlink(data);g_free(data);}
 static void render(Doc*d){
  cancel(d->s,d);d->serial=++sequence;
+ if(!d->cache)d->cache=g_hash_table_new_full(g_direct_hash,g_direct_equal,NULL,delete_cache);
+ const char*cached=g_hash_table_lookup(d->cache,GINT_TO_POINTER(d->number));if(cached){show_pic(d,cached);return;}
  S(out)=scratch("png");S(n)=F("%d",d->number);
  job(d->s,d,"render",out,(char*[]){d->pdf,n,NULL},show_pic);}
 static void office_ready(Doc*d,const char*path){d->pdf=g_strdup(path);render(d);}
-static void page(W*w,Doc*d){int n=d->number+(EQ(gtk_widget_get_tooltip_text(w),"Previous")?-1:1);if(d->pdf&&n>=1){d->number=n;render(d);}}
+static void page(W*w,Doc*d){int n=d->number+(EQ(gtk_widget_get_tooltip_text(w),"Previous")?-1:1);if(d->pdf&&n>=1&&(!d->count||n<=d->count)){d->number=n;render(d);}}
 static void picture(Doc*d){
  W*b=d->bar;gboolean pdf=!EQ(d->kind,"Image");
- if(pdf){btn(b,"go-previous-symbolic","Previous",page,d);d->page=label("1");APP(b,d->page);btn(b,"go-next-symbolic","Next",page,d);}
+ if(pdf){btn(b,"view-list-symbolic","Pages",pages_toggle,d);btn(b,"go-previous-symbolic","Previous",page,d);d->page=label("1");APP(b,d->page);btn(b,"go-next-symbolic","Next",page,d);}
  APP(b,wide(label("")));
  for(int i=-1;i<2;i++){W*z=btn(b,i==0?"zoom-fit-best-symbolic":i>0?"zoom-in-symbolic":"zoom-out-symbolic",i==0?"Fit":"Zoom",zoom,d);g_object_set_data(G_OBJECT(z),"dir",GINT_TO_POINTER(i));}
  APP(b,wide(label("")));cmd(b,d->s,NULL,pdf?"PDF Studio":"Convert","Convert");
- d->pic=gtk_picture_new();gtk_picture_set_content_fit(GTK_PICTURE(d->pic),GTK_CONTENT_FIT_CONTAIN);d->scroll=cl(scroll(pad(d->pic,22)),"paper");APP(d->root,d->scroll);
+ d->pic=gtk_picture_new();gtk_picture_set_content_fit(GTK_PICTURE(d->pic),GTK_CONTENT_FIT_CONTAIN);d->scroll=cl(scroll(pad(ink_overlay(d),22)),"paper");W*r=box(0,0);APP(d->root,grow(r));d->strip=pad(box(1,6),6);gtk_widget_hide(d->strip);APP(r,d->strip);APP(r,wide(d->scroll));
  if(EQ(d->kind,"Office")){S(out)=scratch("pdf");job(d->s,d,"office",out,(char*[]){d->path,NULL},office_ready);}
- else if(pdf){d->pdf=g_strdup(d->path);render(d);}
+ else if(pdf){d->pdf=g_strdup(d->path);render(d);S(count)=scratch("count");job(d->s,d,"count",count,(char*[]){d->path,NULL},page_count);}
  else{S(out)=scratch("png");job(d->s,d,"png",out,(char*[]){d->path,"3200",NULL},show_pic);}}
 static const char*detect(const char*p,guchar*h,int n){
  gboolean uncertain;S(m)=g_content_type_guess(p,h,n,&uncertain);S(low)=g_ascii_strdown(p,-1);

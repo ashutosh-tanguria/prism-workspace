@@ -1,5 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-changed=ui");
+    println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=scripts/native");
     assert!(
         std::process::Command::new("bash")

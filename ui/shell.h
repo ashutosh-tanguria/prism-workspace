@@ -102,7 +102,7 @@ static Shell*window(void){
  W*h=s->head=gtk_header_bar_new();gtk_window_set_titlebar(GTK_WINDOW(w),h);
  #define left(w) gtk_header_bar_pack_start(GTK_HEADER_BAR(h),w)
  #define right(w) gtk_header_bar_pack_end(GTK_HEADER_BAR(h),w)
- left(cl(label("P"),"logo"));left(cl(gtk_label_new("PRISM"),"brand"));left(cmd(NULL,s,"sidebar-show-symbolic","Sidebar   F6","Sidebar"));left(cmd(NULL,s,"document-open-symbolic","Open   Ctrl+O","Open files"));
+ g_autoptr(GBytes)svg=g_bytes_new_static(prism_svg,prism_svg_len);g_autoptr(GdkTexture)logo=gdk_texture_new_from_bytes(svg,NULL);W*mark=logo?gtk_image_new_from_paintable(GDK_PAINTABLE(logo)):gtk_image_new_from_icon_name("application-x-executable-symbolic");gtk_image_set_pixel_size(GTK_IMAGE(mark),30);left(mark);left(cl(gtk_label_new("PRISM"),"brand"));left(cmd(NULL,s,"sidebar-show-symbolic","Sidebar   F6","Sidebar"));left(cmd(NULL,s,"document-open-symbolic","Open   Ctrl+O","Open files"));
  gtk_header_bar_set_title_widget(GTK_HEADER_BAR(h),cmd(NULL,s,NULL,"Search & commands      Ctrl K","Commands"));
  right(cmd(NULL,s,"emblem-system-symbolic","Settings","Settings"));right(cmd(NULL,s,"dialog-information-symbolic","Inspector   F8","Inspector"));right(cmd(NULL,s,"network-transmit-receive-symbolic","Connect","Connect"));right(cmd(NULL,s,"document-send-symbolic","Conversion Studio","Convert"));
  W*b=box(1,0),*r=box(0,0);gtk_window_set_child(GTK_WINDOW(w),b);APP(b,grow(r));

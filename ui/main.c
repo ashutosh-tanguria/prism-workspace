@@ -16,7 +16,7 @@
 #define CHILD(w) gtk_widget_get_first_child(w)
 #define NEXT(w) gtk_widget_get_next_sibling(w)
 typedef struct Shell Shell;
-typedef struct {Shell*s; W*root,*view,*pic,*bar,*title,*page,*media,*extra,*scroll;char*path,*kind,*pdf,*stamp;int number,serial;gboolean dirty,pin;double zoom;gpointer board;} Doc;
+typedef struct {Shell*s; W*root,*view,*pic,*bar,*title,*page,*media,*extra,*scroll;char*path,*kind,*pdf,*stamp;int number,serial,count;W*strip,*list,*export;void*ink;GHashTable*cache;gboolean dirty,pin;double zoom;gpointer board;} Doc;
 struct Shell{GtkDirectoryList*dir;GtkSingleSelection*selection;GtkFilter*filefilter;Doc*quick;W*win,*tabs,*side,*tools,*status,*files,*address,*filter,*info,*split,*recent,*head;char*folder,*previous,*clipboard;gboolean cut,hidden,zen;int panels;};
 static sqlite3*db;
 static GtkApplication*app;
@@ -31,6 +31,10 @@ static void style(void);
 static void board_open(Shell*,const char*);
 static void add_card(Doc*,const char*,double,double);
 static void recent(Shell*);
+static void pages_toggle(W*,Doc*);
+static void page_count(Doc*,const char*);
+static void format_buffer(W*,Doc*);
+static void markdown(W*,Doc*);
 static void msg(Shell*s,const char*t){gtk_label_set_text(GTK_LABEL(s->status),t?t:"");}
 static void put(const char*k,const char*v){
  sqlite3_stmt*q=NULL;sqlite3_prepare_v2(db,"INSERT OR REPLACE INTO state VALUES(?,?,unixepoch())",-1,&q,NULL);
@@ -104,7 +108,16 @@ static void job(Shell*s,Doc*d,const char*op,const char*out,char**inputs,void(*fn
  j->argv=g_new0(char*,5+g_strv_length(inputs));j->argv[0]=g_strdup(exe);j->argv[1]=g_strdup("convert");j->argv[2]=g_strdup(op);j->argv[3]=g_strdup(out);
  for(int i=0;inputs[i];i++)j->argv[i+4]=g_strdup(inputs[i]);
  msg(s,"Processing…   •   Ctrl+Escape to cancel");g_queue_push_tail(&jobs,j);pump();}
+#include <json-c/json.h>
+typedef struct json_object J;
+#define at json_object_array_get_idx
+#define len(a) json_object_array_length(a)
+#define push json_object_array_add
+#define jd json_object_new_double
+#define encode(o) json_object_to_json_string_ext(o,JSON_C_TO_STRING_PLAIN)
+#include "ink.h"
 #include "doc.h"
+#include "pages.h"
 #include "browser.h"
 #include "studio.h"
 #include "canvas.h"
