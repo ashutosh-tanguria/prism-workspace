@@ -289,6 +289,7 @@ typedef struct json_object J;
 #include "ink.h"
 static const char *symbol(const char *);
 static void project_open(Shell*,const char*);
+static void design_copy(W*,Doc*);
 #include "doc.h"
 #include "pages.h"
 #include "browser.h"

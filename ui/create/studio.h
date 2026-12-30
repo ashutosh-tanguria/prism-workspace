@@ -9,7 +9,7 @@ static void studio_save(Studio*s){
  s->d->dirty=FALSE;gtk_widget_queue_draw(s->area);}
 static void studio_free(void*x){Studio*s=x;json_object_put(s->root);g_queue_clear_full(&s->undo,g_free);g_queue_clear_full(&s->redo,g_free);g_free(s);}
 static void remember_state(Studio*s){
- g_queue_push_head(&s->undo,g_strdup(encode(s->root)));if(s->undo.length>16)g_free(g_queue_pop_tail(&s->undo));g_queue_clear_full(&s->redo,g_free);}
+ g_queue_push_head(&s->undo,g_strdup(encode(s->root)));if(s->undo.length>(strlen(encode(s->root))>1048576?3:16))g_free(g_queue_pop_tail(&s->undo));g_queue_clear_full(&s->redo,g_free);}
 static void studio_history(W*w,Studio*s){
  gboolean undo=EQ(gtk_widget_get_tooltip_text(w),"Undo layout");GQueue*q=undo?&s->undo:&s->redo;
  S(data)=g_queue_pop_head(q);if(!data)return;
@@ -23,7 +23,7 @@ static void option(W*w,GParamSpec*p,Studio*s){
  if(s->loading)return;remember_state(s);int n=gtk_drop_down_get_selected(GTK_DROP_DOWN(w));
  if(w==s->layout)setj(s->root,"layout",jd(n));else setj(s->p,w==s->paper?"paper":"font",jd(n));s->part=0;studio_save(s);}
 static void studio_load(Studio*s){
- s->loading=TRUE;s->index=CLAMP(s->index,0,(int)len(s->pages)-1);s->p=at(s->pages,s->index);s->part=0;s->selected=-1;
+ s->d->serial=++sequence;s->loading=TRUE;s->index=CLAMP(s->index,0,(int)len(s->pages)-1);s->p=at(s->pages,s->index);s->part=0;s->selected=-1;
  gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->body)),str(s->p,"body"),-1);
  gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->notes)),str(s->p,"notes"),-1);
  gtk_drop_down_set_selected(GTK_DROP_DOWN(s->paper),integer(s->p,"paper"));gtk_drop_down_set_selected(GTK_DROP_DOWN(s->face),integer(s->p,"font"));gtk_drop_down_set_selected(GTK_DROP_DOWN(s->layout),integer(s->root,"layout"));
@@ -67,6 +67,24 @@ static void toggle_present(W*w,Studio*s){
  s->present=!s->present;gtk_widget_set_visible(s->editor,!s->present);s->d->s->zen=s->present;panels(s->d->s);
  if(s->present)gtk_window_fullscreen(GTK_WINDOW(s->d->s->win));else gtk_window_unfullscreen(GTK_WINDOW(s->d->s->win));
  gtk_widget_queue_draw(s->area);}
+static void insert_render(Doc*d,const char*file){
+ Studio*s=studio_of(d);if(!s)return;
+ g_autoptr(GdkTexture)t=gdk_texture_new_from_filename(file,NULL);g_unlink(file);
+ J*layers=field(s->p,"layers");if(!t||len(layers)>=64||strlen(encode(s->root))>24000000){msg(d->s,"Cannot add this image");return;}
+ J*l=image_object(t,NULL,integer(s->root,"layout"),FALSE);if(!l)return;
+ remember_state(s);push(layers,l);s->selected=len(layers)-1;studio_save(s);}
+static void image_response(GtkNativeDialog*n,int response,Studio*s){
+ if(response==GTK_RESPONSE_ACCEPT){g_autoptr(GFile)f=gtk_file_chooser_get_file(GTK_FILE_CHOOSER(n));S(p)=g_file_get_path(f);S(out)=scratch("png");
+ if(p)job(s->d->s,s->d,"png",out,(char*[]){p,"640",NULL},insert_render);}
+ g_object_unref(n);}
+static void image_select(W*w,Studio*s){
+ GtkFileChooserNative*n=gtk_file_chooser_native_new("Embed image",GTK_WINDOW(s->d->s->win),GTK_FILE_CHOOSER_ACTION_OPEN,"Embed","Cancel");
+ gtk_native_dialog_set_modal(GTK_NATIVE_DIALOG(n),TRUE);ON(n,"response",image_response,s);gtk_native_dialog_show(GTK_NATIVE_DIALOG(n));}
+static void transform_image(W*w,Studio*s){
+ J*layers=field(s->p,"layers");J*l=s->selected<0?NULL:at(layers,s->selected);
+ if(!l||integer(l,"type")!=4){msg(s->d->s,"Select a picture on the page");return;}
+ remember_state(s);const char*t=gtk_widget_get_tooltip_text(w);
+ const char*k=EQ(t,"Rotate")?"rotation":EQ(t,"Flip")?"flip":"fade";setj(l,k,jd((integer(l,k)+1)%(EQ(k,"rotation")?4:2)));studio_save(s);}
 static void layer_add(W*w,Studio*s){
  J*layers=field(s->p,"layers");if(len(layers)>=64)return;
  int type=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"type"));if(type>=2&&!*TXT(s->input)){gtk_widget_grab_focus(s->input);return;}
@@ -120,6 +138,7 @@ static void studio_open(Shell*shell,const char*k,J*root){
  for(int i=0;codes[i];i++){W*w=btn(style,NULL,names[i],format_click,s);cl(w,"type-tool");g_object_set_data(G_OBJECT(w),"code",(void*)codes[i]);}
  s->body=author_text(s,s->kind==SHEET?35:175);APP(sidebar,s->body);s->notes=author_text(s,72);W*notes=gtk_expander_new("Speaker notes");APP(sidebar,notes);gtk_expander_set_child(GTK_EXPANDER(notes),s->notes);
  W*layers=box(1,6);APP(sidebar,layers);APP(layers,title("Objects","section"));APP(layers,s->input=entry("Label or signature text"));gtk_entry_set_max_length(GTK_ENTRY(s->input),220);
+ W*imagebar=box(0,2);APP(layers,imagebar);btn(imagebar,NULL,"Image",image_select,s);btn(imagebar,NULL,"Rotate",transform_image,s);btn(imagebar,NULL,"Flip",transform_image,s);btn(imagebar,NULL,"Fade",transform_image,s);
  W*tools=box(0,2);APP(layers,tools);
  for(int i=0;i<4;i++){W*w=btn(i==3?layers:tools,NULL,((const char*[]){"Box","Ellipse","Text","Visual signature"})[i],layer_add,s);g_object_set_data(G_OBJECT(w),"type",GINT_TO_POINTER(i));}
  btn(tools,"edit-delete-symbolic","Remove selected",layer_delete,s);
@@ -138,5 +157,13 @@ static void create_menu(Shell*shell){
  APP(b,cl(label("Saved locally in Spaces. Export a copy at any time."),"mini"));cl(btn(b,NULL,"Create",new_project,shell),"suggested-action");gtk_widget_grab_focus(name);}
 static void project_open(Shell*s,const char*p){
  if(g_str_has_prefix(p,"Project:")){S(data)=get(p,"");studio_open(s,p,json_tokener_parse(data));return;}
- GStatBuf st;S(data)=NULL;if(g_lstat(p,&st)||!S_ISREG(st.st_mode)||st.st_size>4194304||!g_file_get_contents(p,&data,NULL,NULL)){msg(s,"Cannot read PRISM file (4 MiB limit)");return;}
+ GStatBuf st;S(data)=NULL;if(g_lstat(p,&st)||!S_ISREG(st.st_mode)||st.st_size>33554432||!g_file_get_contents(p,&data,NULL,NULL)){msg(s,"Cannot read PRISM file (32 MiB limit)");return;}
  S(name)=g_path_get_basename(p);S(k)=F("Project:%s · %lld",name,(long long)g_get_real_time());studio_open(s,k,json_tokener_parse(data));}
+
+static void design_copy(W*w,Doc*d){
+ GdkPaintable*p=gtk_picture_get_paintable(GTK_PICTURE(d->pic));if(!GDK_IS_TEXTURE(p)){msg(d->s,"Wait for the page to render");return;}
+ int layout=gdk_texture_get_width(GDK_TEXTURE(p))>gdk_texture_get_height(GDK_TEXTURE(p))?2:0;
+ J*l=image_object(GDK_TEXTURE(p),d->ink,layout,TRUE);if(!l)return;
+ J*root=project(ART,layout,"",0);push(field(at(field(root,"pages"),0),"layers"),l);
+ S(name)=g_path_get_basename(d->path);S(k)=F("Project:%s · %d · %lld",name,d->number,(long long)g_get_real_time());
+ studio_open(d->s,k,root);msg(d->s,"Raster copy with ink • original intact • visual marks only, no secure redaction");}

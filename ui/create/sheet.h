@@ -45,20 +45,19 @@ static gboolean sheet_csv(J*p,const char*path){
 static void studio_save(Studio*s);
 static void cell_display(W*w,Studio*s){
  int k=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"cell"));
- gboolean focus=FALSE;
- S(text)=focus?g_strdup(cell(s->p,k%8,k/8)):computed(s->p,k%8,k/8);
- s->loading=TRUE;gtk_editable_set_text(GTK_EDITABLE(w),text);s->loading=FALSE;
- if(focus){S(h)=F("%c%d   ·   %s",'A'+k%8,k/8+1,cell(s->p,k%8,k/8));gtk_label_set_text(GTK_LABEL(s->formula),h);}}
+ S(text)=computed(s->p,k%8,k/8);
+ s->loading=TRUE;gtk_editable_set_text(GTK_EDITABLE(w),text);gtk_editable_select_region(GTK_EDITABLE(w),0,0);s->loading=FALSE;}
+static void leave_cell(GtkEventControllerFocus*ctrl,Studio*s){cell_display(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl)),s);}
 static void focus_cell(GtkEventControllerFocus*ctrl,Studio*s){
  W*w=gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl));int k=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"cell"));s->loading=TRUE;
- if(gtk_event_controller_focus_contains_focus(ctrl)){gtk_editable_set_text(GTK_EDITABLE(w),cell(s->p,k%8,k/8));gtk_editable_select_region(GTK_EDITABLE(w),0,-1);}
- else{S(v)=computed(s->p,k%8,k/8);gtk_editable_set_text(GTK_EDITABLE(w),v);}s->loading=FALSE;}
+ {gtk_editable_set_text(GTK_EDITABLE(w),cell(s->p,k%8,k/8));gtk_editable_select_region(GTK_EDITABLE(w),0,-1);}
+ s->loading=FALSE;}
 static void cell_edit(W*w,Studio*s){
  if(s->loading)return;int k=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"cell"));S(ref)=F("%c%d",'A'+k%8,k/8+1);
  setj(field(s->p,"cells"),ref,js(TXT(w)));S(h)=F("%s   ·   %s",ref,TXT(w));gtk_label_set_text(GTK_LABEL(s->formula),h);
  s->loading=TRUE;
  for(W*r=CHILD(s->grid);r;r=NEXT(r))if(GTK_IS_ENTRY(r)&&r!=w){
- int j=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(r),"cell"));if(*cell(s->p,j%8,j/8)=='='){S(t)=computed(s->p,j%8,j/8);gtk_editable_set_text(GTK_EDITABLE(r),t);}}
+ int j=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(r),"cell"));if(*cell(s->p,j%8,j/8)=='='){S(t)=computed(s->p,j%8,j/8);gtk_editable_set_text(GTK_EDITABLE(r),t);gtk_editable_select_region(GTK_EDITABLE(r),0,0);}}
  s->loading=FALSE;studio_save(s);}
 static W*sheet_ui(Studio*s){
  W*b=box(1,8);s->formula=cl(label("Select a cell   ·   =SUM(A1:A8)    =AVERAGE(B1:B8)    =A1*B1"),"muted");APP(b,s->formula);
@@ -67,5 +66,5 @@ static W*sheet_ui(Studio*s){
  for(int i=0;i<20;i++){S(t)=F("%d",i+1);gtk_grid_attach(GTK_GRID(g),pad(label(t),5),0,i+1,1,1);
  for(int j=0;j<8;j++){W*w=entry("");gtk_entry_set_max_length(GTK_ENTRY(w),240);gtk_editable_set_width_chars(GTK_EDITABLE(w),10);
  g_object_set_data(G_OBJECT(w),"cell",GINT_TO_POINTER(i*8+j));gtk_grid_attach(GTK_GRID(g),w,j+1,i+1,1,1);
- ON(w,"changed",cell_edit,s);GtkEventController*c=gtk_event_controller_focus_new();ON(c,"enter",focus_cell,s);ON(c,"leave",focus_cell,s);gtk_widget_add_controller(w,c);}}
+ ON(w,"changed",cell_edit,s);GtkEventController*c=gtk_event_controller_focus_new();ON(c,"enter",focus_cell,s);ON(c,"leave",leave_cell,s);gtk_widget_add_controller(w,c);}}
  APP(b,scroll(g));return b;}

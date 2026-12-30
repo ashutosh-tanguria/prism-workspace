@@ -320,6 +320,7 @@ static void picture(Doc *d) {
     }
     APP(b, wide(label("")));
     cmd(b, d->s, NULL, pdf ? "PDF Studio" : "Convert", "Convert");
+    btn(b,"document-new-symbolic","Design a raster copy with ink",design_copy,d);
     d->pic = gtk_picture_new();
     gtk_picture_set_content_fit(GTK_PICTURE(d->pic), GTK_CONTENT_FIT_CONTAIN);
     d->scroll = cl(scroll(pad(ink_overlay(d), 22)), "paper");

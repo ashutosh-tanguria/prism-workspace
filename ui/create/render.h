@@ -1,4 +1,5 @@
 #include "model.h"
+#include "pictures.h"
 typedef struct {
  Doc*d;J*root,*pages,*p;
  int kind,index,selected,part,parts;
@@ -28,7 +29,7 @@ static void paint_layers(cairo_t*c,J*p,int paper,int selected){
  for(size_t i=0;i<len(layers);i++){
  J*l=at(layers,i);double x=val(l,"x"),y=val(l,"y"),w=val(l,"w"),h=val(l,"h");
  cairo_save(c);color(c,tones[paper]);
- switch(integer(l,"type")){
+ switch(integer(l,"type")){case 4:place_bitmap(c,l,x,y,w,h);break;
  case 0:cairo_rectangle(c,x,y,w,h);cairo_fill(c);break;
  case 1:cairo_translate(c,x+w/2,y+h/2);cairo_scale(c,w/2,h/2);cairo_arc(c,0,0,1,0,2*G_PI);cairo_fill(c);break;
  case 2:color(c,inks[paper]);typeset(c,str(l,"text"),integer(p,"font"),MIN(h*.62,80),x,y,w,TRUE);break;

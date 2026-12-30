@@ -23,7 +23,7 @@ static gboolean valid_project(J*root){
  for(size_t i=0;i<len(pages);i++){J*p=at(pages,i);J*layers=field(p,"layers"),*cells=field(p,"cells");
  if(!bounded_text(p,"body",65536)||!bounded_text(p,"notes",16384)||!numeric(p,"paper",0,6)||!numeric(p,"font",0,2)||!json_object_is_type(layers,json_type_array)||len(layers)>64||!json_object_is_type(cells,json_type_object))return FALSE;
  json_object_object_foreach(cells,k,v){if(!bounded_text(cells,k,1024))return FALSE;}
- for(size_t j=0;j<len(layers);j++){J*l=at(layers,j);if(!numeric(l,"x",-1200,1200)||!numeric(l,"y",-1200,1200)||!numeric(l,"w",1,1600)||!numeric(l,"h",1,1600)||!numeric(l,"type",0,3)||!bounded_text(l,"text",4096))return FALSE;}}
+ for(size_t j=0;j<len(layers);j++){J*l=at(layers,j);if(integer(l,"type")==4&&(!numeric(l,"pw",1,1024)||!numeric(l,"ph",1,1024)||!bounded_text(l,"pixels",5600000)))return FALSE;if(!numeric(l,"x",-1200,1200)||!numeric(l,"y",-1200,1200)||!numeric(l,"w",1,1600)||!numeric(l,"h",1,1600)||!numeric(l,"type",0,4)||!bounded_text(l,"text",4096))return FALSE;}}
  return TRUE;}
 static const char*templates[]={"Blank","Report","Research paper","Assignment","Résumé","Technical guide","Proposal","Lab report","Meeting notes","Letter","Invoice","Newsletter","Notebook","Invitation","Certificate","Pitch deck",NULL};
 static const char*starters[]={
