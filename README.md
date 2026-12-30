@@ -2,7 +2,7 @@
 
 # PRISM
 
-> **Development source checkpoint — Velocity 2.** Prior screenshots, installations and benchmark results are historical. [See current verification and integration instructions](docs/REFINEMENT_REPORT.md). No new release binaries are included in this archive.
+> **Apex 1 experimental milestone.** [Current verification and open work](PROGRESS.md) · [Measurements](BENCHMARKS.md). Earlier screenshots below show the Ascension build.
 [View verified desktop and phone workflows](docs/VERIFICATION.md)
 
 ![PRISM desktop reader](docs/screenshots/ascension/reader-dark.png)

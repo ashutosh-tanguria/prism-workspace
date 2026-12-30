@@ -1,5 +1,11 @@
 # Changes
 
+
+## 0.1.0-apex.1 • experimental desktop preview
+
+- Integrated the Velocity reader, scheduler, Spaces previews and Pocket continuous mode.
+- Fixed isolated Impress startup on Debian-style registry layouts. Added concurrent preview regression coverage.
+- Replaced the packaged executable atomically to support builds while a viewer is open.
 ## Unreleased • 0.1.0 experimental
 
 - Pure and Focus, floating ink, PDF word search and selection, display inversion and reading preferences.

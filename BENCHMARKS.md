@@ -26,3 +26,15 @@ Ubuntu 26.04 amd64, same Xvfb/X11 Cairo setup, 2560×1440, isolated XDG profile.
 - tests/index.py on 400 generated Markdown files, 40 matches, first FTS5 query 1.637 ms, next 100 median 0.520 ms excluding GTK and debounce.
 - PRISM_TEST_SOURCE=tests/paint.c bash tests/genesis on Xvfb. 1,000 note cards at unit scale, 1280×720 Cairo surface, one warmup then 60 pan paints. Mean 5.232 ms, maximum 7.935 ms. Excludes screen presentation, input events and edges.
 - tests/connect.py, 32 MiB per direction on loopback from host approval through both process waits. Rust host send/receive 0.064/0.064 s (~500 MiB/s, coarse Python wait polling). With cached Kotlin JVM peer 0.467/0.516 s (~69/62 MiB/s). No wireless throughput measurement.
+
+## Apex 1 • 2026-12-31
+
+Installed optimized build, Ubuntu amd64, isolated XDG profile, persistent Xvfb (-noreset), X11, Cairo, 1600×1000. Six process launches per case in tests/bench.py. Times measure visible window, not content readiness. The earlier run during Android compilation timed out on mixed files and a resetting display also timed out. These numbers describe the successful persistent-display run only.
+
+|Case|First ms|Median ms|Last RSS / peak KiB|Idle ticks over 2 s|
+|---|---:|---:|---:|---:|
+|Home|999|293|130656 / 135100|0|
+|Two-page PDF|232|288|150164 / 152516|0|
+|PNG, Markdown, PDF|267|227|174144 / 176500|0|
+
+Debug worker under concurrent build load, 400 synthetic documents, 40 matches, first FTS query 5.45 ms and warm median 1.246 ms. Android 15 cold activity 841 ms, one sample. These observations do not establish a speedup.

@@ -44,3 +44,5 @@ Run `bash tests/velocity` for independent C reader geometry tests and, when kotl
 
 ## Refinement checkpoint
 Run `bash tests/refinement` for the standalone motion, scheduler, geometry and Kotlin gesture checks. These are not substitutes for `cargo build --locked` and the native regression suites. Android clean-source CI uses the pinned Maven ZXing dependency and Gradle 8.12.1. Review `docs/REFINEMENT_REPORT.md` before integrating the source archive. The project remains GPL-3.0-or-later.
+
+For the optional Office integration check, install python-pptx in your test environment plus LibreOffice Impress, Bubblewrap, coreutils and Poppler. Run `python3 tests/office.py target/debug/prism`. The test creates a temporary two-slide deck. Never attach personal documents to a regression report.

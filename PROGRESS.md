@@ -1,6 +1,25 @@
 # PRISM — Engineering Progress
 
-## Current Status — Velocity 2 / Refinement source checkpoint
+## Apex 1 • 2026-12-31 • experimental
+
+Recovered main at 055b68c by importing the clone metadata and reading its index without checking out files. Integrated the extracted Velocity changes in 212733f and ab01510. Office fix 3a3db21 and packaging fix 2c7ed5c. The milestone is identified by v0.1.0-apex.1. Prior checkpoints below are historical.
+
+|Subsystem|Status|Evidence and remaining work|
+|---|---|---|
+|Office bridge|Verified for the reported PPTX|Reproduced UNO initialization failure. The registry symlink under /usr resolves into /etc/libreoffice/registry. Read-only registry plus private profile restored the actual GTK slide and a valid 113,667-byte PDF. Synthetic concurrent PPTX and Spaces card, Unicode, no-clobber and empty-input tests passed. Complex format fidelity remains unverified.|
+|Velocity and reader|Partial|GTK X11/Cairo, six-page PDF, scroll, Down/Up, Ctrl-wheel zoom and F9 round trip inspected. Geometry and admission tests passed. Need cursor drift measurement, real touchpad, gallery, long-file and memory-pressure checks.|
+|Fluid|Implemented but unverified in motion|Sidebar interpolation tests passed. Full visual overhaul and Appearance Studio remain open.|
+|Foundry and Genesis|Partial|Native Genesis regression passed. Full interactive authoring, recovery, shared assets and delta history pending.|
+|Spaces and Files|Partial|Card conversion and 400-document index exercised. Canvas interactions, relink, hierarchy and bundles pending.|
+|PDF Studio|Partial|Converter workflow suite passed including rotation, ordering and malformed inputs. Signing and secure redaction not implemented.|
+|Independent Office engines|Not implemented for imported documents|Preview requires sandboxed LibreOffice. Native project editors cover a subset.|
+|Pocket|Partial|Clean offline release build, matching certificate and update install on Android 15 without clearing data. Cold activity 841 ms. Screenshots verified continuous page 2, Pure, ink and undo, double-tap zoom, PNG and theme switch. No fatal, ANR or OOM in sampled process log. Two-finger pinch and rotation still need validation.|
+|Connect|Verified for one-file LAN|Matching codes both directions. A 63,241-byte synthetic PDF returned byte-identically from Pocket over Wi-Fi. Rust loopback and cancellation exercised. Resume, multi-file, discovery and cross-network sync remain open.|
+|Packaging|Experimental|Optimized amd64 DEB extracted and compared, user-local binary, desktop entry, shortcut, icons and MIME installed. System replacement blocked by no-new-privileges. Download copies named prism_0.1.0-apex_amd64.deb and PRISM-Pocket-apex.apk. APK local only pending distribution review.|
+
+Next action — instrument continuous-reader anchor displacement on mixed-size pages during repeated zoom, then verify physical pinch, gallery navigation and tab churn. See BENCHMARKS.md. No stable release claim.
+
+## Historical Velocity 2 / Refinement source checkpoint
 - Version remains 0.1.0 experimental. This is the complete updated source tree, not a built release, and has no Git history. Original source and Velocity archives are preserved; no remote changes were made.
 - New source changes: priority worker admission, viewport render bookkeeping, page group browsing, elastic navigation indicator, lazy Spaces previews, bounded history, Android continuous preview and cancellation-safe page state, Android clean-build CI and packaging provenance. See `docs/REFINEMENT_REPORT.md` for exact coverage.
 - Build fix applied: corrected extra closing parenthesis on `src/main.rs:417` (`return Err("...").into());` → `return Err("...".into());`).
