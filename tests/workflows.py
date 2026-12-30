@@ -59,7 +59,8 @@ with tempfile.TemporaryDirectory() as tmp:
     convert('csv-sheet','sheet.prism','data.csv')
     assert json.loads((root/'sheet.prism').read_text())['pages'][0]['cells']['B2']=='text, with commas'
     (root/'long.csv').write_text('x\n'*21)
-    convert('csv-sheet','lost.prism','long.csv',ok=False)
+    convert('csv-sheet','long.prism','long.csv')
+    assert json.loads((root/'long.prism').read_text())['pages'][0]['cells']['A21']=='x'
     convert('csv-json' ,'records.json','data.csv')
     convert('json-csv','new.csv','records.json')
     assert (root/'data.csv').read_text()==(root/'new.csv').read_text()

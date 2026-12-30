@@ -1,0 +1,205 @@
+//! Sparse workbooks retain their original lexical values. A parallel type map
+//! distinguishes literal strings from formulas and preserves v1 string cells.
+use super::{Node, Result, Value, json, named, text};
+use std::collections::BTreeMap;
+
+pub(crate) const ROWS: usize = 1_048_576;
+pub(crate) const COLS: usize = 16_384;
+pub(crate) const MAX_CELLS: usize = 200_000;
+
+pub(crate) fn address(mut col: usize, row: usize) -> String {
+    let mut result = (row + 1).to_string();
+    loop {
+        result.insert(0, (b'A' + (col % 26) as u8) as char);
+        if col < 26 {
+            break;
+        }
+        col = col / 26 - 1;
+    }
+    result
+}
+fn coordinates(s: &str) -> Option<(usize, usize)> {
+    let n = s.bytes().take_while(u8::is_ascii_uppercase).count();
+    if !(1..=3).contains(&n) || !matches!(s.as_bytes().get(n), Some(b'1'..=b'9')) {
+        return None;
+    }
+    let col = s
+        .bytes()
+        .take(n)
+        .fold(0, |v, b| v * 26 + (b - b'A' + 1) as usize);
+    let row = s[n..].parse::<usize>().ok()?;
+    (col <= COLS && row <= ROWS).then_some((row, col))
+}
+
+pub(super) fn read(p: &mut Value, n: Node, shared: &[String]) -> Result<()> {
+    let mut types = json!({});
+    for c in n.descendants().filter(|n| named(*n, "c")) {
+        let addr = c.attribute("r").ok_or("Missing cell address")?;
+        if coordinates(addr).is_none() || types.get(addr).is_some() {
+            return Err("Expected unique cells within A1:XFD1048576".into());
+        }
+        if types.as_object().unwrap().len() >= MAX_CELLS {
+            return Err("Sheet exceeds 200,000 cells".into());
+        }
+        let child = |k| c.children().find(|x| named(*x, k));
+        let raw = child("v").and_then(|x| x.text()).unwrap_or("");
+        let (kind, value) = if let Some(f) = child("f") {
+            if f.attribute("t").unwrap_or("normal") != "normal" {
+                return Err("Shared or array formula unsupported".into());
+            }
+            ("formula", format!("={}", f.text().ok_or("Empty formula")?))
+        } else {
+            match c.attribute("t").unwrap_or("n") {
+                "s" => (
+                    "text",
+                    shared
+                        .get(raw.parse::<usize>()?)
+                        .ok_or("Missing shared string")?
+                        .clone(),
+                ),
+                "inlineStr" => ("text", text(c)),
+                "str" => ("text", raw.to_owned()),
+                "b" => (
+                    "boolean",
+                    match raw {
+                        "1" | "true" => "TRUE",
+                        "0" | "false" => "FALSE",
+                        _ => return Err("Invalid boolean".into()),
+                    }
+                    .into(),
+                ),
+                "n" if raw.is_empty() => ("blank", String::new()),
+                "n" if number(raw) => ("number", raw.to_owned()),
+                "e" => ("error", raw.to_owned()),
+                "d" => ("date", raw.to_owned()),
+                _ => return Err("Unsupported or invalid cell type".into()),
+            }
+        };
+        if value.len() > 1024 {
+            return Err("Cell exceeds 1024 bytes".into());
+        }
+        types[addr] = kind.into();
+        p["cells"][addr] = value.into();
+    }
+    p["cellTypes"] = types;
+    Ok(())
+}
+fn number(s: &str) -> bool {
+    s.parse::<f64>().is_ok_and(f64::is_finite)
+}
+// Keep the local arithmetic allowlist independent from XML escaping.
+// '$' inside a reference is safe. Do not allow functions disguised as addresses.
+fn local_formula(f: &str) -> bool {
+    if f.is_empty()
+        || !f
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-*/():. $".contains(c))
+    {
+        return false;
+    }
+    let upper = f.replace('$', "").to_ascii_uppercase();
+    let mut rest = upper.as_str();
+    while !rest.is_empty() {
+        let n = rest.bytes().take_while(u8::is_ascii_alphanumeric).count();
+        if n == 0 {
+            rest = &rest[1..];
+            continue;
+        }
+        let (token, tail) = rest.split_at(n);
+        let call = tail.trim_start().starts_with('(');
+        if call {
+            if !matches!(token, "SUM" | "MIN" | "MAX" | "AVERAGE" | "COUNT") {
+                return false;
+            }
+        } else if coordinates(token).is_none() && !token.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        rest = tail;
+    }
+    true
+}
+pub(super) fn rows(p: &Value) -> Result<String> {
+    use super::write::escape;
+    let cells = p["cells"].as_object().ok_or("Expected cells")?;
+    if cells.len() > MAX_CELLS {
+        return Err("Sheet exceeds 200,000 cells".into());
+    }
+    if let Some(t) = p.get("cellTypes") {
+        if !t.as_object().is_some_and(|m| {
+            m.iter()
+                .all(|(k, v)| cells.contains_key(k) && v.is_string())
+        }) {
+            return Err("Invalid cell types".into());
+        }
+    }
+    let mut sorted = BTreeMap::new();
+    for (key, v) in cells {
+        sorted.insert(
+            coordinates(key).ok_or("Invalid address")?,
+            (key, v.as_str().ok_or("Invalid cell")?),
+        );
+    }
+    let mut rows = String::new();
+    let mut current = 0;
+    for ((y, _), (key, raw)) in sorted {
+        if raw.len() > 1024 {
+            return Err("Oversized cell".into());
+        }
+        if y != current {
+            if current != 0 {
+                rows += "</row>";
+            }
+            rows += &format!(r#"<row r="{y}">"#);
+            current = y;
+        }
+        let kind = p["cellTypes"][key].as_str().unwrap_or_else(|| {
+            if raw.starts_with('=') {
+                "formula"
+            } else if raw
+                .parse::<f64>()
+                .is_ok_and(|n| n.is_finite() && n.to_string() == raw)
+            {
+                "number"
+            } else {
+                "text"
+            }
+        });
+        let value = escape(raw)?;
+        let body =
+            match kind {
+                "formula" if raw.strip_prefix('=').is_some_and(local_formula) => {
+                    format!(r#"<c r="{key}"><f>{}</f></c>"#, &value[1..])
+                }
+                "number" if number(raw) => format!(r#"<c r="{key}"><v>{value}</v></c>"#),
+                "boolean" if raw == "TRUE" || raw == "FALSE" => format!(
+                    r#"<c r="{key}" t="b"><v>{}</v></c>"#,
+                    u8::from(raw == "TRUE")
+                ),
+                "error" => format!(r#"<c r="{key}" t="e"><v>{value}</v></c>"#),
+                "date" => format!(r#"<c r="{key}" t="d"><v>{value}</v></c>"#),
+                "blank" if raw.is_empty() => format!(r#"<c r="{key}"/>"#),
+                "text" => format!(
+                    r#"<c r="{key}" t="inlineStr"><is><t xml:space="preserve">{value}</t></is></c>"#
+                ),
+                _ => return Err(
+                    "Invalid cell value or unsupported formula. Use local arithmetic and ranges."
+                        .into(),
+                ),
+            };
+        rows += &body;
+    }
+    if current != 0 {
+        rows += "</row>";
+    }
+    Ok(rows)
+}
+#[test]
+fn limits() {
+    assert_eq!(address(COLS - 1, ROWS - 1), "XFD1048576");
+    assert_eq!(coordinates("XFD1048576"), Some((ROWS, COLS)));
+    for invalid in ["A01", "XFE1", "A1048577", "AB+1", "a1"] {
+        assert!(coordinates(invalid).is_none());
+    }
+    assert!(local_formula("SUM($AA$1:AC100)+XFD1048576"));
+    assert!(!local_formula("LOG10(A1)"));
+}

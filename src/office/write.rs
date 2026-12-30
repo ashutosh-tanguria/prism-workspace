@@ -3,7 +3,7 @@ use super::*;
 use zip::{ZipWriter, write::SimpleFileOptions};
 const NS: &str = "http://schemas.openxmlformats.org";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-fn escape(s: &str) -> Result<String> {
+pub(super) fn escape(s: &str) -> Result<String> {
     if s.chars().any(|c| {
         (c < ' ' && !matches!(c, '\t' | '\n' | '\r')) || matches!(c, '\u{fffe}' | '\u{ffff}')
     }) {
@@ -42,55 +42,7 @@ fn link(i: usize, ty: &str, path: &str) -> String {
     format!(r#"<Relationship Id="rId{i}" Type="{REL}/{ty}" Target="{path}"/>"#)
 }
 fn sheet(p: &Value) -> Result<String> {
-    let cells = p["cells"].as_object().ok_or("Expected cells")?;
-    if cells.keys().any(|k| !valid_address(k)) {
-        return Err("Cell outside supported grid".into());
-    }
-    let mut rows = String::new();
-    for y in 1..=20 {
-        let mut row = String::new();
-        for x in 'A'..='H' {
-            let key = format!("{x}{y}");
-            let Some(v) = cells.get(&key) else { continue };
-            let raw = v.as_str().ok_or("Invalid cell")?;
-            if raw.len() > 1024 {
-                return Err("Oversized cell".into());
-            }
-            let value = escape(raw)?;
-            if let Some(f) = value.strip_prefix('=') {
-                // Restrict output to arithmetic and known local range functions.
-                let upper = f.to_ascii_uppercase();
-                let tokens = upper
-                    .split(|c: char| !c.is_ascii_alphanumeric())
-                    .filter(|t| !t.is_empty());
-                if f.is_empty()
-                    || !f
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || "+-*/():. $".contains(c))
-                    || tokens.into_iter().any(|t| {
-                        !valid_address(t)
-                            && !t.bytes().all(|b| b.is_ascii_digit())
-                            && !matches!(t, "SUM" | "MIN" | "MAX" | "AVERAGE" | "COUNT")
-                    })
-                {
-                    return Err("Only local arithmetic and range formulas can be exported".into());
-                }
-                row += &format!(r#"<c r="{key}"><f>{f}</f></c>"#);
-            } else if raw
-                .parse::<f64>()
-                .is_ok_and(|n| n.is_finite() && n.to_string() == raw)
-            {
-                row += &format!(r#"<c r="{key}"><v>{value}</v></c>"#);
-            } else {
-                row += &format!(
-                    r#"<c r="{key}" t="inlineStr"><is><t xml:space="preserve">{value}</t></is></c>"#
-                )
-            }
-        }
-        if !row.is_empty() {
-            rows += &format!(r#"<row r="{y}">{row}</row>"#)
-        }
-    }
+    let rows = grid::rows(p)?;
     Ok(format!(
         r#"<worksheet xmlns="{NS}/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#
     ))

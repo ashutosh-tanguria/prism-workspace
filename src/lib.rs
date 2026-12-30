@@ -72,23 +72,38 @@ pub fn csv_sheet(file: &Path, out: &Path) -> Result<()> {
         .has_headers(false)
         .flexible(true)
         .from_path(file)?;
+    use office::grid;
     let mut cells = serde_json::Map::new();
+    let mut types = serde_json::Map::new();
     for (row, record) in reader.records().enumerate() {
         let row_data = record?;
-        if row >= 20 || row_data.len() > 8 {
-            return Err("Sheet limit is 8 columns by 20 rows".into());
+        if row >= grid::ROWS || row_data.len() > grid::COLS {
+            return Err("Sheet exceeds XLSX bounds".into());
         }
         for (col, value) in row_data.iter().enumerate() {
             if value.contains(['\0', '\n', '\r']) || value.chars().count() > 240 {
                 return Err("Use single-line fields of at most 240 characters".into());
             }
-            let key = format!("{}{}", (b'A' + col as u8) as char, row + 1);
+            if value.is_empty() {
+                continue;
+            }
+            if cells.len() >= grid::MAX_CELLS {
+                return Err("Sheet exceeds 200,000 cells".into());
+            }
+            let key = grid::address(col, row);
+            let numeric = value
+                .parse::<f64>()
+                .is_ok_and(|n| n.is_finite() && n.to_string() == value);
+            types.insert(
+                key.clone(),
+                Value::from(if numeric { "number" } else { "text" }),
+            );
             cells.insert(key, Value::String(value.to_owned()));
         }
     }
     serde_json::to_writer(
         File::create(out)?,
-        &serde_json::json!({"prism":1,"kind":3,"layout":1,"pages":[{"body":"","notes":"","paper":0,"font":0,"layers":[],"cells":cells}]}),
+        &serde_json::json!({"prism":1,"kind":3,"layout":1,"pages":[{"body":"","notes":"","paper":0,"font":0,"layers":[],"cells":cells,"cellTypes":types}]}),
     )?;
     Ok(())
 }

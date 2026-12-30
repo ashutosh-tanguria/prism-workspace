@@ -123,49 +123,7 @@ fn related<'a>(links: &'a Links, kind: &str) -> Option<&'a str> {
 fn page(body: &str) -> Value {
     json!({"body":body,"notes":"","paper":0,"font":0,"layers":[],"cells":{}})
 }
-fn cells(n: Node, shared: &[String]) -> Result<Value> {
-    let mut out = json!({});
-    for c in n.descendants().filter(|n| named(*n, "c")) {
-        let addr = c.attribute("r").ok_or("Missing cell address")?;
-        if !valid_address(addr) || out.get(addr).is_some() {
-            return Err("Expected unique cells in A1:H20".into());
-        }
-        let child = |k| c.children().find(|x| named(*x, k));
-        let raw = child("v").and_then(|x| x.text()).unwrap_or("");
-        let value = if let Some(f) = child("f") {
-            if f.attribute("t").unwrap_or("normal") != "normal" {
-                return Err("Shared or array formula unsupported".into());
-            }
-            format!("={}", f.text().ok_or("Empty formula")?)
-        } else {
-            let t = match c.attribute("t").unwrap_or("n") {
-                "s" => shared
-                    .get(raw.parse::<usize>()?)
-                    .ok_or("Missing shared string")?
-                    .clone(),
-                "inlineStr" => text(c),
-                "b" => if raw == "1" { "TRUE" } else { "FALSE" }.into(),
-                _ => raw.into(),
-            };
-            if t.starts_with('=') {
-                return Err("Literal leading equals cannot be imported safely".into());
-            }
-            t
-        };
-        if value.len() > 1024 {
-            return Err("Cell exceeds 1024 bytes".into());
-        }
-        out[addr] = value.into();
-    }
-    Ok(out)
-}
-fn valid_address(s: &str) -> bool {
-    matches!(s.as_bytes().first(), Some(b'A'..=b'H'))
-        && matches!(
-            &s.as_bytes()[1..],
-            [b'1'..=b'9'] | [b'1', b'0'..=b'9'] | [b'2', b'0']
-        )
-}
+pub(crate) mod grid;
 pub fn import(input: &Path, output: &Path) -> Result<()> {
     let file = File::open(input)?;
     if file.metadata()?.len() > 32 << 20 {
@@ -262,7 +220,7 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
                         return Err("Sheet name too long".into());
                     }
                     let mut p = page(name);
-                    p["cells"] = cells(part.root_element(), &shared)?;
+                    grid::read(&mut p, part.root_element(), &shared)?;
                     p
                 };
                 budget = budget
