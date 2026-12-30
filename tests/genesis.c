@@ -75,6 +75,12 @@ int main(int argc, char **argv) {
     assert(valid_project(r));
     assert(!sheet_csv(p, "oversized.csv"));
     sheet_set(p, SHEET_COLS - 1, SHEET_ROWS - 1, "");
+    SheetView range = {.x = 27, .y = 101, .ax = 26, .ay = 100};
+    assert(sheet_paste_values(p, 26, 100, "3\t=AA101*2\r\n\tTRUE\r\n"));
+    S(tsv) = sheet_tsv(p, &range);
+    assert(EQ(tsv, "3\t=AA101*2\n\tTRUE") && EQ(cell_kind(p, 27, 100), "text"));
+    assert(!sheet_paste_values(p, SHEET_COLS - 1, 10, "a\tb"));
+    assert(!*cell(p, SHEET_COLS - 1, 10));
     S(bad) = g_strconcat(encode(r), " trailing", NULL);
     assert(!parse_project(bad, strlen(bad)));
     setj(cells, "XFE1", js("invalid"));

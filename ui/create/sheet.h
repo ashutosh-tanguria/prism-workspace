@@ -80,6 +80,7 @@ typedef struct {
     W *address, *type;
     GtkAdjustment *left, *top;
     gboolean edited;
+    guint generation;
 } SheetView;
 static SheetView *sheet_view(Studio *s) { return g_object_get_data(G_OBJECT(s->grid), "viewport"); }
 static void sheet_refresh(Studio *s) {
@@ -93,6 +94,7 @@ static void sheet_refresh(Studio *s) {
     S(text) = EQ(kind, "text") ? F("'%s", raw) : g_strdup(raw);
     gtk_editable_set_text(GTK_EDITABLE(s->formula), text);
     gtk_label_set_text(GTK_LABEL(v->type), kind);
+    v->generation++;
     v->edited = FALSE;
     gtk_widget_queue_draw(s->grid);
     s->loading = loading;
@@ -221,6 +223,7 @@ static void sheet_edit(W *entry, Studio *s) {
         return;
     }
     if (!v->edited) remember_state(s);
+    v->generation++;
     v->edited = TRUE;
     gtk_label_set_text(GTK_LABEL(v->type), sheet_set(s->p, v->x, v->y, TXT(entry)));
     gtk_widget_queue_draw(s->grid);
@@ -231,10 +234,12 @@ static void sheet_enter(W *w, Studio *s) {
     sheet_select(s, v->x, v->y + 1, FALSE);
     gtk_widget_grab_focus(s->grid);
 }
+#include "ranges.h"
 static gboolean sheet_key_press(GtkEventControllerKey *ctrl, guint key, guint code, GdkModifierType mod, Studio *s) {
     SheetView *v = sheet_view(s);
     int x = v->x, y = v->y;
-    if (mod & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK)) return FALSE;
+    if (mod & (GDK_ALT_MASK | GDK_SUPER_MASK)) return FALSE;
+    if (mod & GDK_CONTROL_MASK) return sheet_clipboard(s, gdk_keyval_to_lower(key));
     switch (key) {
     case GDK_KEY_Left: x--; break;
     case GDK_KEY_Right: x++; break;
@@ -247,7 +252,7 @@ static gboolean sheet_key_press(GtkEventControllerKey *ctrl, guint key, guint co
         gtk_widget_grab_focus(s->formula);
         return TRUE;
     case GDK_KEY_Delete: case GDK_KEY_BackSpace:
-        gtk_editable_set_text(GTK_EDITABLE(s->formula), "");
+        sheet_clear_range(s);
         return TRUE;
     default: {
         gunichar ch = gdk_keyval_to_unicode(key);
