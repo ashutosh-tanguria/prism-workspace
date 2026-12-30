@@ -27,6 +27,15 @@ int main(void) {
         previous = left;
         setj(page, "body", js("Much longer text now [[image:1]] end"));
     }
+    setj(page, "body", js("# Тест π\n**Bold** after\n|Column|Value|"));
+    PageCaret pick = {.picking = TRUE, .x = 51, .y = 52, .distance = G_MAXDOUBLE};
+    page_layout(c, root, 0, 0, -1, &pick);
+    assert(pick.row == 0 && pick.byte == 2);
+    PageCaret caret = {.row = 1, .byte = 3, .end_row = 1, .end_byte = 3, .physical = -1};
+    page_layout(c, root, 0, 0, -1, &caret);
+    assert(caret.physical == 0);
+    g_autofree int *map = page_offsets("**Bold** π", "Bold π", 0);
+    assert(map[0] == 2 && map[4] == 8 && map[7] == 11);
     cairo_destroy(c);
     cairo_surface_destroy(surface);
     json_object_put(root);

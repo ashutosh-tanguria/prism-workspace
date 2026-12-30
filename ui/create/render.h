@@ -8,7 +8,7 @@ typedef struct {
     int kind, index, selected, part, parts;
     W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *sheet_name, *tools,
         *grid, *preview, *layers;
-    gboolean loading, present, resizing;
+    gboolean loading, present, resizing, follow_cursor, selecting_text;
     double scale, x0, y0, ox, oy;
     guint timer;
     GQueue undo, redo;
@@ -117,7 +117,8 @@ static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
     }
 }
 // Count physical pages and draw only the requested page. Explicit breaks are separate model pages.
-static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
+#include "caret.h"
+static int page_layout(cairo_t *c, J *root, int index, int target, int selected, PageCaret *caret) {
     J *p = at(field(root, "pages"), index);
     int paper = integer(p, "paper"), face = integer(p, "font"), kind = integer(root, "kind"),
         layout = integer(root, "layout");
@@ -162,7 +163,8 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
     double y = m;
     int part = 0;
     gboolean poster = kind == SLIDES || kind == ART;
-    g_auto(GStrv) lines = g_strsplit(str(p, "body"), "\n", -1);
+    const char *source = str(p, "body");
+    g_auto(GStrv) lines = g_strsplit(*source ? source : " ", "\n", -1);
     g_autoptr(PangoLayout) l = pango_cairo_create_layout(c);
     cairo_font_options_t *options = cairo_font_options_create();
     cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_OFF);
@@ -193,6 +195,7 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
         else
             pango_layout_set_markup(l, markup, -1);
         color(c, level == 2 ? tones[paper] : inks[paper]);
+        g_autofree int *offset = caret ? page_offsets(*row, pango_layout_get_text(l), text - *row) : NULL;
         for (GSList *it = pango_layout_get_lines_readonly(l); it; it = it->next) {
             PangoLayoutLine *line = it->data;
             PangoRectangle logical;
@@ -202,6 +205,8 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
                 part++;
                 y = m;
             }
+            if (caret)
+                page_line(c, caret, line, offset, row - lines, part, target, m, y, step);
             if (part == target) {
                 cairo_move_to(c, m, y - logical.y / (double)PANGO_SCALE);
                 pango_cairo_show_layout_line(c, line);
@@ -222,6 +227,9 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
     cairo_restore(c);
     return part + 1;
 }
+static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
+    return page_layout(c, root, index, target, selected, NULL);
+}
 static void preview_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, void *data) {
     Studio *s = data;
     int layout = integer(s->root, "layout");
@@ -232,7 +240,24 @@ static void preview_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, v
     s->y0 = (height - h * s->scale) / 2;
     cairo_translate(c, s->x0, s->y0);
     cairo_scale(c, s->scale, s->scale);
-    s->parts = draw_page(c, s->root, s->index, s->part, s->present || s->d->s->zen ? -1 : s->selected);
+    PageCaret cursor = {.physical = -1};
+    gboolean editing = s->kind == DOCUMENT && !s->present && gtk_widget_has_focus(s->body);
+    if (editing) {
+        GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->body));
+        GtkTextIter start, end;
+        gtk_text_buffer_get_selection_bounds(buffer, &start, &end);
+        cursor.row = gtk_text_iter_get_line(&start);
+        cursor.byte = gtk_text_iter_get_line_index(&start);
+        cursor.end_row = gtk_text_iter_get_line(&end);
+        cursor.end_byte = gtk_text_iter_get_line_index(&end);
+    }
+    s->parts = page_layout(c, s->root, s->index, s->part, s->present || s->d->s->zen ? -1 : s->selected,
+                           editing ? &cursor : NULL);
+    if (editing && s->follow_cursor && cursor.physical >= 0 && cursor.physical != s->part) {
+        s->part = cursor.physical;
+        page_layout(c, s->root, s->index, s->part, s->selected, &cursor);
+    }
+    s->follow_cursor = FALSE;
     if (s->part >= s->parts) {
         s->part = s->parts - 1;
         draw_page(c, s->root, s->index, s->part, -1);

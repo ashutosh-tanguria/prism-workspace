@@ -14,11 +14,17 @@ jobs:
       - run: /usr/bin/python3 scripts/icons
       - run: cargo fmt --check && cargo test --locked --no-default-features --lib && cargo build --locked
       - run: bash tests/refinement
-      - run: bash tests/genesis
+      - run: |
+          bash tests/genesis
+          for check in inline slides project_history project_assets files card_links; do
+            PRISM_TEST_SOURCE="tests/$check.c" bash tests/genesis
+          done
       - run: |
           python3 -m venv "$RUNNER_TEMP/office"
           "$RUNNER_TEMP/office/bin/pip" install python-docx python-pptx openpyxl
-          "$RUNNER_TEMP/office/bin/python" tests/native_office.py target/debug/prism
+          for check in native_office word_pictures slides typed_sheets; do
+            "$RUNNER_TEMP/office/bin/python" "tests/$check.py" target/debug/prism
+          done
       - run: |
           /usr/bin/python3 tests/workflows.py target/debug/prism
           python3 tests/index.py target/debug/prism

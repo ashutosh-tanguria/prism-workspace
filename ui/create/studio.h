@@ -271,6 +271,8 @@ static void inline_cursor(GtkTextBuffer *buffer, GParamSpec *property, gpointer 
     Studio *s = data;
     if (s->loading || !s->p)
         return;
+    s->follow_cursor = TRUE;
+    gtk_widget_queue_draw(s->area);
     GtkTextIter pos, start, end;
     gtk_text_buffer_get_iter_at_mark(buffer, &pos, gtk_text_buffer_get_insert(buffer));
     start = end = pos;
@@ -440,14 +442,38 @@ static void layer_delete(W *w, Studio *s) {
     s->selected = -1;
     studio_save(s);
 }
+static void page_pick(Studio *s, double x, double y, gboolean extend) {
+    PageCaret caret = {.picking = TRUE, .distance = G_MAXDOUBLE, .x = x, .y = y};
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+    cairo_t *c = cairo_create(surface);
+    page_layout(c, s->root, s->index, s->part, -1, &caret);
+    cairo_destroy(c);
+    cairo_surface_destroy(surface);
+    if (caret.distance > 20)
+        return;
+    GtkTextView *view = GTK_TEXT_VIEW(s->body);
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(view);
+    GtkTextIter iter;
+    gtk_text_buffer_get_iter_at_line_index(buffer, &iter, caret.row,
+                                          *str(s->p, "body") ? caret.byte : 0);
+    if (extend)
+        gtk_text_buffer_move_mark(buffer, gtk_text_buffer_get_insert(buffer), &iter);
+    else
+        gtk_text_buffer_place_cursor(buffer, &iter);
+    gtk_widget_grab_focus(s->body);
+    gtk_text_view_scroll_mark_onscreen(view, gtk_text_buffer_get_insert(buffer));
+    gtk_widget_queue_draw(s->area);
+    s->selecting_text = TRUE;
+}
 static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
-    if (s->present || s->part || !s->scale)
+    s->selecting_text = FALSE;
+    if (s->present || (s->part && s->kind != DOCUMENT) || !s->scale)
         return;
     x = (x - s->x0) / s->scale;
     y = (y - s->y0) / s->scale;
     s->selected = -1;
     J *a = field(s->p, "layers");
-    for (int i = (int)len(a) - 1; i >= 0; i--) {
+    for (int i = s->part ? -1 : (int)len(a) - 1; i >= 0; i--) {
         J *l = at(a, i);
         if (integer(l, "inline"))
             continue;
@@ -463,9 +489,18 @@ static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
             break;
         }
     }
+    if (s->kind == DOCUMENT && s->selected < 0) {
+        s->ox = x;
+        s->oy = y;
+        page_pick(s, x, y, FALSE);
+    }
     gtk_widget_queue_draw(s->area);
 }
 static void move_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
+    if (s->selecting_text && s->scale && !s->present) {
+        page_pick(s, s->ox + dx / s->scale, s->oy + dy / s->scale, TRUE);
+        return;
+    }
     if (s->selected < 0 || s->present || !s->scale)
         return;
     J *l = at(field(s->p, "layers"), s->selected);
@@ -656,6 +691,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     if (!d->dirty)
         msg(shell, s->kind == SHEET
                        ? "Jump to any address   •   Shift + arrows to select   •   F2 to edit   •   Local autosave"
+                       : s->kind == DOCUMENT ? "Click text on the page to edit   •   Drag to select   •   Ctrl+B for bold"
                        : "Local autosave   •   Drag objects to move, bottom right to resize   •   "
                          "Ctrl+B for bold");
 }
