@@ -3,6 +3,32 @@
 Baseline da2a784. Each section shares its implementation or target path and prior evidence in PROGRESS.md. An open row requires finishing the named behavior and demonstrating it end to end on representative inputs. In progress includes partial coverage. A dash means no sufficient evidence recorded. Verified counts toward implementation alongside Implemented but unverified. Each section splits its weight equally across its rows. Run python3 scripts/coverage.py for totals. Release requires all security, device, packaging, license and compatibility gates. Preserve compatibility paths and GPL-3.0-or-later. No stable release or public APK until gates pass.
 
 
+### Stop snapshot · 2026-12-31 · code checkpoint c85aa87
+
+All 366 rows retain their original names and weights. Each row below has one disposition. Partial means In progress. Pending means Not implemented. Built includes Verified and Implemented but unverified only. Partial work receives no completion credit. Percentages within a subsystem use its own row count. Overall scores use the original section weights.
+
+| Subsystem | Rows | Built | Verified | Verified rows | Built only | Partial | Blocked | Pending |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A. Native foundation | 17 | 11.76% | 11.76% | 2 | 0 | 15 | 0 | 0 |
+| B. Independent PDF engine and reader | 24 | 4.17% | 4.17% | 1 | 0 | 20 | 2 | 1 |
+| C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 1 |
+| D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
+| E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
+| F. PRISM Sheets | 18 | 11.11% | 11.11% | 2 | 0 | 13 | 0 | 3 |
+| G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 3 |
+| H. PDF Studio Pro | 19 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 8 |
+| I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 8 |
+| J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 6 |
+| K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
+| L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 13 | 0 | 4 |
+| M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 24 | 1 | 2 |
+| N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 7 | 0 | 18 |
+| O. Cross-platform architecture | 14 | 0.00% | 0.00% | 0 | 0 | 12 | 0 | 2 |
+| P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
+| Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
+| R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
+| **Weighted overall** | **366** | **3.28%** | **2.93%** | 13 | 4 | 262 | 3 | 84 |
+
 ## A. Native foundation (8) · `src/lib.rs`
 
 Requirement | Status | Evidence and remaining work
@@ -10,17 +36,17 @@ Requirement | Status | Evidence and remaining work
 Portable Rust core. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
 Clean boundaries between UI, engines and platform services. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
 Portable document and workspace schemas. | In progress | —
-Shared resource identities. | Not implemented | —
+Shared resource identities. | In progress | tests/project_assets.c · compressed SHA-256 resources shared across projects and prior revisions, GC, rollback and corrupt blobs tested. Other engines pending.
 Efficient native rendering coordination. | In progress | —
 Bounded background workers. | In progress | —
 Priority scheduling and cancellation. | In progress | —
 Safe C/Rust ownership boundaries. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
 Transactional storage. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
-Asset deduplication and compression. | In progress | tests/native_office.py · PPTX shares identical PNGs. Native project asset store pending.
+Asset deduplication and compression. | Verified | tests/project_assets.c · compressed SHA-256 resources shared across projects and prior revisions, GC, rollback and corrupt blobs tested. Other engines pending.
 Incremental autosave. | In progress | —
-Command-based undo/redo. | In progress | —
+Command-based undo/redo. | In progress | tests/project_history.c · reversible byte splices, bounded history, branch invalidation and page restoration. Cross-engine coverage pending.
 Crash recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
-Backward-compatible migrations. | Not implemented | —
+Backward-compatible migrations. | In progress | tests/project_assets.c · compressed SHA-256 resources shared across projects and prior revisions, GC, rollback and corrupt blobs tested. Other engines pending.
 Resource lifecycle management. | In progress | —
 Capability-based engine discovery. | In progress | —
 Safe parsing of untrusted files. | In progress | —
@@ -49,7 +75,7 @@ Bookmarks. | Not implemented | —
 Reading-position restoration. | In progress | —
 Text selection and copying. | In progress | —
 In-document search. | In progress | —
-Continuous-mode annotations. | Not implemented | —
+Continuous-mode annotations. | In progress | ui/flow_ink.h · page targeting and palette integration checkpointed. Inspect existing captures and verify persistence and undo before acceptance.
 Previous/next file navigation. | In progress | —
 Previous/next page navigation. | In progress | —
 Fullscreen and Pure Mode. | In progress | —
@@ -62,14 +88,14 @@ Native document data model. | In progress | src/office and ui/create · native s
 Native presentation data model. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 Native spreadsheet data model. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 OOXML container and relationship handling. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
-Native DOCX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
-Native PPTX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
-Native XLSX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
+Native DOCX import. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
+Native PPTX import. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
+Native XLSX import. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Shared formulas and styled dates pending.
 Styles and themes. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
-Embedded images and resources. | In progress | src/office/pictures.rs · slide PNG round trip passed. Add DOCX drawings, crop and grouped transforms.
+Embedded images and resources. | In progress | tests/word_pictures.py and tests/native_office.py · inline Word and slide PNG/JPEG, shared media on export. Cropping and grouped transforms pending.
 Text layout and typography. | In progress | —
-Tables and charts. | Not implemented | —
-Formula parsing and evaluation. | In progress | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
+Tables and charts. | In progress | tests/word_pictures.py · simple rectangular Word tables supported, merged tables reject import. Chart editing pending.
+Formula parsing and evaluation. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
 Native rendering of supported imported content. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 Native editing of supported imported content. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 Native export and round-trip verification. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
@@ -82,23 +108,23 @@ Engine health and diagnostics. | In progress | —
 
 Requirement | Status | Evidence and remaining work
 ---|---|---
-Rich WYSIWYG editor. | Not implemented | —
+Rich WYSIWYG editor. | In progress | ui/create/caret.h · GTK page click, drag selection, Unicode caret and typing. Table editing still uses source rows.
 Typography and paragraph controls. | In progress | —
 Headings, lists and alignment. | In progress | ui/create · test representative multi-page projects and exports
 Pagination. | In progress | ui/create · test representative multi-page projects and exports
-Custom page dimensions and margins. | In progress | ui/create · test representative multi-page projects and exports
-Headers, footers and page numbers. | In progress | ui/create · test representative multi-page projects and exports
-Tables, charts and equations. | Not implemented | —
-Image insertion and manipulation. | In progress | —
+Custom page dimensions and margins. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
+Headers, footers and page numbers. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
+Tables, charts and equations. | In progress | tests/word_pictures.py · simple rectangular Word tables supported, merged tables reject import. Chart editing pending.
+Image insertion and manipulation. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
 Custom backgrounds and image opacity. | In progress | —
 Document templates. | In progress | —
 Comments and links. | Not implemented | —
-Document outline. | Not implemented | —
+Document outline. | In progress | ui/create/outline.h · GTK heading list inspected. Navigation across overflow pages needs further verification.
 Reliable undo/redo. | In progress | —
 Autosave and recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 Print and export. | In progress | —
 Editable native storage. | In progress | —
-Supported DOCX interoperability. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
+Supported DOCX interoperability. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
 
 ## E. PRISM Slides (7) · `ui/create/studio.h`
 
@@ -107,9 +133,9 @@ Requirement | Status | Evidence and remaining work
 Native slide creation and editing. | In progress | —
 Slide thumbnails and reordering. | In progress | —
 Slide duplication. | In progress | ui/create · test representative multi-page projects and exports
-Templates and master layouts. | In progress | —
+Templates and master layouts. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
 Text boxes and typography. | In progress | —
-Image and shape editing. | In progress | ui/create/pictures.h · PPTX position and rotation round trip. Shape import pending.
+Image and shape editing. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
 Tables, charts and equations. | Not implemented | —
 Custom backgrounds. | In progress | —
 Object layers and grouping. | In progress | —
@@ -118,32 +144,32 @@ Snap guides. | In progress | —
 Speaker notes. | In progress | tests/native_office.py · imported, changed and independently reopened. Presenter workflow pending
 Presenter mode. | In progress | ui/create · test representative multi-page projects and exports
 Fullscreen presentation. | In progress | ui/create · test representative multi-page projects and exports
-Slide transitions. | Not implemented | —
-Object animations and timings. | Not implemented | —
+Slide transitions. | In progress | ui/create/slide_motion.h · snapshot/tick work in progress. Playback, interruption and reduced motion unverified.
+Object animations and timings. | In progress | ui/create/slide_motion.h · object surface work started. Per-object timing and export pending.
 PDF and image export. | In progress | —
-Supported PPTX interoperability. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
+Supported PPTX interoperability. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
 
 ## F. PRISM Sheets (7) · `ui/create/sheet.h`
 
 Requirement | Status | Evidence and remaining work
 ---|---|---
-Efficient virtualized grid. | In progress | —
+Efficient virtualized grid. | In progress | GTK viewport jump to AA5000 and dependent edit verified, XFD1048576 round trip. Sustained large workbook benchmarks pending.
 Multiple sheets. | In progress | Installed XLSX, two sheets. Verify sheet renaming and cross-sheet dependencies
-Cell and range selection. | In progress | —
-Keyboard editing. | In progress | —
-Clipboard operations. | Not implemented | —
-Cell formatting. | In progress | —
+Cell and range selection. | In progress | GTK selection and bounded range operations in tests/genesis.c. Touch selection pending.
+Keyboard editing. | In progress | GTK live edit and jump to AA5000 passed. Full shortcut coverage pending.
+Clipboard operations. | In progress | tests/genesis.c · bounded TSV, literal formulas, out-of-range paste rejection. OS clipboard interaction pending.
+Cell formatting. | In progress | ui/create/sheet_styles.h and src/office/sheet_styles.rs · emphasis, fill and number styles in progress. Reopen styled workbooks independently.
 Common formula library. | In progress | —
-Dependency tracking. | In progress | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
-Automatic recalculation. | Verified | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
-Formula error handling. | In progress | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
-Cycle detection. | Verified | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
-Sorting and filtering. | Not implemented | —
+Dependency tracking. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
+Automatic recalculation. | Verified | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
+Formula error handling. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
+Cycle detection. | Verified | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
+Sorting and filtering. | In progress | ui/create/sheet_ops.h · selected-row sorting and filtering checkpointed. Formula movement intentionally restricted. Verify range integrity.
 Freeze panes. | Not implemented | —
 Row and column operations. | Not implemented | —
 Charts. | Not implemented | —
-CSV interoperability. | In progress | —
-Supported XLSX interoperability. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
+CSV interoperability. | In progress | tests/typed_sheets.py · sparse CSV and literal text. Large output rectangles capped.
+Supported XLSX interoperability. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Shared formulas and styled dates pending.
 Print and PDF export. | In progress | —
 
 ## G. Creative Studio and graphics (4) · `ui/create/pictures.h`
@@ -196,28 +222,28 @@ Requirement | Status | Evidence and remaining work
 Professional infinite canvas. | In progress | —
 Smooth pan and anchored zoom. | In progress | —
 Responsive resource cards. | In progress | —
-No title/thumbnail overlap. | In progress | —
-PDF and PPT previews. | In progress | —
+No title/thumbnail overlap. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
+PDF and PPT previews. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Images, videos and folder cards. | In progress | —
-Rich editable notes. | In progress | —
-Specific page and slide references. | In progress | —
-Direct opening of linked resources. | Not implemented | —
+Rich editable notes. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
+Specific page and slide references. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
+Direct opening of linked resources. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Drag-and-drop imports. | Not implemented | —
 Multi-selection. | In progress | —
 Nested grouping. | Not implemented | —
 Frames and sections. | Not implemented | —
 Layers and locking. | In progress | —
-Resizing. | Not implemented | —
+Resizing. | In progress | ui/canvas.h · card resize work checkpointed. Verify pointer and undo behavior.
 Connection handles. | Not implemented | —
 Curved connectors and arrows. | Not implemented | —
 Edge labels. | Not implemented | —
 Drawing and annotations. | In progress | —
-Minimap. | Not implemented | —
-Fit-to-content. | Not implemented | —
+Minimap. | In progress | ui/board_view.h · bounds and miniature view checkpointed. Verify navigation and negative positions.
+Fit-to-content. | In progress | ui/board_view.h · board bounds and fit work checkpointed, interaction unverified.
 Spatial indexing and viewport culling. | In progress | —
 Hierarchical workspaces. | Not implemented | —
 Portable workspace bundles. | In progress | —
-Missing-resource relinking. | Not implemented | —
+Missing-resource relinking. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Backup and recovery. | Not implemented | —
 
 ## J. File management and Spotlight (5) · `ui/browser.h`
@@ -227,17 +253,17 @@ Requirement | Status | Evidence and remaining work
 Professional file browser. | In progress | —
 Grid and list views. | In progress | —
 Efficient directory virtualization. | In progress | —
-Quick Look. | Not implemented | —
+Quick Look. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 Folder breadcrumbs. | Not implemented | —
 Favorites. | Not implemented | —
-Multi-selection. | In progress | —
-Copy, move and rename. | Not implemented | —
-Bulk operations. | Not implemented | —
-Safe trash and restore. | Not implemented | —
-File properties. | Not implemented | —
+Multi-selection. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
+Copy, move and rename. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
+Bulk operations. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
+Safe trash and restore. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
+File properties. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 Drag-and-drop. | Not implemented | —
 Open With integration. | Not implemented | —
-Adjacent-file navigation. | In progress | —
+Adjacent-file navigation. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 Archive support. | Not implemented | —
 Actual content indexing. | In progress | ui/index.h · text, DOCX and PDF matched. Improve coverage and navigation.
 Filename/path search. | In progress | —
@@ -325,7 +351,7 @@ Media playback. | In progress | —
 Supported Office viewing. | Not implemented | —
 Document scanning. | Not implemented | —
 PDF creation and utilities. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
-Notes and drawing. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
+Notes and drawing. | In progress | Notebook.kt and tests/NotebookChecks.kt · history, recovery and bounded UTF-8 import. Signed device UI observed. Recovery interaction and drawing still pending.
 Spaces. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
 Practical native authoring. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
 Device pairing. | In progress | —
@@ -334,7 +360,7 @@ Offline functionality. | In progress | Notebook.kt · installed archive and rest
 Rotation and responsive layouts. | In progress | —
 Accessibility. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Efficient Compose state management. | In progress | —
-Physical-device verification. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
+Physical-device verification. | In progress | Pocket signed update and installed byte comparison passed, launch 1313 ms. Notebook controls visible. Physical gestures remain open.
 
 ## N. Connect and Continuity (6) · `src/connect.rs`
 
