@@ -1,68 +1,299 @@
-typedef struct{Shell*s;W*list,*query,*scope,*hint,*index;guint timer;} Spot;
-static gboolean fuzzy(const char*x,const char*query){
- S(n)=g_utf8_casefold(x,-1);S(q)=g_utf8_casefold(query,-1);const char*needle=q;
- for(char*p=n;*p&&*needle;p++)if(*p==*needle)needle++;return !*needle;}
-static void palette_run(W*w,Shell*s){S(a)=g_strdup(g_object_get_data(G_OBJECT(w),"act"));dismiss(w);action(s,a);}
-static void result_item(Spot*z,const char*image,const char*name,const char*detail,const char*a){
- W*w=btn(z->list,NULL,name,palette_run,z->s);W*r=box(0,10);gtk_button_set_child(GTK_BUTTON(w),r);APP(r,cl(icon(image),"accent"));W*b=wide(box(1,2));APP(r,b);APP(b,cl(label(name),"filetitle"));if(detail)APP(b,cl(label(detail),"mini"));
- APP(r,cl(icon("go-next-symbolic"),"mini"));
- g_object_set_data_full(G_OBJECT(w),"act",g_strdup(a),g_free);}
-static gboolean search_refresh(void*x){
- Spot*z=x;z->timer=0;Shell*s=z->s;int mode=gtk_drop_down_get_selected(GTK_DROP_DOWN(z->scope));const char*text=TXT(z->query);clear(z->list);
- gtk_widget_set_visible(z->index,mode==2);
- gtk_label_set_text(GTK_LABEL(z->hint),mode==2?"Manual index • first 512 KiB, PDF pages 1–80 • scanned pages need OCR":mode==1?s->folder:"Filter with ext:pdf, type:md or name:lecture");
- g_auto(GStrv)words=g_strsplit(text," ",-1);GString*phrase=g_string_new("");const char*ext=NULL;
- for(int i=0;words[i];i++){char*t=words[i];if(g_str_has_prefix(t,"type:")||g_str_has_prefix(t,"ext:")){ext=strchr(t,':')+1;continue;}
- if(g_str_has_prefix(t,"name:"))t+=5;if(phrase->len)g_string_append_c(phrase,' ');g_string_append(phrase,t);}
- S(q)=g_string_free(phrase,FALSE);int hits=0;
- if(mode==3){
- Doc*d=current(s);if(d&&d->view&&*q){S(body)=content(d);g_auto(GStrv)lines=g_strsplit(body,"\n",50000);
- for(int j=0;lines[j]&&hits<30;j++)if(strcasestr(lines[j],q)){S(t)=F("Line %d",j+1);S(a)=F("Line:%d",j);result_item(z,"edit-find-symbolic",t,lines[j],a);hits++;}}
- else if(d&&d->pdf){result_item(z,"edit-find-symbolic","Search PDF text","Search the current document only","Find PDF");}
- else gtk_label_set_text(GTK_LABEL(z->hint),"Open a text file or PDF and enter a search term");return FALSE;}
- if((mode==0||mode==5)&&!ext){
- const char*items[]={"Open files     Ctrl+O","Open folder","New space","New note","Convert     Ctrl+Shift+E","Collect     Ctrl+J","Shelf","Connect","Settings     Ctrl+,","Zen     F9","Fullscreen     F11","Sidebar     F6","File browser     F7","Inspector     F8","Tab bar     F4","Toolbar     F3","Status bar     F2","Save     Ctrl+S","Find     Ctrl+F","New window     Ctrl+N","Duplicate tab","Pin / unpin","Close     Ctrl+W","Reopen","Save workspace","Open workspace","Copy path","Reveal","External","New folder","Rename","Copy","Cut","Paste","Hidden files","Trash selected","Cancel jobs","Discard changes","Light / dark","Favorite",NULL};
- for(int i=0;items[i];i++){S(a)=g_strdup(items[i]);char*space=strstr(a,"     ");if(space)*space=0;
- if(!fuzzy(a,q))continue;
- if((EQ(a,"Rename")||EQ(a,"Copy")||EQ(a,"Cut")||EQ(a,"Trash selected"))&&!selected(s))continue;
- Doc*d=current(s);if((EQ(a,"Save")||EQ(a,"Discard changes"))&&(!d||!d->dirty))continue;
- if(EQ(a,"Find")&&(!d||(!d->view&&!d->pdf)))continue;
- if((EQ(a,"Convert")||EQ(a,"Collect")||EQ(a,"Close")||EQ(a,"Duplicate tab")||EQ(a,"Pin / unpin")||EQ(a,"External")||EQ(a,"Copy path")||EQ(a,"Reveal"))&&!d)continue;
- result_item(z,"system-run-symbolic",a,space?space+5:NULL,a);}
- for(int i=0;themes[i];i++)if(fuzzy(themes[i],q)){S(a)=F("Theme:%d",i);result_item(z,"applications-graphics-symbolic",themes[i],"Appearance",a);}
- }
- if(mode==0||mode==1){
- for(int i=0;i<gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs));i++){Doc*d=g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(GTK_NOTEBOOK(s->tabs),i)),"doc");if(fuzzy(d->path,q)){S(a)=F("Tab:%d",i);S(n)=g_path_get_basename(d->path);result_item(z,symbol(d->path),n,"Switch tab",a);}}
- if(mode==1||*q||ext){
- g_autoptr(GDir)dir=g_dir_open(s->folder,0,NULL);const char*n;int seen=0;
- while(dir&&hits<35&&(n=g_dir_read_name(dir))&&seen++<12000){if(*n=='.'||!g_utf8_validate(n,-1,NULL)||!fuzzy(n,q)||(ext&&!g_str_has_suffix(n,ext)))continue;
- S(p)=g_build_filename(s->folder,n,NULL);S(a)=F("Open:%s",p);result_item(z,symbol(n),n,s->folder,a);hits++;}}}
- if((mode==0||mode==4)&&!ext){
- sqlite3_stmt*r=NULL;sqlite3_prepare_v2(db,"SELECT k,v FROM state WHERE k LIKE 'Space:%' OR k LIKE 'Note:%' OR k LIKE 'workspace:%' OR k LIKE 'recent:%' ORDER BY rowid DESC LIMIT 150",-1,&r,NULL);
- while(sqlite3_step(r)==SQLITE_ROW){const char*k=(const char*)sqlite3_column_text(r,0);const char*v=(const char*)sqlite3_column_text(r,1);if(g_str_has_prefix(k,"recent:")&&mode==4)continue;if(!fuzzy(k,q)&&!strcasestr(v,q))continue;
- S(a)=g_str_has_prefix(k,"workspace:")?F("Workspace:%s",k+10):F("Open:%s",g_str_has_prefix(k,"recent:")?k+7:k);S(n)=g_path_get_basename(k);result_item(z,"view-grid-symbolic",n,"Local library",a);}sqlite3_finalize(r);}
- if((mode==0||mode==2)&&*q){
- S(file)=search_path();sqlite3*ix=NULL;if(sqlite3_open_v2(file,&ix,SQLITE_OPEN_READONLY,NULL)==SQLITE_OK){
- sqlite3_stmt*r=NULL;sqlite3_prepare_v2(ix,"SELECT path,snippet(docs,2,'‹','›','…',12),stamp FROM docs WHERE docs MATCH ? ORDER BY rank LIMIT 60",-1,&r,NULL);
- if(r){g_strdelimit(q,"\"",' ');S(needle)=F("\"%s\"*",g_strstrip(q));sqlite3_bind_text(r,1,needle,-1,SQLITE_TRANSIENT);
- while(sqlite3_step(r)==SQLITE_ROW){const char*p=(const char*)sqlite3_column_text(r,0);GStatBuf st;if((ext&&!g_str_has_suffix(p,ext))||g_lstat(p,&st)||st.st_mtim.tv_sec*1000000000LL+st.st_mtim.tv_nsec!=sqlite3_column_int64(r,2))continue;
- S(n)=g_path_get_basename(p);S(a)=F("Open:%s",p);result_item(z,symbol(p),n,(const char*)sqlite3_column_text(r,1),a);}sqlite3_finalize(r);}}
- sqlite3_close(ix);}
- if(!CHILD(z->list))APP(z->list,pad(title(mode==2?"No indexed matches. Select a folder to index.":"No results","muted"),16));return FALSE;}
-static void schedule_search(W*w,Spot*z){if(z->timer)g_source_remove(z->timer);z->timer=g_timeout_add(110,search_refresh,z);}
-static void scope_change(W*w,GParamSpec*p,Spot*z){schedule_search(NULL,z);}
-static void spot_free(void*data){Spot*z=data;if(z->timer)g_source_remove(z->timer);g_free(z);}
-static void palette_enter(W*w,Spot*z){if(z->timer){g_source_remove(z->timer);search_refresh(z);}if(CHILD(z->list))gtk_widget_activate(CHILD(z->list));}
-static void index_done(GtkNativeDialog*n,int response,Shell*s){
- if(response==GTK_RESPONSE_ACCEPT){g_autoptr(GFile)f=gtk_file_chooser_get_file(GTK_FILE_CHOOSER(n));S(p)=g_file_get_path(f);if(p)job(s,NULL,"index","Local search index",(char*[]){p,NULL},NULL);}
- g_object_unref(n);}
-static void index_choose(W*w,Spot*z){
- Shell*s=z->s;GtkFileChooserNative*n=gtk_file_chooser_native_new("Index up to 400 supported files in one folder",GTK_WINDOW(s->win),GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,"Index locally","Cancel");ON(n,"response",index_done,s);dismiss(w);gtk_native_dialog_show(GTK_NATIVE_DIALOG(n));}
-static void palette(Shell*s){
- W*b=dialog(s,"PRISM Spotlight",588,490);Spot*z=g_new0(Spot,1);z->s=s;g_object_set_data_full(G_OBJECT(b),"spot",z,spot_free);
- W*r=box(0,9);APP(b,r);APP(r,icon("edit-find-symbolic"));z->query=wide(entry("Search files, spaces and actions…"));APP(r,z->query);
- const char*modes[]={"Everything","File names","In files","Current file","Spaces","Commands",NULL};
- z->scope=gtk_drop_down_new_from_strings(modes);APP(r,z->scope);
- z->hint=cl(label(""),"mini");APP(b,z->hint);
- z->index=btn(b,NULL,"Index a folder…",index_choose,z);z->list=box(1,2);APP(b,scroll(z->list));
- ON(z->scope,"notify::selected",scope_change,z);ON(z->query,"changed",schedule_search,z);ON(z->query,"activate",palette_enter,z);search_refresh(z);gtk_widget_grab_focus(z->query);}
+typedef struct {
+    Shell *s;
+    W *list, *query, *scope, *hint, *index;
+    guint timer;
+} Spot;
+static gboolean fuzzy(const char *x, const char *query) {
+    S(n) = g_utf8_casefold(x, -1);
+    S(q) = g_utf8_casefold(query, -1);
+    const char *needle = q;
+    for (char *p = n; *p && *needle; p++)
+        if (*p == *needle)
+            needle++;
+    return !*needle;
+}
+static void palette_run(W *w, Shell *s) {
+    S(a) = g_strdup(g_object_get_data(G_OBJECT(w), "act"));
+    dismiss(w);
+    action(s, a);
+}
+static void result_item(Spot *z, const char *image, const char *name, const char *detail,
+                        const char *a) {
+    W *w = btn(z->list, NULL, name, palette_run, z->s);
+    W *r = box(0, 10);
+    gtk_button_set_child(GTK_BUTTON(w), r);
+    APP(r, cl(icon(image), "accent"));
+    W *b = wide(box(1, 2));
+    APP(r, b);
+    APP(b, cl(label(name), "filetitle"));
+    if (detail) {
+        S(shorter) = g_strdup(detail);
+        g_strdelimit(shorter, "\n\r\t", ' ');
+        APP(b, cl(label(shorter), "mini"));
+    }
+    APP(r, cl(icon("go-next-symbolic"), "mini"));
+    g_object_set_data_full(G_OBJECT(w), "act", g_strdup(a), g_free);
+}
+static gboolean search_refresh(void *x) {
+    Spot *z = x;
+    z->timer = 0;
+    Shell *s = z->s;
+    int mode = gtk_drop_down_get_selected(GTK_DROP_DOWN(z->scope));
+    const char *text = TXT(z->query);
+    clear(z->list);
+    gtk_widget_set_visible(z->index, mode == 2);
+    gtk_label_set_text(GTK_LABEL(z->hint),
+                       mode == 2
+                           ? "Manual index • first 512 KiB, PDF pages 1–80 • scanned pages need OCR"
+                       : mode == 1 ? s->folder
+                                   : "Filter with ext:pdf, type:md or name:lecture");
+    g_auto(GStrv) words = g_strsplit(text, " ", -1);
+    GString *phrase = g_string_new("");
+    const char *ext = NULL;
+    for (int i = 0; words[i]; i++) {
+        char *t = words[i];
+        if (g_str_has_prefix(t, "type:") || g_str_has_prefix(t, "ext:")) {
+            ext = strchr(t, ':') + 1;
+            continue;
+        }
+        if (g_str_has_prefix(t, "name:"))
+            t += 5;
+        if (phrase->len)
+            g_string_append_c(phrase, ' ');
+        g_string_append(phrase, t);
+    }
+    S(q) = g_string_free(phrase, FALSE);
+    int hits = 0;
+    if (mode == 3) {
+        Doc *d = current(s);
+        if (d && d->view && *q) {
+            S(body) = content(d);
+            g_auto(GStrv) lines = g_strsplit(body, "\n", 50000);
+            for (int j = 0; lines[j] && hits < 30; j++)
+                if (strcasestr(lines[j], q)) {
+                    S(t) = F("Line %d", j + 1);
+                    S(a) = F("Line:%d", j);
+                    result_item(z, "edit-find-symbolic", t, lines[j], a);
+                    hits++;
+                }
+        } else if (d && d->pdf) {
+            result_item(z, "edit-find-symbolic", "Search PDF text", "Search the current document only",
+                        "Find PDF");
+        } else
+            gtk_label_set_text(GTK_LABEL(z->hint), "Open a text file or PDF and enter a search term");
+        return FALSE;
+    }
+    if ((mode == 0 || mode == 5) && !ext) {
+        const char *items[] = {"Open files     Ctrl+O",
+                               "Open folder",
+                               "New space",
+                               "New note",
+                               "Convert     Ctrl+Shift+E",
+                               "Collect     Ctrl+J",
+                               "Shelf",
+                               "Connect",
+                               "Settings     Ctrl+,",
+                               "Zen     F9",
+                               "Fullscreen     F11",
+                               "Sidebar     F6",
+                               "File browser     F7",
+                               "Inspector     F8",
+                               "Tab bar     F4",
+                               "Toolbar     F3",
+                               "Status bar     F2",
+                               "Save     Ctrl+S",
+                               "Find     Ctrl+F",
+                               "New window     Ctrl+N",
+                               "Duplicate tab",
+                               "Pin / unpin",
+                               "Close     Ctrl+W",
+                               "Reopen",
+                               "Save workspace",
+                               "Open workspace",
+                               "Copy path",
+                               "Reveal",
+                               "External",
+                               "New folder",
+                               "Rename",
+                               "Copy",
+                               "Cut",
+                               "Paste",
+                               "Hidden files",
+                               "Trash selected",
+                               "Cancel jobs",
+                               "Discard changes",
+                               "Light / dark",
+                               "Favorite",
+                               NULL};
+        for (int i = 0; items[i]; i++) {
+            S(a) = g_strdup(items[i]);
+            char *space = strstr(a, "     ");
+            if (space)
+                *space = 0;
+            if (!fuzzy(a, q))
+                continue;
+            if ((EQ(a, "Rename") || EQ(a, "Copy") || EQ(a, "Cut") || EQ(a, "Trash selected")) &&
+                !selected(s))
+                continue;
+            Doc *d = current(s);
+            if ((EQ(a, "Save") || EQ(a, "Discard changes")) && (!d || !d->dirty))
+                continue;
+            if (EQ(a, "Find") && (!d || (!d->view && !d->pdf)))
+                continue;
+            if ((EQ(a, "Convert") || EQ(a, "Collect") || EQ(a, "Close") || EQ(a, "Duplicate tab") ||
+                 EQ(a, "Pin / unpin") || EQ(a, "External") || EQ(a, "Copy path") || EQ(a, "Reveal")) &&
+                !d)
+                continue;
+            result_item(z, "system-run-symbolic", a, space ? space + 5 : NULL, a);
+        }
+        for (int i = 0; themes[i]; i++)
+            if (fuzzy(themes[i], q)) {
+                S(a) = F("Theme:%d", i);
+                result_item(z, "applications-graphics-symbolic", themes[i], "Appearance", a);
+            }
+    }
+    if (mode == 0 || mode == 1) {
+        for (int i = 0; i < gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs)); i++) {
+            Doc *d =
+                g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(GTK_NOTEBOOK(s->tabs), i)), "doc");
+            if (fuzzy(d->path, q)) {
+                S(a) = F("Tab:%d", i);
+                S(n) = g_path_get_basename(d->path);
+                result_item(z, symbol(d->path), n, "Switch tab", a);
+            }
+        }
+        if (mode == 1 || *q || ext) {
+            g_autoptr(GDir) dir = g_dir_open(s->folder, 0, NULL);
+            const char *n;
+            int seen = 0;
+            while (dir && hits < 35 && (n = g_dir_read_name(dir)) && seen++ < 12000) {
+                if (*n == '.' || !g_utf8_validate(n, -1, NULL) || !fuzzy(n, q) ||
+                    (ext && !g_str_has_suffix(n, ext)))
+                    continue;
+                S(p) = g_build_filename(s->folder, n, NULL);
+                S(a) = F("Open:%s", p);
+                result_item(z, symbol(n), n, s->folder, a);
+                hits++;
+            }
+        }
+    }
+    if ((mode == 0 || mode == 4) && !ext) {
+        sqlite3_stmt *r = NULL;
+        sqlite3_prepare_v2(db,
+                           "SELECT k,v FROM state WHERE k LIKE 'Space:%' OR k LIKE 'Note:%' OR k LIKE "
+                           "'workspace:%' OR k LIKE 'recent:%' ORDER BY rowid DESC LIMIT 150",
+                           -1, &r, NULL);
+        while (sqlite3_step(r) == SQLITE_ROW) {
+            const char *k = (const char *)sqlite3_column_text(r, 0);
+            const char *v = (const char *)sqlite3_column_text(r, 1);
+            if (g_str_has_prefix(k, "recent:") && mode == 4)
+                continue;
+            if (!fuzzy(k, q) && !strcasestr(v, q))
+                continue;
+            S(a) = g_str_has_prefix(k, "workspace:")
+                       ? F("Workspace:%s", k + 10)
+                       : F("Open:%s", g_str_has_prefix(k, "recent:") ? k + 7 : k);
+            S(n) = g_path_get_basename(k);
+            result_item(z, "view-grid-symbolic", n, "Local library", a);
+        }
+        sqlite3_finalize(r);
+    }
+    if ((mode == 0 || mode == 2) && *q) {
+        S(file) = search_path();
+        sqlite3 *ix = NULL;
+        if (sqlite3_open_v2(file, &ix, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK) {
+            sqlite3_stmt *r = NULL;
+            sqlite3_prepare_v2(ix,
+                               "SELECT path,snippet(docs,2,'‹','›','…',12),stamp FROM docs WHERE docs "
+                               "MATCH ? ORDER BY rank LIMIT 60",
+                               -1, &r, NULL);
+            if (r) {
+                g_strdelimit(q, "\"", ' ');
+                S(needle) = F("\"%s\"*", g_strstrip(q));
+                sqlite3_bind_text(r, 1, needle, -1, SQLITE_TRANSIENT);
+                while (sqlite3_step(r) == SQLITE_ROW) {
+                    const char *p = (const char *)sqlite3_column_text(r, 0);
+                    GStatBuf st;
+                    if ((ext && !g_str_has_suffix(p, ext)) || g_lstat(p, &st) ||
+                        st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec !=
+                            sqlite3_column_int64(r, 2))
+                        continue;
+                    S(n) = g_path_get_basename(p);
+                    S(a) = F("Open:%s", p);
+                    result_item(z, symbol(p), n, (const char *)sqlite3_column_text(r, 1), a);
+                }
+                sqlite3_finalize(r);
+            }
+        }
+        sqlite3_close(ix);
+    }
+    if (!CHILD(z->list))
+        APP(z->list,
+            pad(title(mode == 2 ? "No indexed matches. Select a folder to index." : "No results",
+                      "muted"),
+                16));
+    return FALSE;
+}
+static void schedule_search(W *w, Spot *z) {
+    if (z->timer)
+        g_source_remove(z->timer);
+    z->timer = g_timeout_add(110, search_refresh, z);
+}
+static void scope_change(W *w, GParamSpec *p, Spot *z) { schedule_search(NULL, z); }
+static void spot_free(void *data) {
+    Spot *z = data;
+    if (z->timer)
+        g_source_remove(z->timer);
+    g_free(z);
+}
+static void palette_enter(W *w, Spot *z) {
+    if (z->timer) {
+        g_source_remove(z->timer);
+        search_refresh(z);
+    }
+    if (CHILD(z->list))
+        gtk_widget_activate(CHILD(z->list));
+}
+static void index_done(GtkNativeDialog *n, int response, Shell *s) {
+    if (response == GTK_RESPONSE_ACCEPT) {
+        g_autoptr(GFile) f = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(n));
+        S(p) = g_file_get_path(f);
+        if (p)
+            job(s, NULL, "index", "Local search index", (char *[]){p, NULL}, NULL);
+    }
+    g_object_unref(n);
+}
+static void index_choose(W *w, Spot *z) {
+    Shell *s = z->s;
+    GtkFileChooserNative *n =
+        gtk_file_chooser_native_new("Index up to 400 supported files in one folder", GTK_WINDOW(s->win),
+                                    GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "Index locally", "Cancel");
+    ON(n, "response", index_done, s);
+    dismiss(w);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(n));
+}
+static void palette(Shell *s) {
+    W *b = dialog(s, "PRISM Spotlight", 588, 490);
+    Spot *z = g_new0(Spot, 1);
+    z->s = s;
+    g_object_set_data_full(G_OBJECT(b), "spot", z, spot_free);
+    W *r = box(0, 9);
+    APP(b, r);
+    APP(r, icon("edit-find-symbolic"));
+    z->query = wide(entry("Search files, spaces and actions…"));
+    APP(r, z->query);
+    const char *modes[] = {"Everything", "File names", "In files", "Current file",
+                           "Spaces",     "Commands",   NULL};
+    z->scope = gtk_drop_down_new_from_strings(modes);
+    APP(r, z->scope);
+    z->hint = cl(label(""), "mini");
+    APP(b, z->hint);
+    z->index = btn(b, NULL, "Index a folder…", index_choose, z);
+    z->list = box(1, 2);
+    APP(b, scroll(z->list));
+    ON(z->scope, "notify::selected", scope_change, z);
+    ON(z->query, "changed", schedule_search, z);
+    ON(z->query, "activate", palette_enter, z);
+    search_refresh(z);
+    gtk_widget_grab_focus(z->query);
+}

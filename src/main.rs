@@ -109,13 +109,39 @@ fn run(c: &mut Command) -> Result<()> {
     }
     Ok(())
 }
+fn publish(staged: &Path, dest: &Path) -> Result<()> {
+    let from = CString::new(staged.as_os_str().as_encoded_bytes())?;
+    let to = CString::new(dest.as_os_str().as_encoded_bytes())?;
+    // The staging directory and final name live on the same mount.
+    if unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
 fn worker(a: &[String]) -> Result<()> {
     if a.len() < 3 {
         return Err("Expected operation OUTPUT INPUT [more inputs or page selection]".into());
     }
     limit();
     let op = a[0].as_str();
-    if op=="index"{ if native(a,true)!=0{return Err("Could not update local index".into())}return Ok(())}
+    unsafe {
+        libc::umask(0o077);
+    }
+    if op == "index" {
+        if native(a, false) != 0 {
+            return Err("Could not update local index".into());
+        }
+        return Ok(());
+    }
     let dest = Path::new(&a[1]);
     if dest.try_exists()? {
         return Err("Destination already exists".into());
@@ -125,17 +151,29 @@ fn worker(a: &[String]) -> Result<()> {
         return Err("Select a regular file".into());
     }
     let src = file.to_str().ok_or("Invalid path")?;
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let staging = tempfile::Builder::new()
+        .prefix("prism-stage-")
+        .tempdir_in(parent)?;
+    let staged = staging.path().join(if op == "extract" {
+        "folder"
+    } else {
+        "result.pdf"
+    });
+    let out = staged.to_str().ok_or("Invalid destination")?;
     if op == "extract" {
-        if native(a, false) != 0 {
+        let mut args = a.to_vec();
+        args[1] = out.to_owned();
+        args[2] = src.to_owned();
+        if native(&args, false) != 0 {
             return Err("Unsafe or invalid archive".into());
         }
-        return Ok(());
+        return publish(&staged, dest);
     }
-    let tmp = tempfile::Builder::new()
-        .prefix("prism-")
-        .suffix(".pdf")
-        .tempfile_in(dest.parent().unwrap())?;
-    let out = tmp.path().to_str().unwrap();
+    let writer = || File::create(&staged);
     let arg = a.get(3).map(String::as_str).unwrap_or("1");
     match op {
         "format-json" | "csv-json" | "json-csv" => data(op, src, out)?,
@@ -167,21 +205,23 @@ fn worker(a: &[String]) -> Result<()> {
                     ]);
                 }
             }
-            run(c.arg("-").stdout(tmp.reopen()?))?;
+            run(c.arg("-").stdout(writer()?))?;
         }
         "count" => {
- let info=Command::new("qpdf").args(["--show-npages",src]).output()?;
- if !info.status.success(){return Err("Unable to count PDF pages".into())}
- fs::write(out,info.stdout)?;
- }
- "render" | "mini" => {
+            let info = Command::new("qpdf").args(["--show-npages", src]).output()?;
+            if !info.status.success() {
+                return Err("Unable to count PDF pages".into());
+            }
+            fs::write(out, info.stdout)?;
+        }
+        "render" | "mini" => {
             let p = arg.parse::<u32>()?.to_string();
             run(Command::new("pdftocairo")
                 .args([
                     "-png",
                     "-singlefile",
                     "-scale-to",
-                    if op=="mini" {"190"} else {"1800"},
+                    if op == "mini" { "190" } else { "1800" },
                     "-f",
                     &p,
                     "-l",
@@ -189,12 +229,12 @@ fn worker(a: &[String]) -> Result<()> {
                     src,
                     "-",
                 ])
-                .stdout(tmp.reopen()?))?;
+                .stdout(writer()?))?;
         }
         "text" => run(Command::new("pdftotext").args([src, out]))?,
         "ocr" => run(Command::new("tesseract")
             .args([src, "stdout"])
-            .stdout(tmp.reopen()?))?,
+            .stdout(writer()?))?,
         "mp3" | "wav" => run(Command::new("ffmpeg").args([
             "-nostdin",
             "-v",
@@ -281,7 +321,7 @@ fn worker(a: &[String]) -> Result<()> {
             if !pdf.symlink_metadata()?.is_file() {
                 return Err("Invalid conversion".into());
             }
-            std::io::copy(&mut File::open(pdf)?, &mut tmp.as_file())?;
+            std::io::copy(&mut File::open(pdf)?, &mut writer()?)?;
         }
         "images-pdf" | "png" | "jpeg" | "rotate-image" | "thumbnail" | "list" | "flip" => {
             let mut args = a.to_vec();
@@ -296,7 +336,7 @@ fn worker(a: &[String]) -> Result<()> {
         return Err("Empty engine output".into());
     }
     File::open(out)?.sync_all()?;
-    tmp.persist_noclobber(dest)?;
+    publish(&staged, dest)?;
     Ok(())
 }
 fn main() {

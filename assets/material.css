@@ -66,3 +66,19 @@ window.prism {background-image:radial-gradient(ellipse at 68% 8%,alpha(@glow,.49
 .prism .side expander title {color:alpha(@ink,.7);font-size:.93em;}
 .prism .hidden-path {font-size:.82em;}
 .prism button.flat.railbutton {padding:7px 4px;}
+window.sheet {background-image:radial-gradient(ellipse at 80% 0%,alpha(@glow,.48),transparent 84%);border:1px solid alpha(@mist,.21);border-radius:17px;}
+.sheet headerbar {min-height:38px;background:alpha(@tint,.38);}
+.sheet headerbar button {background:none;padding:1px;border:none;}
+.sheet button.flat {padding:7px 10px;}
+.sheet scale trough {background:alpha(@mist,.14);min-height:4px;}
+.sheet scale trough highlight {background:@accent;}
+.sheet scale slider {background:@ink;min-width:20px;min-height:20px;border:none;box-shadow:0 2px 4px alpha(black,.25);}
+.sheet entry,.sheet dropdown>button {min-height:28px;}
+.sheet notebook>header tab {padding:5px 9px;font-size:.92em;}
+.sheet notebook>header {padding-bottom:8px;}
+popover.network contents {color:@ink;background:linear-gradient(135deg,@tint,@base);border:1px solid alpha(@mist,.2);border-radius:17px;box-shadow:0 8px 28px alpha(black,.24);}
+popover.network arrow {background:@tint;border-color:alpha(@mist,.18);}
+popover.network button.primary {background:linear-gradient(115deg,alpha(@accent,.32),alpha(@accent,.14));color:@ink;border-color:alpha(@accent,.4);padding:6px;}
+.prism headerbar menubutton button {background:none;border:none;padding:2px 8px;}
+.prism video controls, .prism video controls button {color:#fff;}
+.prism video {background:#090909;}
