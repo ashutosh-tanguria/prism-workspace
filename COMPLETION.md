@@ -8,13 +8,13 @@ Baseline da2a784. Each section shares its implementation or target path and prio
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Portable Rust core. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
-Clean boundaries between UI, engines and platform services. | Not implemented | —
+Clean boundaries between UI, engines and platform services. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
 Portable document and workspace schemas. | In progress | —
 Shared resource identities. | Not implemented | —
 Efficient native rendering coordination. | In progress | —
 Bounded background workers. | In progress | —
 Priority scheduling and cancellation. | In progress | —
-Safe C/Rust ownership boundaries. | Not implemented | —
+Safe C/Rust ownership boundaries. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
 Transactional storage. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 Asset deduplication and compression. | Not implemented | —
 Incremental autosave. | In progress | —
@@ -35,9 +35,9 @@ Byte-budgeted caches. | In progress | —
 Sharp adaptive rendering. | In progress | —
 Smooth continuous vertical scrolling. | In progress | —
 Professional right-edge scrollbar. | In progress | —
-Maximum document viewport. | Not implemented | —
+Maximum document viewport. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Correct mixed-size page geometry. | In progress | —
-Fit width and fit page. | Not implemented | —
+Fit width and fit page. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Cursor-centered zoom. | In progress | —
 Touchpad pinch. | Blocked | Requires actual two-finger input
 Physical Android pinch. | Blocked | Requires actual two-finger input
@@ -75,7 +75,7 @@ Native editing of supported imported content. | In progress | —
 Native export and round-trip verification. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Explicit unsupported-feature reporting. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Preservation of unsupported content where feasible. | Not implemented | —
-Optional legacy compatibility engines. | Not implemented | —
+Optional legacy compatibility engines. | In progress | Sandboxed Office preview tested. Legacy conversion matrix pending
 Engine health and diagnostics. | In progress | —
 
 ## D. PRISM Docs (7) · `ui/create/studio.h`
@@ -84,10 +84,10 @@ Requirement | Status | Evidence and remaining work
 ---|---|---
 Rich WYSIWYG editor. | Not implemented | —
 Typography and paragraph controls. | In progress | —
-Headings, lists and alignment. | Not implemented | —
-Pagination. | Not implemented | —
-Custom page dimensions and margins. | Not implemented | —
-Headers, footers and page numbers. | Not implemented | —
+Headings, lists and alignment. | In progress | ui/create · test representative multi-page projects and exports
+Pagination. | In progress | ui/create · test representative multi-page projects and exports
+Custom page dimensions and margins. | In progress | ui/create · test representative multi-page projects and exports
+Headers, footers and page numbers. | In progress | ui/create · test representative multi-page projects and exports
 Tables, charts and equations. | Not implemented | —
 Image insertion and manipulation. | In progress | —
 Custom backgrounds and image opacity. | In progress | —
@@ -106,18 +106,18 @@ Requirement | Status | Evidence and remaining work
 ---|---|---
 Native slide creation and editing. | In progress | —
 Slide thumbnails and reordering. | In progress | —
-Slide duplication. | Not implemented | —
+Slide duplication. | In progress | ui/create · test representative multi-page projects and exports
 Templates and master layouts. | In progress | —
 Text boxes and typography. | In progress | —
 Image and shape editing. | In progress | —
 Tables, charts and equations. | Not implemented | —
 Custom backgrounds. | In progress | —
 Object layers and grouping. | In progress | —
-Alignment and distribution. | Not implemented | —
+Alignment and distribution. | In progress | ui/create · test representative multi-page projects and exports
 Snap guides. | In progress | —
 Speaker notes. | In progress | —
-Presenter mode. | Not implemented | —
-Fullscreen presentation. | Not implemented | —
+Presenter mode. | In progress | ui/create · test representative multi-page projects and exports
+Fullscreen presentation. | In progress | ui/create · test representative multi-page projects and exports
 Slide transitions. | Not implemented | —
 Object animations and timings. | Not implemented | —
 PDF and image export. | In progress | —
@@ -128,7 +128,7 @@ Supported PPTX interoperability. | In progress | tests/native_office.py · text 
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Efficient virtualized grid. | In progress | —
-Multiple sheets. | Not implemented | —
+Multiple sheets. | In progress | Installed XLSX, two sheets. Verify sheet renaming and cross-sheet dependencies
 Cell and range selection. | In progress | —
 Keyboard editing. | In progress | —
 Clipboard operations. | Not implemented | —
@@ -161,7 +161,7 @@ Brightness and contrast. | Not implemented | —
 Non-destructive effects. | Not implemented | —
 Custom backgrounds. | In progress | —
 Rulers, guides and snapping. | In progress | —
-Reliable transformations. | Not implemented | —
+Reliable transformations. | In progress | ui/create · test representative multi-page projects and exports
 Templates. | In progress | —
 PNG, SVG and PDF exports where appropriate. | In progress | —
 
@@ -169,13 +169,13 @@ PNG, SVG and PDF exports where appropriate. | In progress | —
 
 Requirement | Status | Evidence and remaining work
 ---|---|---
-PDF creation. | Not implemented | —
+PDF creation. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Images to PDF. | In progress | —
 Merge and split. | In progress | —
 Extract and insert pages. | In progress | —
 Reorder and duplicate. | In progress | —
 Replace, rotate and crop. | In progress | —
-Resize and compression. | Not implemented | —
+Resize and compression. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Text and image overlays. | In progress | —
 Watermarks and backgrounds. | In progress | —
 Page numbering. | Not implemented | —
@@ -183,7 +183,7 @@ Metadata and bookmarks. | Not implemented | —
 Links. | Not implemented | —
 Password protection. | Not implemented | —
 Forms and form filling. | Not implemented | —
-Offline OCR where supported. | Not implemented | —
+Offline OCR where supported. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Print. | Not implemented | —
 Visual signatures. | In progress | —
 Certificate signing and validation where supported. | Not implemented | —
@@ -287,9 +287,9 @@ Requirement | Status | Evidence and remaining work
 ---|---|---
 Reusable motion system. | In progress | —
 Elastic navigation with independently moving edges. | In progress | —
-Smooth spring settling. | Not implemented | —
-Interruptible animations. | Not implemented | —
-Rapid-click retargeting. | Not implemented | —
+Smooth spring settling. | In progress | Omni frame observations in PROGRESS.md · complete remaining control states
+Interruptible animations. | In progress | Omni frame observations in PROGRESS.md · complete remaining control states
+Rapid-click retargeting. | In progress | Omni frame observations in PROGRESS.md · complete remaining control states
 No duplicate selection backgrounds. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
 Elastic Android navigation. | In progress | —
 Sidebar expansion and collapse. | In progress | —
@@ -300,7 +300,7 @@ Contextual toolbar motion. | In progress | —
 Dialog transitions. | Not implemented | —
 Pure Mode transitions. | In progress | —
 Responsive canvas interaction. | In progress | —
-Frame-clock-based updates. | Not implemented | —
+Frame-clock-based updates. | In progress | Omni frame observations in PROGRESS.md · complete remaining control states
 Reduced-motion support. | In progress | —
 Actual rendered-motion verification. | In progress | —
 
@@ -308,51 +308,51 @@ Actual rendered-motion verification. | In progress | —
 
 Requirement | Status | Evidence and remaining work
 ---|---|---
-Complete touch-first redesign. | Not implemented | —
-Edge-to-edge interface. | Not implemented | —
+Complete touch-first redesign. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
+Edge-to-edge interface. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Premium bottom navigation. | In progress | —
 Proper native sheets and dialogs. | In progress | —
 Consistent PRISM branding. | In progress | —
 Native storage access. | In progress | —
-File browsing. | Not implemented | —
-Open With and share integration. | Not implemented | —
-Professional PDF reader. | Not implemented | —
+File browsing. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
+Open With and share integration. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
+Professional PDF reader. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Physical pinch and pan. | Blocked | Requires actual two-finger input
 Pure Mode. | In progress | —
-Annotations. | Not implemented | —
+Annotations. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Image viewing and editing. | In progress | —
 Media playback. | In progress | —
 Supported Office viewing. | Not implemented | —
 Document scanning. | Not implemented | —
-PDF creation and utilities. | Not implemented | —
-Notes and drawing. | In progress | —
-Spaces. | Not implemented | —
-Practical native authoring. | Not implemented | —
+PDF creation and utilities. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
+Notes and drawing. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
+Spaces. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
+Practical native authoring. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
 Device pairing. | In progress | —
 File transfers. | In progress | —
-Offline functionality. | Not implemented | —
+Offline functionality. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
 Rotation and responsive layouts. | In progress | —
-Accessibility. | Not implemented | —
+Accessibility. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Efficient Compose state management. | In progress | —
-Physical-device verification. | Not implemented | —
+Physical-device verification. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
 
 ## N. Connect and Continuity (6) · `src/connect.rs`
 
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Authenticated QR pairing. | In progress | —
-Trusted-device management. | Not implemented | —
-Device revocation. | Not implemented | —
+Trusted-device management. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
+Device revocation. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Local network discovery. | In progress | —
 Manual connection fallback. | In progress | —
 Bidirectional transfers. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
 Multi-file transfers. | In progress | —
 Folder transfers. | In progress | —
-Streaming large files. | Not implemented | —
+Streaming large files. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Transfer cancellation. | In progress | —
 Resume after interruption. | Not implemented | —
 Integrity verification. | In progress | —
-Safe receive destinations. | Not implemented | —
+Safe receive destinations. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Transfer history. | In progress | —
 Duplicate handling. | In progress | —
 Different-network connectivity. | Not implemented | —
@@ -371,7 +371,7 @@ Stable revisions and conflict preservation. | Not implemented | —
 
 Requirement | Status | Evidence and remaining work
 ---|---|---
-OS-independent core engines. | Not implemented | —
+OS-independent core engines. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
 Portable storage paths. | In progress | —
 Portable file-format schemas. | In progress | —
 Platform-specific sandbox adapters. | In progress | —
@@ -379,12 +379,12 @@ Dynamic executable discovery. | In progress | —
 Platform-specific filesystem services. | In progress | —
 Portable networking protocols. | In progress | —
 Portable design tokens and motion models. | In progress | —
-Conditional platform capabilities. | Not implemented | —
-Separated compilation and packaging. | Not implemented | —
+Conditional platform capabilities. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
+Separated compilation and packaging. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
 Extensible Windows integration. | Not implemented | —
 Extensible macOS integration. | Not implemented | —
-Extensible Linux distribution packaging. | Not implemented | —
-Accurate PORTABILITY.md. | Not implemented | —
+Extensible Linux distribution packaging. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
+Accurate PORTABILITY.md. | In progress | README.md and PORTABILITY.md · Linux and Android only
 
 ## P. Performance and system efficiency (3) · `tests/bench.py`
 
@@ -394,9 +394,9 @@ Responsive startup. | In progress | —
 No recurring UI-thread stalls. | Not implemented | —
 Efficient visible-page rendering. | In progress | —
 Smooth scrolling. | In progress | —
-Smooth gesture handling. | Not implemented | —
+Smooth gesture handling. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Priority-based background operations. | In progress | —
-Cancellation of obsolete requests. | Not implemented | —
+Cancellation of obsolete requests. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Memory-budgeted caches. | In progress | —
 Efficient image storage. | In progress | —
 Efficient document serialization. | In progress | —
@@ -407,26 +407,26 @@ Controlled idle CPU usage. | In progress | —
 Controlled memory growth. | Not implemented | —
 Efficient Android rendering. | In progress | —
 Measured transfer throughput. | In progress | —
-Representative performance benchmarks. | Not implemented | —
+Representative performance benchmarks. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 
 ## Q. Security and reliability (2) · `SECURITY.md`
 
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Untrusted file parsing protections. | In progress | —
-Archive traversal protections. | Not implemented | —
-Bounded decompression. | Not implemented | —
-External-content protections. | Not implemented | —
-No automatic execution of Office macros. | Not implemented | —
-Safe temporary files. | Not implemented | —
-Atomic saves. | Not implemented | —
-Appropriate file overwrite protections. | Not implemented | —
+Archive traversal protections. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
+Bounded decompression. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
+External-content protections. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
+No automatic execution of Office macros. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
+Safe temporary files. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
+Atomic saves. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
+Appropriate file overwrite protections. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
 Database recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 Scoped permissions. | In progress | —
 Secure credential handling. | Not implemented | —
 Sandboxed compatibility engines. | In progress | —
-Safe network authorization. | Not implemented | —
-Resource exhaustion protections. | Not implemented | —
+Safe network authorization. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
+Resource exhaustion protections. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
 Android permission handling. | In progress | —
 Useful diagnostics. | In progress | —
 Accessible recovery behavior. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
@@ -436,25 +436,25 @@ Accessible recovery behavior. | In progress | ui/create/recovery.h · rollback a
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Existing Git history retained. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
-Meaningful Conventional Commits. | Not implemented | —
+Meaningful Conventional Commits. | Verified | git log from da2a784
 Accurate README. | In progress | —
-Actual product screenshots. | Not implemented | —
+Actual product screenshots. | Verified | docs/screenshots/zenith-sheets.png · synthetic installed grid
 Demo recordings where appropriate. | Not implemented | —
 Contribution guide. | Implemented but unverified | CONTRIBUTING.md · check clean onboarding
 Architecture documentation. | In progress | —
 Security policy. | Implemented but unverified | SECURITY.md · check reporting process
 Code of conduct. | Verified | CODE_OF_CONDUCT.md
-Issue and PR templates. | In progress | —
-Accurate compatibility matrix. | Not implemented | —
-Roadmap. | Not implemented | —
-Changelog. | Not implemented | —
+Issue and PR templates. | Verified | .github/ISSUE_TEMPLATE and pull_request_template.md
+Accurate compatibility matrix. | In progress | README.md and PORTABILITY.md · Linux and Android only
+Roadmap. | Implemented but unverified | ROADMAP.md and CHANGELOG.md · release review pending
+Changelog. | Implemented but unverified | ROADMAP.md and CHANGELOG.md · release review pending
 Reproducible builds. | In progress | —
-Clean dependency resolution. | Not implemented | —
+Clean dependency resolution. | In progress | scripts/package-deb and scripts/notices.py · local Ubuntu package passed. Android attribution gate pending
 License attribution. | In progress | —
-SBOM. | Not implemented | —
+SBOM. | In progress | scripts/package-deb and scripts/notices.py · local Ubuntu package passed. Android attribution gate pending
 Effective CI. | In progress | —
-Verified release artifacts. | Not implemented | —
-SHA256 checksums. | In progress | —
+Verified release artifacts. | In progress | scripts/package-deb and scripts/notices.py · local Ubuntu package passed. Android attribution gate pending
+SHA256 checksums. | Verified | Downloads/PRISM-zenith.sha256 · both artifacts matched
 Semantic versions and tags. | In progress | —
 GitHub Releases. | Not implemented | —
 Beginner-friendly contribution opportunities. | Not implemented | —

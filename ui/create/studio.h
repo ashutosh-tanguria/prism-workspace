@@ -145,10 +145,13 @@ static void studio_load(Studio *s) {
     }
     S(n) = F("%d / %d", s->index + 1, (int)len(s->pages));
     gtk_label_set_text(GTK_LABEL(s->page), n);
-    if (s->grid)
+    if (s->grid) {
+        gtk_editable_set_text(GTK_EDITABLE(s->sheet_name), str(s->p, "body"));
+        gtk_label_set_text(GTK_LABEL(s->formula), "Select a cell to edit its value or formula");
         for (W *w = CHILD(s->grid); w; w = NEXT(w))
             if (GTK_IS_ENTRY(w))
                 cell_display(w, s);
+    }
     s->loading = FALSE;
     studio_save(s);
 }
@@ -621,7 +624,7 @@ static void create_menu(Shell *shell) {
     cl(btn(b, NULL, "Create", new_project, shell), "suggested-action");
     gtk_widget_grab_focus(name);
 }
-static void project_open(Shell *s, const char *p) {
+static void project_open(Shell *s, const char *p, const char *source) {
     if (g_str_has_prefix(p, "Project:")) {
         S(data) = get(p, "");
         studio_open(s, p, parse_project(data, strlen(data)), data);
@@ -653,7 +656,7 @@ static void project_open(Shell *s, const char *p) {
         return;
     }
     data[size] = 0;
-    S(name) = g_path_get_basename(p);
+    S(name) = g_path_get_basename(source);
     S(k) = F("Project:%s · %lld", name, (long long)g_get_real_time());
     studio_open(s, k, parse_project(data, size), NULL);
 }

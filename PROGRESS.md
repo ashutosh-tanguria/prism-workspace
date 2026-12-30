@@ -46,3 +46,9 @@ Portable ZIP/XML import and fresh Office export now feed Create. Independent Pyt
 ### Zenith · Sheets and storage
 
 Genesis checks passed chained arithmetic, precedence, dependent recalculation, range aggregation, cycle and divide errors. SQLite now preserves one previous committed Create revision transactionally. Tests covered rollback, stale writes and deletion. The recovery control opens a separate copy. No protection for uncommitted edits during debounce or database corruption. Formula evaluation still walks dependencies on demand within A1:H20.
+
+### Zenith · installed desktop and Pocket
+
+- Ubuntu user-local DEB extraction matched the optimized binary. Refreshed launcher and shortcut. DOCX Edit copy, rendered body, typed changes and previous-version recovery passed with isolated XDG state. Fixed temporary import names. Installed XLSX demonstrated 4 → 8 → 15 and 10 → 20 → 33 after editing A1. Formula inspection and sheet title are visible in the grid. Both focused suites passed.
+- Android offline release signed with existing local key, compared certificate before adb install -r, pulled identical installed APK. Activity start 1092 ms. Spaces showed the existing notebook. Archive and restore passed. Search, multi-note persistence and SAF export still need device tests. No physical multitouch test.
+- Local Downloads contain prism_0.1.0-zenith_amd64.deb, PRISM-Pocket-zenith.apk and PRISM-zenith.sha256. No system elevation, public APK or stable release.

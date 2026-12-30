@@ -357,7 +357,7 @@ static void office_retry(W *w, Doc *d) {
 }
 static void native_ready(Doc *d, const char *path) {
     if (g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
-        project_open(d->s, path);
+        project_open(d->s, path, d->path);
         g_unlink(path);
         msg(d->s, "Editable copy • Text and cells only • Original unchanged");
     }
@@ -472,7 +472,7 @@ static void open_path(Shell *s, const char *path) {
     if (!path || !*path)
         return;
     if (g_str_has_prefix(path, "Project:") || g_str_has_suffix(path, ".prism")) {
-        project_open(s, path);
+        project_open(s, path, path);
         return;
     }
     if (g_str_has_prefix(path, "Note:"))

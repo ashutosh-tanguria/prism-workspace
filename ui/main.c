@@ -376,7 +376,7 @@ typedef struct json_object J;
 static void flow_switch(Doc *, int);
 #include "ink.h"
 static const char *symbol(const char *);
-static void project_open(Shell *, const char *);
+static void project_open(Shell *, const char *, const char *);
 static void design_copy(W *, Doc *);
 #include "doc.h"
 #include "pages.h"

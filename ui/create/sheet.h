@@ -61,9 +61,14 @@ static void cell_display(W *w, Studio *s) {
 static void leave_cell(GtkEventControllerFocus *ctrl, Studio *s) {
     cell_display(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl)), s);
 }
+static void show_formula(Studio *s, int k) {
+    S(text) = F("%c%d   ·   %s", 'A' + k % 8, k / 8 + 1, cell(s->p, k % 8, k / 8));
+    gtk_label_set_text(GTK_LABEL(s->formula), text);
+}
 static void focus_cell(GtkEventControllerFocus *ctrl, Studio *s) {
     W *w = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl));
     int k = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "cell"));
+    show_formula(s, k);
     s->loading = TRUE;
     {
         gtk_editable_set_text(GTK_EDITABLE(w), cell(s->p, k % 8, k / 8));
@@ -81,8 +86,7 @@ static void cell_edit(W *w, Studio *s) {
     }
     S(ref) = F("%c%d", 'A' + k % 8, k / 8 + 1);
     setj(field(s->p, "cells"), ref, js(TXT(w)));
-    S(h) = F("%s   ·   %s", ref, TXT(w));
-    gtk_label_set_text(GTK_LABEL(s->formula), h);
+    show_formula(s, k);
     s->loading = TRUE;
     for (W *r = CHILD(s->grid); r; r = NEXT(r))
         if (GTK_IS_ENTRY(r) && r != w) {
@@ -96,10 +100,23 @@ static void cell_edit(W *w, Studio *s) {
     s->loading = FALSE;
     studio_schedule_save(s);
 }
+static void sheet_rename(W *w, Studio *s) {
+    if (s->loading) return;
+    if (!s->timer) remember_state(s);
+    setj(s->p, "body", js(TXT(w)));
+    studio_schedule_save(s);
+}
 static W *sheet_ui(Studio *s) {
     W *b = box(1, 8);
     s->formula = cl(label("Select a cell   ·   =SUM(A1:A8)    =AVERAGE(B1:B8)    =A1*B1"), "muted");
-    APP(b, s->formula);
+    W *bar = box(0, 10);
+    APP(b, bar);
+    APP(bar, s->sheet_name = entry("Sheet name"));
+    gtk_widget_set_tooltip_text(s->sheet_name, "Sheet name · use up to 31 characters for XLSX");
+    ON(s->sheet_name, "changed", sheet_rename, s);
+    gtk_label_set_ellipsize(GTK_LABEL(s->formula), PANGO_ELLIPSIZE_END);
+    gtk_label_set_xalign(GTK_LABEL(s->formula), 0);
+    APP(bar, wide(s->formula));
     W *g = s->grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(g), 3);
     gtk_grid_set_column_spacing(GTK_GRID(g), 3);

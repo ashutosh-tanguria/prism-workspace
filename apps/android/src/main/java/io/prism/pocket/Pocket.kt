@@ -96,7 +96,6 @@ class Pocket:ComponentActivity(){
         val scope=rememberCoroutineScope()
         var uri by remember{mutableStateOf(start)}
         var tab by remember{mutableIntStateOf(if(start==null)0 else 1)}
-        var note by remember{mutableStateOf(prefs.getString("note","")!!)}
         var status by remember{mutableStateOf("")}
         var images by remember{mutableStateOf(listOf<Uri>())}
         var invitation by remember{mutableStateOf("")}
@@ -298,7 +297,7 @@ class Pocket:ComponentActivity(){
                             }){Text("Share")}
                         }
                     }
-                    2->{Sketch(prefs);Text("Local notebook");OutlinedTextField(note,{note=it;prefs.edit().putString("note",it).apply()},modifier=Modifier.fillMaxWidth(),minLines=10);Text("Autosaved on this device")}
+                    2->{Notebook(prefs);Sketch(prefs)}
                     3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text(if (images.size == 1) "Export 1 page" else "Export ${images.size} pages")}}
                     4->{
                         Text("One transfer over your local network. Compare the six digits before approving on desktop.")

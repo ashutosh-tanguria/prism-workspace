@@ -5,7 +5,7 @@ typedef struct {
     J *root, *pages, *p;
     W *header, *footer, *margin;
     int kind, index, selected, part, parts;
-    W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *tools,
+    W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *sheet_name, *tools,
         *grid, *preview, *layers;
     gboolean loading, present, resizing;
     double scale, x0, y0, ox, oy;
