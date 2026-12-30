@@ -109,3 +109,12 @@ popover.network button.primary {background:linear-gradient(115deg,alpha(@accent,
 .prism .reader-dock label {font-weight:600;padding:0 5px;}
 .prism scrollbar.vertical slider {min-width:6px;background:alpha(@mist,.37);border-radius:6px;}
 .prism scrollbar.vertical slider:hover {background:alpha(@accent,.84);}
+/* Only the frame-clock indicator paints a selection. Keep keyboard focus visible. */
+.prism .fluid-nav button.flat,
+.prism .fluid-nav button.flat:hover,
+.prism .fluid-nav button.flat:active {
+    background:none; border-color:transparent; box-shadow:none;
+    transition:color 100ms ease-out;
+}
+.prism .fluid-nav button.flat:hover image {color:@accent;}
+.prism notebook>header>tabs {min-height:0; margin:0; padding:0;}

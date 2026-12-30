@@ -17,6 +17,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -199,7 +203,7 @@ class Pocket:ComponentActivity(){
                     if (target < previousTab) 650f else 235f), label = "Navigation left")
                 val right by animateFloatAsState(target + 1f, spring(.84f,
                     if (target < previousTab) 235f else 650f), label = "Navigation right")
-                Row(Modifier.fillMaxWidth().padding(4.dp).drawBehind {
+                Row(Modifier.fillMaxWidth().selectableGroup().padding(4.dp).drawBehind {
                     val unit = size.width / sections.size
                     drawRoundRect(colors.primary.copy(alpha = .18f), Offset(left * unit, 0f),
                         Size((right - left).coerceAtLeast(.85f) * unit, size.height),
@@ -208,7 +212,8 @@ class Pocket:ComponentActivity(){
                     sections.forEachIndexed { index, title ->
                         val selected = index == tab
                         Box(Modifier.weight(1f)
-                            .clickable { previousTab = tab; tab = index }.heightIn(min=48.dp),
+                            .selectable(selected = selected, interactionSource = remember { MutableInteractionSource() },
+                                indication = null, role = Role.Tab, onClick = { previousTab = tab; tab = index }).heightIn(min=48.dp),
                             contentAlignment = Alignment.Center) {
                             Text(title, color = if(selected) colors.primary else colors.onSurface,
                                 fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,

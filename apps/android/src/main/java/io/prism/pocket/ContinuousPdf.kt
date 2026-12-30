@@ -33,7 +33,15 @@ internal fun ContinuousPdf(
         val state = rememberLazyListState(initialFirstVisibleItemIndex = initialPage.coerceIn(0, pages - 1))
         val decoder = remember { Mutex() }
         val scope = rememberCoroutineScope()
-        val current by remember { derivedStateOf { state.firstVisibleItemIndex.coerceIn(0, pages - 1) } }
+        val current by remember {
+            derivedStateOf {
+                val layout = state.layoutInfo
+                layout.visibleItemsInfo.maxByOrNull { item ->
+                    minOf(item.offset + item.size, layout.viewportEndOffset) -
+                        maxOf(item.offset, layout.viewportStartOffset)
+                }?.index ?: state.firstVisibleItemIndex.coerceIn(0, pages - 1)
+            }
+        }
         Column(modifier) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(enabled = current > 0, onClick = {

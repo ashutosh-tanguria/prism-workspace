@@ -2,10 +2,12 @@
 
 # PRISM
 
-> **Apex 1 experimental milestone.** [Current verification and open work](PROGRESS.md) · [Measurements](BENCHMARKS.md). Earlier screenshots below show the Ascension build.
+> **Apex + Omni development preview.** [Portability](PORTABILITY.md) · [Current verification and open work](PROGRESS.md) · [Measurements](BENCHMARKS.md). The gallery retains earlier Ascension screenshots.
 [View verified desktop and phone workflows](docs/VERIFICATION.md)
 
-![PRISM desktop reader](docs/screenshots/ascension/reader-dark.png)
+![PRISM desktop reader](docs/screenshots/omni/reader.png)
+
+[Watch the current Ubuntu reader demo](docs/screenshots/omni/reader.webm) · [Pure Mode](docs/screenshots/omni/pure.png) · [Pocket navigation](docs/screenshots/omni/pocket-navigation.webm)
 
 A native local workspace for Linux with an experimental Android companion. Version 0.1.0 is for evaluation. Keep independent copies of important files.
 

@@ -15,6 +15,7 @@ typedef struct {
     Doc *d;
     W *area, *single, *rail, *frame, *dock, *counter;
     double restore;
+    int restore_row;
     GtkAdjustment *scroll;
     GSubprocess *worker;
     gboolean busy, fallback, syncing;
@@ -54,12 +55,14 @@ static gboolean flow_save(gpointer p) {
         S(k) = reading_key(f->d, "reading");
         num(k, f->d->number);
         if (f->columns == 1 && f->offsets && f->rows && f->width > 1) {
-            int row = CLAMP(f->d->number - 1, 0, f->rows - 1);
+            int row = prism_row_at(f->offsets,f->rows,f->y);
             double fraction = (f->y - f->offsets[row]) / MAX(1.,f->offsets[row+1]-f->offsets[row]);
             S(key) = reading_key(f->d,"reading-offset");
             num(key, (int)round(100000 * prism_clamp(fraction,0,1)));
             S(page) = reading_key(f->d,"reading-offset-page");
-            num(page, row+1);
+            num(page, f->d->number);
+            S(top) = reading_key(f->d,"reading-top");
+            num(top,row+1);
         }
     }
     return G_SOURCE_REMOVE;
@@ -99,6 +102,8 @@ static void flow_layout(Flow *f, int width, int height) {
             fraction = 0;
             if (width > 1 && height > 1) {
                 f->requested_page = 0;
+                if (f->restore_row > 0) old = f->restore_row-1;
+                f->restore_row = 0;
                 fraction = f->restore;
                 f->restore = 0;
             }
@@ -119,7 +124,7 @@ static void flow_move(Flow *f, double y, double pan) {
     f->syncing = TRUE;
     gtk_adjustment_configure(f->scroll,f->y,0,MAX(f->height,f->offsets[f->rows]),48,f->height*.9,f->height);
     f->syncing = FALSE;
-    int first = 1 + f->columns * prism_row_at(f->offsets, f->rows, f->y + MIN(32., f->height / 4.));
+    int first = 1 + f->columns * prism_visible_row(f->offsets, f->rows, f->y, f->height);
     if (f->y >= f->offsets[f->rows] - f->height - 1 && f->y > 0)
         first = f->d->count;
     if (first != f->d->number) {
@@ -478,6 +483,24 @@ static void flow_switch(Doc *d, int columns) {
     g_clear_pointer(&f->offsets, g_free);
     flow_jump(f, page);
 }
+// The first preview has already been decoded by the single-page viewer.
+// Seed only on initial entry, while d->number still identifies that texture.
+static void flow_seed(Flow *f) {
+    GdkTexture *texture = f->d->original;
+    int w = gdk_texture_get_width(texture), h = gdk_texture_get_height(texture);
+    if (w < 1 || h < 1 || MAX(w,h) > 2048) return;
+    Leaf *l = flow_leaf(f,f->d->number,TRUE);
+    if (!l || l->image || l->pending) return;
+    cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,h);
+    if (cairo_surface_status(s)) { cairo_surface_destroy(s); return; }
+    gdk_texture_download(texture,cairo_image_surface_get_data(s),cairo_image_surface_get_stride(s));
+    cairo_surface_mark_dirty(s);
+    l->image = s;
+    l->resolution = MAX(w,h);
+    Ink *ink = f->d->ink;
+    if (ink && ink->lines) l->lines = json_object_get(ink->lines);
+    flow_trim(f,l);
+}
 static void flow_default(Doc *d) {
     Flow *f = d->flow;
     if (f && !f->started && d->count && d->original) {
@@ -486,8 +509,13 @@ static void flow_default(Doc *d) {
             if (pref("history",1)) {
                 S(page) = reading_key(d,"reading-offset-page");
                 S(key) = reading_key(d,"reading-offset");
-                if (pref(page,0)==d->number) f->restore=prism_clamp(pref(key,0)/100000.,0.,1.);
+                if (pref(page,0)==d->number) {
+                    S(top) = reading_key(d,"reading-top");
+                    f->restore_row = CLAMP(pref(top,d->number),1,d->count);
+                    f->restore = prism_clamp(pref(key,0)/100000.,0.,1.);
+                }
             }
+            flow_seed(f);
             d->fit_width = TRUE;
             flow_switch(d, 1);
         }
@@ -503,6 +531,9 @@ static void flow_next(W *w, Flow *f) { flow_jump(f,f->d->number+1); }
 static void flow_fit(W *w, Flow *f) { flow_zoom_at(f,1.,f->width/2.,f->height/2.); }
 static void flow_pointer(GtkEventControllerMotion *ctrl, double x, double y, Flow *f) {
     gtk_revealer_set_reveal_child(GTK_REVEALER(f->dock), y > f->height - 90);
+}
+static void flow_leave(GtkEventControllerMotion *ctrl, Flow *f) {
+    gtk_revealer_set_reveal_child(GTK_REVEALER(f->dock),FALSE);
 }
 static void flow_attach(Doc *d, W *row, W *single) {
     Flow *f = d->flow = g_new0(Flow, 1);
@@ -529,6 +560,7 @@ static void flow_attach(Doc *d, W *row, W *single) {
     gtk_overlay_add_overlay(GTK_OVERLAY(f->frame),f->dock);
     GtkEventController *motion = gtk_event_controller_motion_new();
     ON(motion,"motion",flow_pointer,f);
+    ON(motion,"leave",flow_leave,f);
     gtk_widget_add_controller(f->frame,motion);
     g_object_set_data_full(G_OBJECT(a), "flow", f, flow_free);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a), flow_draw, f, NULL);

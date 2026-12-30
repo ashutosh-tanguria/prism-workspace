@@ -9,6 +9,9 @@ int main(void) {
     assert(eq(prism_page_height(3, 600, 800, .5, 1), 100));
     assert(isfinite(prism_page_height(NAN, 600, 800, 1, 1)));
     double offsets[] = {0, 1212, 1424, 1936};
+    assert(prism_visible_row(offsets, 3, 1180, 220) == 1);
+    assert(prism_visible_row(offsets, 3, 1180, 600) == 2);
+    assert(prism_visible_row(offsets, 3, 100, 600) == 0);
     assert(prism_row_at(offsets, 3, -1) == 0);
     assert(prism_row_at(offsets, 3, 1211.9) == 0);
     assert(prism_row_at(offsets, 3, 1212) == 1);

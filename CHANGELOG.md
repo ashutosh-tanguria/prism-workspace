@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased • Omni
+
+- Reuse an isolated Poppler renderer for continuous reading. Added a right rail, fixed page-gap zoom drift and restored partial-page positions.
+- Separate Rust format conversion and transfer rules from Linux host policy and DEB packaging.
+- Pocket adds page zoom and elastic navigation. Android packages remain local pending redistribution review.
+
 
 ## 0.1.0-apex.1 • experimental desktop preview
 

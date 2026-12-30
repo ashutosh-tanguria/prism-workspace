@@ -29,5 +29,12 @@ Recovered main at 055b68c by importing the clone metadata and reading its index 
 
 ## Omni • 2026-12-31
 
-- Portable Rust library for CSV/JSON, sheet import and PR1 validation passes the locked no-default-features check. Linux adapter owns restricted Office discovery, process limits, approval poll, protected source opens and no-clobber publication. DEB packaging accepts a compiled binary. PORTABILITY.md and docs/PR1.md describe actual boundaries.
+- Portable Rust library for CSV/JSON, sheet import and PR1 validation passes the locked no-default-features check. Linux adapter owns restricted Office discovery, process limits, approval poll, protected source opens and no-clobber publication. DEB packaging accepts a compiled binary. PORTABILITY.md and docs/CONNECT_PROTOCOL.md describe actual boundaries.
 - Ubuntu optimized build, concurrent PPTX and Spaces conversion, converter suite and 32 MiB loopback both directions passed. Extracted user-local binary matched the release executable. Xvfb reader restored the scrolled viewport after closing and reopening. Phone recording exposed a second rectangular touch indication behind the moving pill and page counter lag. Next verify the fixes on the signed update.
+
+### Installed verification • 2026-12-31
+
+- Main after 817eab6. Both shells now show one moving indicator. Removed Compose touch indication from tabs, retained tab selection semantics and keyboard focus on GTK. Inspected Android recordings through rapid reversals and GTK frame samples. Rebuilt and updated in place, certificate matched, installed APK byte-identical, 1179 ms activity startup. Double tap and scrolling passed on the synthetic PDF. Counter now reads 3 when page 3 dominates and the footer of page 2 is visible.
+- Desktop page tracking uses visible area independently of the saved top row. Confirmed zero pixel vertical displacement after reopen. Seeded the initial cached surface from the existing texture to remove duplicate raster work. Final installed Xvfb session requested adjacent pages 3 and 5 around restored page 4. Verified Pure, toolbar, zoom and scrolling. Sampled redraw times include a 60 ms initial frame under build load. No continuous 60 fps guarantee.
+- Local outputs in ~/Downloads are prism_0.1.0-omni_amd64.deb and PRISM-Pocket-omni.apk with PRISM-omni.sha256. User-local executable, launcher and shortcut refreshed. Public APK redistribution and stable release remain gated.
+- Next action — test simultaneous two-finger contact on Pocket and a real laptop touchpad, then profile the initial decode and memory under long-document tab churn. Remaining Apex areas retain the partial or unimplemented status above. No non-Ubuntu desktop tested.

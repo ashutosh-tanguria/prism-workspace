@@ -20,6 +20,16 @@ static inline int prism_row_at(const double *offsets, int rows, double y) {
     }
     return lo;
 }
+// Select the largest visible row, excluding the fixed page gutters.
+static inline int prism_visible_row(const double *offsets, int rows, double top, double height) {
+    int best = prism_row_at(offsets, rows, top);
+    double visible = 0.;
+    for (int i = best; i < rows && offsets[i] < top + height; i++) {
+        double extent = fmin(offsets[i+1]-6., top+height) - fmax(top, offsets[i]+6.);
+        if (extent > visible) { best = i; visible = extent; }
+    }
+    return best;
+}
 static inline double prism_anchored_offset(double old_offset, double anchor, double scale, double limit) {
     return prism_clamp((old_offset + anchor) * scale - anchor, 0., limit);
 }
