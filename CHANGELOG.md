@@ -7,3 +7,17 @@
 - PDF insertion and replacement, additional Spotlight scopes, stale index cleanup and canvas stroke culling.
 - Explicit Connect receive path, stop action and Pocket Pure for PDF and image previews.
 - Ubuntu package, project MIME registration, dependency inventory and regression harnesses.
+
+## Unreleased — Velocity source checkpoint
+- Default continuous PDF/Office preview reading, variable page geometry and viewport scheduling; bounded decoded surfaces and background pixel conversion.
+- Reader arrows, zoom-out and gesture wiring; Android centroid-aware transform math and double-tap wiring.
+- Office engine diagnostics and retry, Spaces file picker/open badge, text autosave debounce and pinned public Android dependency.
+- Added independent reader math tests and pending native integration assertions. This is a source-only checkpoint, not a released or fully runtime-verified build.
+
+## Unreleased — Velocity 2 / Refinement (source checkpoint)
+- Reserve capacity for interactive jobs; improve preview request lifecycle and page-group navigation.
+- Add elastic native navigation indicator and lazy Spaces image, PDF and optional Office previews.
+- Bound undo/redo history and cache board drawing preferences.
+- Add Android continuous PDF preview and improve cancellation-safe page loading.
+- Add clean Android CI and separate fresh desktop artifact checksums from older APKs.
+- Independent C and Kotlin math checks passed. Native build, hardware interaction tests and packaging are pending.

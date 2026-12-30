@@ -9,7 +9,13 @@ mkdir -p release
 stage=$(mktemp -d)
 chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
-export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+# Source archives do not contain Git metadata. Allow an explicit reproducibility epoch.
+if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
+    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || true)
+    [[ -n $SOURCE_DATE_EPOCH ]] || SOURCE_DATE_EPOCH=$(stat -c %Y Cargo.toml)
+fi
+export SOURCE_DATE_EPOCH
+version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
 install -Dm755 target/release/prism "$stage/usr/bin/prism"
 scripts/icons
 for size in 16 24 32 48 64 128 256 512; do
@@ -25,7 +31,7 @@ cp LICENSE THIRD_PARTY_NOTICES.md "$docs"
 python3 scripts/notices.py "$docs"
 cat >"$stage/DEBIAN/control" <<END
 Package: prism
-Version: 0.1.0
+Version: $version
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -37,13 +43,13 @@ Suggests: libreoffice, bubblewrap, ffmpeg, tesseract-ocr
 Description: Native local file workspace and viewer (experimental)
  GTK desktop viewer, editor, canvas and conversion tools.
 END
-dpkg-deb --root-owner-group -Zxz --build "$stage" release/prism_0.1.0_amd64.deb
+dpkg-deb --root-owner-group -Zxz --build "$stage" "release/prism_${version}_amd64.deb"
 cp target/release/prism release/
 cp "$docs/cargo-sbom.txt" release/
 (
  cd release
- files=(prism prism_0.1.0_amd64.deb cargo-sbom.txt)
- if [[ -f PRISM-Pocket-0.1.0.apk ]]; then files+=(PRISM-Pocket-0.1.0.apk); fi
+ files=(prism "prism_${version}_amd64.deb" cargo-sbom.txt)
+ # Android provenance is separate: never certify a pre-existing APK as part of this desktop build.
  sha256sum "${files[@]}" >SHA256SUMS
  sha256sum -c SHA256SUMS
 )

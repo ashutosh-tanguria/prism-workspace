@@ -38,3 +38,9 @@ The sole source is [prism-premium.svg](assets/prism-premium.svg). Run scripts/ic
 ## Pocket
 
 Use JDK 17, Android SDK 35, build tools 35.0.0, Gradle 8.12 and ANDROID_HOME. Run bash scripts/android for a debug APK. It fetches and checks the ZXing JAR when absent. For an optimized local evaluation, run (cd apps/android && gradle assembleRelease) then bash scripts/sign-test. This last script uses or creates a private evaluation key in .dev/signing. Keep those files local. Never use that identity for distribution. Run scripts/package again to include the evaluation APK in local checksums. Build success does not validate device behavior.
+
+### Velocity math regression
+Run `bash tests/velocity` for independent C reader geometry tests and, when kotlinc and a JDK are available, standalone Kotlin transform tests. These do not replace the existing native integration and physical-device checks. The Android Gradle project defaults to the pinned Maven Central ZXing coordinate `com.google.zxing:core:3.5.3`; `scripts/android` can explicitly pass its checksummed local JAR through `-PprismZxingJar`. Never commit local SDKs or signing material.
+
+## Refinement checkpoint
+Run `bash tests/refinement` for the standalone motion, scheduler, geometry and Kotlin gesture checks. These are not substitutes for `cargo build --locked` and the native regression suites. Android clean-source CI uses the pinned Maven ZXing dependency and Gradle 8.12.1. Review `docs/REFINEMENT_REPORT.md` before integrating the source archive. The project remains GPL-3.0-or-later.

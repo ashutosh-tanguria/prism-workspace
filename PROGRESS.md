@@ -1,16 +1,23 @@
 # PRISM — Engineering Progress
 
-## Current Status
-- Current phase: Ascension paused for handoff (new feature development stopped).
-- Current version: 0.1.0 experimental (not a stable production release), Ubuntu 26.04 amd64. Last updated 2026-12-30 IST.
-- Last verified baseline commit: `9d6dd63` on `main`; this handoff also commits reviewed Android `PureReader.kt` ink markup, `docs/VERIFICATION.md` + `docs/screenshots/ascension/`, `README.md` links, and the `scripts/package` directory-permission fix.
-- Overall readiness: partial. Optimized desktop release, DEB package, user-space desktop installation, launcher, desktop shortcut, and signed local evaluation Android APK are built and preserved. No stable production release published.
+## Current Status — Velocity 2 / Refinement source checkpoint
+- Version remains 0.1.0 experimental. This is the complete updated source tree, not a built release, and has no Git history. Original source and Velocity archives are preserved; no remote changes were made.
+- New source changes: priority worker admission, viewport render bookkeeping, page group browsing, elastic navigation indicator, lazy Spaces previews, bounded history, Android continuous preview and cancellation-safe page state, Android clean-build CI and packaging provenance. See `docs/REFINEMENT_REPORT.md` for exact coverage.
+- Build fix applied: corrected extra closing parenthesis on `src/main.rs:417` (`return Err("...").into());` → `return Err("...".into());`).
+- Desktop release & DEB built (`CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true bash scripts/package`, using symlinked `.dev/usr` GTK SDK from previous local workspace):
+  - `release/prism` (1.2M) — SHA-256 `f1a6fb3cc31911d3b3feb2f34577711113ef52827946fd6e34b095db5e25a396`
+  - `release/prism_0.1.0_amd64.deb` (582K) and `~/Downloads/prism_0.1.0_amd64.deb` — SHA-256 `8d9a90e545105406931bcd5bb72e85e1226567d1bd2006b56789eba6bb54cd29`
+  - Installed user-locally from DEB contents (system-wide `sudo dpkg -i` unavailable without interactive auth), preserving existing user data/config: `~/.local/bin/prism`, `~/.local/share/applications/io.prism.Workspace.desktop`, `~/Desktop/PRISM.desktop` (trusted), official SVG (`d929aa89f44f3e14e72ba6ce82bd1b0d31bef3136b4eb1babc81d2cdb5621b64`), raster icons, MIME XML, and docs/licenses. `ldd` clean; `prism --version` → `PRISM 0.1.0`.
+- Android release APK built offline (Gradle 8.12, `assembleRelease`, R8 minified, symlinked `.dev/zxing.jar`), `zipalign`ed and v3-signed with existing local evaluation keystore (`local`) to preserve app data:
+  - `release/PRISM-Pocket-0.1.0.apk` (2.4M) and `~/Downloads/PRISM-Pocket-0.1.0.apk` — SHA-256 `3cbfa0f151e1c3747a6250d01d80e9e1f040250293f127a5ed63aba7253b5284`
+  - Installed via `adb install --no-incremental -r` (`Success`, LAVA LZX419 / Android 15) and launched (`io.prism.pocket/.Pocket`, `Status: ok`, `LaunchState: WARM`, 136 ms).
+- Full test suites, benchmarks, and UI regression checks were not run in this pass. Do not publish or push without those gates.
 
 ## Architecture Decisions
 - Single Rust executable and bounded subprocess jobs, native GTK4 C frontend linked by build.rs (memory constraints), GIO, GtkSourceView, SQLite. No browser runtime. Optional qpdf, Poppler CLI, isolated LibreOffice, GTK media. Liquid Glass uses semantic CSS tokens with soft/solid/native alpha, no claimed blur.
 - JSON-C projects under Project: keys, pages and layers, Pango/Cairo preview and export. Separate Space: canvas and per-page ink. Pocket uses Kotlin Compose and Android APIs. PR1 is foreground one-file pinned TLS, no discovery or automatic sharing. See ARCHITECTURE.md, COMPETITIVE_ANALYSIS.md, docs/CONNECT_PROTOCOL.md.
 
-## Completed
+## Completed in previous verified baseline (not reverified in Velocity)
 - [x] Desktop Core: GTK tabs, native Files listing, panel controls, theme switching, Markdown save, image/PDF rendering, WebM playback, Spotlight FTS5 content match and shelf placement exercised on Xvfb.
 - [x] Desktop Canvas: sticky and file cards, movement and connecting two cards verified. PDF stroke persisted on page return.
 - [x] PDF and Conversion Studio: CLI merge, reorder, compression, rotation, thumbnails, images to PDF, CSV/JSON, archive safety and no-clobber checks. Visual thumbnail reorder/export exercised.
@@ -31,11 +38,11 @@
 - [ ] Connect/Pocket: LAN and physical tests, trust/revocation, resume, multi-file, discovery, optional cross-network/guest mode, routing, clipboard and handoff. Selective synchronization unimplemented. Mobile editing, scanning, PDF and Spaces parity incomplete.
 - [ ] Engineering: finish targeted research, security/permissions audits, robust fixtures, Linux and Android UI/benchmark gates, README, contribution/security/community docs, changelog, issues/PR templates, CI, audit/SBOM/license attribution, release checksums, tested deb and optional Flatpak. Keep commits scoped, no artificial count.
 
-## Blockers
-- LibreOffice and ffmpeg absent. No ADB device/emulator. No system package installation authorized. Local .dev SDK headers, Xvfb and Android cache used. Git signing unset, local commits unsigned.
+## Blockers for this source checkpoint
+- Cargo/rustc, GTK4/GtkSourceView SDK, Android SDK/Gradle and ADB device are unavailable here. Verify optional Office and media dependencies on the actual development host. Historical device and installation records below do not establish current support.
 
 ## Known Issues
-- See KNOWN_ISSUES.md. Prior session release binary predates Genesis. scripts/package references incomplete notices. No independent security review. Preserve ignored files, local signing material and user data.
+- See KNOWN_ISSUES.md and docs/REFINEMENT_REPORT.md. Current source has no new release build or hardware benchmarks. Preserve ignored files, local signing material and user data.
 
 ## Verification
 - f105a5e: cargo build --release --offline, tests/workflows.py and tests/connect.py passed. Latest debug cargo build --offline succeeded. No full Genesis release run. See BENCHMARKS.md for valid baseline only.
@@ -47,7 +54,7 @@
 - Ignored local root file `prism-premium.png` left untouched and uncommitted.
 - Commands from repo root: `cargo build --offline`, `bash scripts/package`, `bash .dev/android assembleRelease`, `scripts/sign-test`. `.dev/env` changes HOME, use in subshell only.
 
-## Installation Status & Artifacts (2026-12-30 IST)
+## Historical installation status & artifacts (2026-12-30 IST, prior source)
 - System-wide `sudo dpkg -i release/prism_0.1.0_amd64.deb` was not run because `sudo` required interactive authentication. All 13 DEB `Depends` packages are already installed; no extra dependencies were installed.
 - Installed for current user directly from the built DEB (`dpkg-deb -x`):
   - Binary: `~/.local/bin/prism` (SHA-256 `f7fa437cef64c5caef4706849c955141745b5bde43c14c95d61e43c11e50df52`, on `PATH`, `ldd` clean).
@@ -65,7 +72,7 @@
   - `release/SHA256SUMS`
 - Security audit: checked tracked files and full Git history for secrets, signing keys, credentials, IPs, emails, personal files, and forbidden binaries — none tracked. Sanitized device model reference from `docs/VERIFICATION.md`.
 
-## Next-Session Handoff & Continuation Point
+## Historical baseline handoff (superseded by Current Status above)
 1. Optional system-wide DEB install: `sudo dpkg -i release/prism_0.1.0_amd64.deb` (user-space install already works; do not install unrelated deps without asking).
 2. Test latest `release/PRISM-Pocket-0.1.0.apk` (`PureReader.kt` local pen/highlighter/undo/redo ink markup in Pure mode) on a physical Android device via ADB, plus remaining camera/in-flight cancellation checks.
 3. Capture/verify remaining desktop UI regressions on Wayland/live GNOME (Connect popover shadow, margin/header/footer controls, Spotlight result navigation, docking/inversion, HiDPI, accessibility).

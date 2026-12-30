@@ -1,6 +1,8 @@
 <img src="assets/prism-premium.svg" alt="PRISM" width="96" />
 
 # PRISM
+
+> **Development source checkpoint — Velocity 2.** Prior screenshots, installations and benchmark results are historical. [See current verification and integration instructions](docs/REFINEMENT_REPORT.md). No new release binaries are included in this archive.
 [View verified desktop and phone workflows](docs/VERIFICATION.md)
 
 ![PRISM desktop reader](docs/screenshots/ascension/reader-dark.png)
@@ -24,7 +26,7 @@ The package installs the prism command, desktop entry, icon, .prism MIME definit
 
 Open files with Ctrl+O, create with Ctrl+N and search with Ctrl+K. Use Ctrl+Shift+F for Focus or F9 / Ctrl+Shift+Z for Pure. Power User settings offer alternate Ctrl+Shift+G / Y bindings. F11 toggles fullscreen independently. F10 or the top edge reveals navigation. Escape dismisses temporary controls and restores the previous mode.
 
-Reading options switch between single, continuous and two-page views. Search and drawing return to a single page. For a PDF, use Page Up / Down, Ctrl+F to load searchable words, Enter to find and drag across words for actions. Text access requires Poppler and an embedded text layer. Ctrl+Shift+A opens the ink palette. Its settings control ink, layer and docking. Lasso delete removes strokes whose starting point lies inside the loop. Annotations are stored locally. The design-copy button transfers the displayed page and ink to a raster artboard.
+Continuous reading is the default in the new source. Reading options retain single and two-page views. Search result navigation supports the continuous view; direct drawing still uses single-page mode. For a PDF, use Page Up / Down, Ctrl+F to load searchable words, Enter to find and drag across words for actions. Text access requires Poppler and an embedded text layer. Ctrl+Shift+A opens the ink palette. Its settings control ink, layer and docking. Lasso delete removes strokes whose starting point lies inside the loop. Annotations are stored locally. The design-copy button transfers the displayed page and ink to a raster artboard.
 
 Genesis saves local projects under Spaces. Export .prism for editable interchange. PDF and PNG are rendered copies. Use a new destination for each export. A conflicting save leaves the project dirty. Export a separate editable copy before closing.
 
