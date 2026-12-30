@@ -1,5 +1,11 @@
 package io.prism.pocket
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import android.content.*
 import android.graphics.*
 import android.graphics.pdf.*
@@ -152,6 +158,7 @@ class Pocket:ComponentActivity(){
             } catch(e:CancellationException){throw e} catch(e:Exception){status="Cannot preview • check format and access"}
         }
         DisposableEffect(Unit){onDispose{active?.cancel()}}
+        var previousTab by remember { mutableIntStateOf(tab) }
         val sections=listOf("Home","Files","Spaces","Tools","Connect")
         val colors=MaterialTheme.colorScheme
         SideEffect {
@@ -187,13 +194,21 @@ class Pocket:ComponentActivity(){
                 color = colors.surfaceVariant.copy(alpha = .90f),
                 modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                Row(Modifier.fillMaxWidth().padding(4.dp)) {
+                val target = tab.toFloat()
+                val left by animateFloatAsState(target, spring(.84f,
+                    if (target < previousTab) 650f else 235f), label = "Navigation left")
+                val right by animateFloatAsState(target + 1f, spring(.84f,
+                    if (target < previousTab) 235f else 650f), label = "Navigation right")
+                Row(Modifier.fillMaxWidth().padding(4.dp).drawBehind {
+                    val unit = size.width / sections.size
+                    drawRoundRect(colors.primary.copy(alpha = .18f), Offset(left * unit, 0f),
+                        Size((right - left).coerceAtLeast(.85f) * unit, size.height),
+                        CornerRadius(size.height / 2))
+                }) {
                     sections.forEachIndexed { index, title ->
                         val selected = index == tab
-                        Box(Modifier.weight(if(index == 4) 1.2f else 1f)
-                            .background(if(selected) colors.primary.copy(alpha=.16f)
-                                        else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(23.dp))
-                            .clickable { tab = index }.heightIn(min=48.dp),
+                        Box(Modifier.weight(1f)
+                            .clickable { previousTab = tab; tab = index }.heightIn(min=48.dp),
                             contentAlignment = Alignment.Center) {
                             Text(title, color = if(selected) colors.primary else colors.onSurface,
                                 fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -1,7 +1,6 @@
 package io.prism.pocket
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,7 +10,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Bounded continuous preview. LazyColumn owns only its visible/nearby page compositions.
- *  Full-resolution gestures and existing annotation layers remain in the per-page Pure reader.
+ *  Higher-resolution rendering and annotation layers remain in the per-page Pure reader.
  *  All page decoding is serialized and performed away from Compose's UI thread.
  */
 @Composable
@@ -68,8 +66,7 @@ internal fun ContinuousPdf(
                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                         Column(Modifier.fillMaxWidth().padding(6.dp)) {
                             val image = bitmap
-                            if (image != null) Image(image.asImageBitmap(), "Page ${page + 1}",
-                                Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1)))
+                            if (image != null) ZoomPage(image, page)
                             else Box(Modifier.fillMaxWidth().aspectRatio(.707f).background(MaterialTheme.colorScheme.surface),
                                 contentAlignment = Alignment.Center) {
                                 if (failed) TextButton(onClick = { retry++ }) { Text("Retry page ${page + 1}") }
