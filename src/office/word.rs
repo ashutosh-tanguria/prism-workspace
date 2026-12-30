@@ -8,22 +8,26 @@ fn enabled(n: Node, name: &str) -> bool {
     n.children()
         .any(|x| named(x, name) && !matches!(attr(x, "val"), Some("0" | "false" | "off" | "none")))
 }
-fn push(pages: &mut Vec<Value>, body: &mut String) -> Result<()> {
+fn push(pages: &mut Vec<Value>, body: &mut String, layers: &mut Vec<Value>) -> Result<()> {
     if pages.len() >= 100 || body.len() > 65536 {
         return Err("Document exceeds 100 pages or 64 KiB per page".into());
     }
-    pages.push(page(body));
+    let mut p = page(body);
+    p["layers"] = Value::Array(std::mem::take(layers));
+    pages.push(p);
     body.clear();
     Ok(())
 }
-pub(super) fn read(doc: Node) -> Result<Vec<Value>> {
+pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Value>> {
+    let mut layers = Vec::new();
+    let mut budget = 24usize << 20;
     let mut pages = Vec::new();
     let mut body = String::new();
     let mut newline = false;
     for p in doc.descendants().filter(|n| named(*n, "p")) {
         let props = p.children().find(|n| named(*n, "pPr"));
         if props.is_some_and(|n| enabled(n, "pageBreakBefore")) && newline {
-            push(&mut pages, &mut body)?;
+            push(&mut pages, &mut body, &mut layers)?;
             newline = false
         }
         let start = body.len();
@@ -63,12 +67,54 @@ pub(super) fn read(doc: Node) -> Result<Vec<Value>> {
                             newline = true
                         }
                     }
+                    "drawing" => {
+                        if layers.len() >= 64 {
+                            return Err("Too many document pictures".into());
+                        }
+                        let inline = item
+                            .children()
+                            .find(|n| named(*n, "inline"))
+                            .ok_or("Floating drawing needs compatibility preview")?;
+                        let extent = inline
+                            .children()
+                            .find(|n| named(*n, "extent"))
+                            .ok_or("Missing inline extent")?;
+                        let id = inline
+                            .descendants()
+                            .find(|n| named(*n, "blip"))
+                            .and_then(|n| attr(n, "embed"))
+                            .ok_or("Unsupported drawing or linked picture")?;
+                        let (_, path) = links
+                            .get(id)
+                            .filter(|(ty, _)| ty == "image")
+                            .ok_or("Missing embedded picture")?;
+                        let mut layer = pictures::decode(pkg, path, &mut budget)?;
+                        for (key, name) in [("w", "cx"), ("h", "cy")] {
+                            let points = extent
+                                .attribute(name)
+                                .ok_or("Missing dimension")?
+                                .parse::<u64>()? as f64
+                                / 12700.;
+                            if !(1.0..=1600.).contains(&points) {
+                                return Err("Unsupported inline picture dimensions".into());
+                            }
+                            layer[key] = points.into();
+                        }
+                        let anchor = layers.len() + 1;
+                        layer["inline"] = anchor.into();
+                        layers.push(layer);
+                        body += &format!("[[image:{anchor}]]");
+                        newline = true;
+                    }
+                    "pict" | "object" => {
+                        return Err("Legacy drawing needs compatibility preview".into());
+                    }
                     "tab" => body.push('\t'),
                     "br" if attr(item, "type") == Some("page") => {
                         if body.len() == start + 1 && body.ends_with('\n') {
                             body.pop();
                         }
-                        push(&mut pages, &mut body)?;
+                        push(&mut pages, &mut body, &mut layers)?;
                         newline = false
                     }
                     "br" | "cr" => body.push('\n'),
@@ -80,7 +126,7 @@ pub(super) fn read(doc: Node) -> Result<Vec<Value>> {
             }
         }
     }
-    push(&mut pages, &mut body)?;
+    push(&mut pages, &mut body, &mut layers)?;
     Ok(pages)
 }
 pub(super) fn paragraph(line: &str) -> String {

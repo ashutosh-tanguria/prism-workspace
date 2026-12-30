@@ -1,5 +1,7 @@
 //! Fresh, inert packages. Never copy untrusted relationships or macros.
 use super::*;
+#[path = "inline.rs"]
+mod inline;
 use zip::{ZipWriter, write::SimpleFileOptions};
 const NS: &str = "http://schemas.openxmlformats.org";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -80,29 +82,20 @@ fn slide_media(
             &format!("../notesSlides/notesSlide{i}.xml"),
         )
     }
-    let &(width, height) = [
-        (595., 842.),
-        (612., 792.),
-        (960., 540.),
-        (800., 600.),
-        (800., 800.),
-        (842., 1191.),
-        (420., 595.),
-        (612., 1008.),
-    ]
-    .get(layout)
-    .ok_or("Invalid layout")?;
+    slides::size(layout)?;
     for (j, l) in p["layers"]
         .as_array()
         .ok_or("Missing layers")?
         .iter()
         .enumerate()
     {
-        if l["type"].as_f64() != Some(4.) {
-            continue;
-        }
         if j >= 64 {
             return Err("Too many layers".into());
+        }
+        let shape = j + 4;
+        if l["type"].as_f64() != Some(4.) {
+            pictures += &slides::object(l, p, shape)?;
+            continue;
         }
         let bytes = pictures::png(l)?;
         let id = if let Some(id) = media.get(&bytes) {
@@ -118,7 +111,6 @@ fn slide_media(
             id
         };
         let rid = j + 2;
-        let shape = j + 3;
         rels += &link(rid, "image", &format!("../media/image{id}.png"));
         let emu = |k: &str, scale: f64| -> Result<i64> {
             Ok((l[k]
@@ -129,10 +121,10 @@ fn slide_media(
                 .round() as i64)
         };
         let (x, y, cx, cy) = (
-            emu("x", 12192000. / width)?,
-            emu("y", 6858000. / height)?,
-            emu("w", 12192000. / width)?,
-            emu("h", 6858000. / height)?,
+            emu("x", 12700.)?,
+            emu("y", 12700.)?,
+            emu("w", 12700.)?,
+            emu("h", 12700.)?,
         );
         if cx <= 0 || cy <= 0 {
             return Err("Invalid picture size".into());
@@ -164,6 +156,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     let mut body = String::new();
     let mut links = String::new();
     let mut media = HashMap::new();
+    let mut drawing_id = 0;
     let mut names = HashSet::new();
     let kind = root["kind"].as_u64().ok_or("Missing kind")?;
     for (index, p) in pages.iter().enumerate() {
@@ -178,16 +171,18 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                 if index > 0 {
                     body += r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#
                 }
-                for line in value.split('\n') {
-                    body += &super::word::paragraph(line);
-                }
+                body += &inline::document_page(
+                    &mut w,
+                    p,
+                    &value,
+                    &mut media,
+                    &mut links,
+                    &mut drawing_id,
+                )?;
             }
             1 => {
-                let mut paragraphs = String::new();
-                for line in value.split('\n') {
-                    paragraphs +=
-                        &format!(r#"<a:p><a:r><a:rPr sz="2400"/><a:t>{line}</a:t></a:r></a:p>"#)
-                }
+                let layout = root["layout"].as_f64().unwrap_or(2.) as usize;
+                let (name, background, boxes) = slides::content(p, layout)?;
                 notes(&mut w, i, p["notes"].as_str().unwrap_or(""))?;
                 let images = slide_media(
                     &mut w,
@@ -199,7 +194,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                 let path = format!("slides/slide{i}.xml");
                 links += &link(i, "slide", &path);
                 body += &format!(r#"<p:sldId id="{}" r:id="rId{i}"/>"#, 255 + i);
-                w.part(&format!("ppt/{path}"),"presentationml.slide",&format!(r#"<p:sld xmlns:p="{NS}/presentationml/2006/main" xmlns:a="{NS}/drawingml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Body"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="500000" y="500000"/><a:ext cx="11192000" cy="5858000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>{images}</p:spTree></p:cSld></p:sld>"#))?;
+                w.part(&format!("ppt/{path}"),"presentationml.slide",&format!(r#"<p:sld xmlns:p="{NS}/presentationml/2006/main" xmlns:a="{NS}/drawingml/2006/main"><p:cSld name="{name}">{background}<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{boxes}{images}</p:spTree></p:cSld></p:sld>"#))?;
             }
             3 => {
                 let name = if raw.is_empty() {
@@ -231,16 +226,18 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
             "word/document.xml",
             "wordprocessingml.document.main",
             format!(
-                r#"<w:document xmlns:w="{NS}/wordprocessingml/2006/main"><w:body>{body}<w:sectPr/></w:body></w:document>"#
+                r#"<w:document xmlns:wp="{NS}/drawingml/2006/wordprocessingDrawing" xmlns:a="{NS}/drawingml/2006/main" xmlns:pic="{NS}/drawingml/2006/picture" xmlns:r="{REL}" xmlns:w="{NS}/wordprocessingml/2006/main"><w:body>{body}<w:sectPr/></w:body></w:document>"#
             ),
         ),
         1 => {
+            let (w_pt, h_pt) = slides::size(root["layout"].as_f64().unwrap_or(2.) as usize)?;
+            let (cx, cy) = (w_pt * 12700, h_pt * 12700);
             w.links("ppt/_rels/presentation.xml.rels", &links)?;
             (
                 "ppt/presentation.xml",
                 "presentationml.presentation.main",
                 format!(
-                    r#"<p:presentation xmlns:p="{NS}/presentationml/2006/main" xmlns:r="{REL}"><p:sldIdLst>{body}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>"#
+                    r#"<p:presentation xmlns:p="{NS}/presentationml/2006/main" xmlns:r="{REL}"><p:sldIdLst>{body}</p:sldIdLst><p:sldSz cx="{cx}" cy="{cy}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>"#
                 ),
             )
         }
@@ -258,7 +255,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     if kind == 0 {
         w.links(
             "word/_rels/document.xml.rels",
-            &link(1, "styles", "styles.xml"),
+            &(link(1, "styles", "styles.xml") + &links),
         )?;
         w.part("word/styles.xml","wordprocessingml.styles",&format!(r#"<w:styles xmlns:w="{NS}/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style></w:styles>"#))?;
     }

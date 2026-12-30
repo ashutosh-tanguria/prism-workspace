@@ -30,26 +30,21 @@ pub(super) fn read(
         }
         Ok(n)
     };
-    let sx = 960. / scale("cx", 12192000.)?;
-    let sy = 540. / scale("cy", 6858000.)?;
+    let (width, height) = slides::size(slides::layout(deck))?;
+    let sx = width as f64 / scale("cx", 12192000.)?;
+    let sy = height as f64 / scale("cy", 6858000.)?;
     let mut layers = vec![];
-    for pic in slide.descendants().filter(|n| named(*n, "pic")) {
-        if layers.len() >= 64 {
-            return Err("Too many slide images".into());
+    let mut excluded = HashSet::new();
+    for pic in slide
+        .descendants()
+        .filter(|n| named(*n, "pic") || named(*n, "sp"))
+    {
+        let kind = slides::shape_type(pic);
+        if kind.is_none() && !named(pic, "pic") {
+            continue;
         }
-        let Some(id) = pic
-            .descendants()
-            .find(|n| named(*n, "blip"))
-            .and_then(|n| n.attributes().find(|a| a.name() == "embed"))
-            .map(|a| a.value())
-        else {
-            continue;
-        };
-        let Some((ty, path)) = rels.get(id) else {
-            continue;
-        };
-        if ty != "image" {
-            continue;
+        if layers.len() >= 64 {
+            return Err("Too many slide objects".into());
         }
         let Some(xfrm) = pic.descendants().find(|n| named(*n, "xfrm")) else {
             continue;
@@ -73,50 +68,77 @@ pub(super) fn read(
         {
             continue;
         }
-        let f = pkg.zip.by_name(path)?;
-        let max = pkg.left.min(8 << 20);
-        let mut bytes = vec![];
-        if f.size() > max || f.take(max + 1).read_to_end(&mut bytes)? as u64 > max {
-            return Err("Image budget exceeded".into());
-        }
-        pkg.left -= bytes.len() as u64;
-        let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
-        if !matches!(reader.format(), Some(ImageFormat::Png | ImageFormat::Jpeg)) {
-            continue;
-        }
-        let mut limits = Limits::default();
-        limits.max_image_width = Some(4096);
-        limits.max_image_height = Some(4096);
-        limits.max_alloc = Some(96 << 20);
-        reader.limits(limits);
-        let img = reader.decode()?;
-        pkg.pixels_left = pkg
-            .pixels_left
-            .checked_sub(u64::from(img.width()) * u64::from(img.height()))
-            .ok_or("Slide image pixel budget exceeded")?;
-        let mut rgba = if img.width().max(img.height()) > 1024 {
-            img.thumbnail(1024, 1024)
+        let mut layer = if let Some(kind) = kind {
+            let text = paragraphs(pic, 4096)?;
+            excluded.insert(pic.id());
+            json!({"type":kind,"text":text})
         } else {
-            img
-        }
-        .into_rgba8();
-        let (pw, ph) = rgba.dimensions();
-        for px in rgba.pixels_mut() {
-            px.0.swap(0, 2);
-            let a = px[3] as u16;
-            for channel in &mut px.0[..3] {
-                *channel = ((*channel as u16 * a + 127) / 255) as u8
+            let Some(id) = pic
+                .descendants()
+                .find(|n| named(*n, "blip"))
+                .and_then(|n| n.attributes().find(|a| a.name() == "embed"))
+                .map(|a| a.value())
+            else {
+                continue;
+            };
+            let Some((ty, path)) = rels.get(id) else {
+                continue;
+            };
+            if ty != "image" {
+                continue;
             }
-        }
-        let pixels = STANDARD.encode(rgba.as_raw());
-        budget = budget
-            .checked_sub(pixels.len())
-            .ok_or("Pictures exceed editable project limit")?;
-        layers.push(
-            json!({"type":4,"text":"","x":x,"y":y,"w":w,"h":h,"pw":pw,"ph":ph,"pixels":pixels}),
-        );
+            decode(pkg, path, &mut budget)?
+        };
+        layer["x"] = x.into();
+        layer["y"] = y.into();
+        layer["w"] = w.into();
+        layer["h"] = h.into();
+        layers.push(layer);
     }
-    Ok(Value::Array(layers))
+    slides::page_data(slide, Value::Array(layers), &excluded)
+}
+
+pub(super) fn decode(pkg: &mut Package, path: &str, budget: &mut usize) -> Result<Value> {
+    let f = pkg.zip.by_name(path)?;
+    let max = pkg.left.min(8 << 20);
+    let mut bytes = vec![];
+    if f.size() > max || f.take(max + 1).read_to_end(&mut bytes)? as u64 > max {
+        return Err("Image budget exceeded".into());
+    }
+    pkg.left -= bytes.len() as u64;
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    if !matches!(reader.format(), Some(ImageFormat::Png | ImageFormat::Jpeg)) {
+        return Err("Only embedded PNG and JPEG pictures are supported".into());
+    }
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(96 << 20);
+    reader.limits(limits);
+    let img = reader.decode()?;
+    pkg.pixels_left = pkg
+        .pixels_left
+        .checked_sub(u64::from(img.width()) * u64::from(img.height()))
+        .ok_or("Office image pixel budget exceeded")?;
+    let mut rgba = if img.width().max(img.height()) > 1024 {
+        img.thumbnail(1024, 1024)
+    } else {
+        img
+    }
+    .into_rgba8();
+    let (pw, ph) = rgba.dimensions();
+    for px in rgba.pixels_mut() {
+        px.0.swap(0, 2);
+        let a = px[3] as u16;
+        for channel in &mut px.0[..3] {
+            *channel = ((*channel as u16 * a + 127) / 255) as u8
+        }
+    }
+    let pixels = STANDARD.encode(rgba.as_raw());
+    *budget = budget
+        .checked_sub(pixels.len())
+        .ok_or("Pictures exceed editable project limit")?;
+    Ok(json!({"type":4,"text":"","x":0,"y":0,"pw":pw,"ph":ph,"pixels":pixels}))
 }
 
 pub(super) fn png(l: &Value) -> Result<Vec<u8>> {

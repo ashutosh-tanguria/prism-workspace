@@ -1,0 +1,278 @@
+//! Native slide coordinates use points. Unknown paper sizes fit the widescreen frame.
+use super::write::escape;
+use super::*;
+
+const SIZES: [(i64, i64); 8] = [
+    (595, 842),
+    (612, 792),
+    (960, 540),
+    (800, 600),
+    (800, 800),
+    (842, 1191),
+    (420, 595),
+    (612, 1008),
+];
+pub(super) fn size(layout: usize) -> Result<(i64, i64)> {
+    SIZES
+        .get(layout)
+        .copied()
+        .ok_or_else(|| "Invalid slide size".into())
+}
+pub(super) fn layout(deck: Node) -> usize {
+    let Some(n) = deck.children().find(|n| named(*n, "sldSz")) else {
+        return 2;
+    };
+    let get = |k| n.attribute(k).and_then(|s| s.parse::<i64>().ok());
+    SIZES
+        .iter()
+        .position(|(w, h)| get("cx") == Some(w * 12700) && get("cy") == Some(h * 12700))
+        .unwrap_or(2)
+}
+
+fn shape_name<'a>(n: Node<'a, '_>) -> &'a str {
+    n.descendants()
+        .find(|x| named(*x, "cNvPr"))
+        .and_then(|x| x.attribute("name"))
+        .unwrap_or("")
+}
+pub(super) fn shape_type(n: Node) -> Option<u8> {
+    if !named(n, "sp")
+        || n.descendants().any(|x| named(x, "ph"))
+        || n.ancestors().any(|x| named(x, "grpSp"))
+    {
+        return None;
+    }
+    let name = shape_name(n);
+    if name.starts_with("PRISM Body ") {
+        return None;
+    }
+    let has_text = n
+        .descendants()
+        .any(|x| named(x, "t") && !x.text().unwrap_or("").is_empty());
+    let shape = n
+        .descendants()
+        .find(|x| named(*x, "prstGeom"))
+        .and_then(|x| x.attribute("prst"));
+    if name.starts_with("PRISM Signature ") {
+        Some(3)
+    } else if name.starts_with("PRISM Text ")
+        || (has_text
+            && n.descendants()
+                .any(|x| named(x, "cNvSpPr") && matches!(x.attribute("txBox"), Some("1" | "true"))))
+    {
+        Some(2)
+    } else if has_text {
+        None
+    } else {
+        match shape {
+            Some("rect") => Some(0),
+            Some("ellipse") => Some(1),
+            _ => None,
+        }
+    }
+}
+pub(super) fn page_data(
+    slide: Node,
+    layers: Value,
+    excluded: &HashSet<roxmltree::NodeId>,
+) -> Result<Value> {
+    let mut p = page("");
+    if let Some(name) = slide
+        .children()
+        .find(|x| named(*x, "cSld"))
+        .and_then(|x| x.attribute("name"))
+        .and_then(|s| s.strip_prefix("PRISM v1 "))
+    {
+        for ((field, max), v) in [("slideLayout", 3), ("paper", 6), ("font", 2)]
+            .into_iter()
+            .zip(name.split(' '))
+        {
+            if let Ok(n) = v.parse::<u8>()
+                && n <= max
+            {
+                p[field] = n.into();
+            }
+        }
+    }
+    let mut lines = vec![];
+    let mut length = 0;
+    for para in slide.descendants().filter(|x| named(*x, "p")) {
+        if para.ancestors().any(|x| excluded.contains(&x.id())) {
+            continue;
+        }
+        let mut value = paragraphs(para, 65536)?;
+        if let Some(sp) = para.ancestors().find(|x| named(*x, "sp"))
+            && let Some(name) = shape_name(sp).strip_prefix("PRISM Body ")
+            && name.ends_with(" heading")
+            && sp.descendants().find(|x| named(*x, "p")) == Some(para)
+        {
+            value.insert_str(0, "# ");
+        }
+        length += value.len() + usize::from(!lines.is_empty());
+        if length > 65536 {
+            return Err("Slide body exceeds native limit".into());
+        }
+        lines.push(value);
+    }
+    p["body"] = lines.join("\n").into();
+    p["layers"] = layers;
+    Ok(p)
+}
+
+const FILLS: [&str; 7] = [
+    "FFFFFF", "FBF5E9", "461F31", "18223C", "173C37", "FFFEFB", "F6F4EF",
+];
+const INKS: [&str; 7] = [
+    "222837", "352726", "FFF5EE", "F4F6FF", "F3F7EB", "252239", "222838",
+];
+const TONES: [&str; 7] = [
+    "355899", "914638", "FFBEA0", "9BBAFF", "B4EBBF", "376F81", "80416A",
+];
+fn index(p: &Value, key: &str, max: usize) -> Result<usize> {
+    match p.get(key) {
+        None => Ok(0),
+        Some(v) => v
+            .as_f64()
+            .filter(|n| n.fract() == 0. && *n >= 0. && *n <= max as f64)
+            .map(|v| v as usize)
+            .ok_or_else(|| format!("Invalid {key}").into()),
+    }
+}
+fn fill(color: &str) -> String {
+    format!(r#"<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>"#)
+}
+fn transform([x, y, w, h]: [f64; 4]) -> String {
+    let [x, y, w, h] = [x, y, w, h].map(|v| (v * 12700.).round() as i64);
+    format!(r#"<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm>"#)
+}
+struct TextBox<'a> {
+    id: usize,
+    name: &'a str,
+    rect: [f64; 4],
+    size: f64,
+    bold: bool,
+    centered: bool,
+    text: &'a str,
+}
+impl TextBox<'_> {
+    fn xml(&self, p: &Value) -> Result<String> {
+        let Self {
+            id,
+            name,
+            rect,
+            size,
+            bold,
+            centered,
+            text,
+        } = *self;
+        let face = ["Sans", "Serif", "Monospace"][index(p, "font", 2)?];
+        let ink = fill(INKS[index(p, "paper", 6)?]);
+        let sz = (size * 100.).round().clamp(100., 400000.) as i64;
+        let align = if centered { "ctr" } else { "l" };
+        let xfrm = transform(rect);
+        let mut paragraphs = String::new();
+        for line in text.split('\n') {
+            let line = escape(line)?;
+            let b = u8::from(bold);
+            paragraphs += &format!(
+                r#"<a:p><a:pPr algn="{align}"/><a:r><a:rPr sz="{sz}" b="{b}">{ink}<a:latin typeface="{face}"/></a:rPr><a:t>{line}</a:t></a:r></a:p>"#
+            )
+        }
+        Ok(format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr lIns="0" rIns="0" tIns="0" bIns="0"><a:normAutofit/></a:bodyPr><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"#
+        ))
+    }
+}
+
+pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
+    let kind = index(l, "type", 3)?;
+    let coord = |k: &str, min: f64, max: f64| {
+        l[k].as_f64()
+            .filter(|v| (min..=max).contains(v))
+            .ok_or("Invalid slide object geometry")
+    };
+    let rect = [
+        coord("x", -1200., 1200.)?,
+        coord("y", -1200., 1200.)?,
+        coord("w", 1., 1600.)?,
+        coord("h", 1., 1600.)?,
+    ];
+    if kind >= 2 {
+        let label = if kind == 2 { "Text" } else { "Signature" };
+        let text = l["text"]
+            .as_str()
+            .filter(|s| s.len() <= 4096)
+            .ok_or("Invalid label")?;
+        return TextBox {
+            id,
+            name: &format!("PRISM {label} {id}"),
+            rect,
+            size: if kind == 2 {
+                (rect[3] * 0.62).min(80.)
+            } else {
+                (rect[3] * 0.59).min(70.)
+            },
+            bold: kind == 2,
+            centered: false,
+            text,
+        }
+        .xml(p);
+    }
+    let shape = if kind == 0 { "rect" } else { "ellipse" };
+    let xfrm = transform(rect);
+    let fill = fill(TONES[index(p, "paper", 6)?]);
+    Ok(format!(
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="PRISM {shape} {id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom>{fill}<a:ln><a:noFill/></a:ln></p:spPr></p:sp>"#
+    ))
+}
+pub(super) fn content(p: &Value, layout: usize) -> Result<(String, String, String)> {
+    let paper = index(p, "paper", 6)?;
+    let font = index(p, "font", 2)?;
+    let mode = index(p, "slideLayout", 3)?;
+    let (w, h) = size(layout)?;
+    let (w, h) = (w as f64, h as f64);
+    let raw = p["body"].as_str().ok_or("Expected body")?;
+    let mut boxes = String::new();
+    let mut add = |id, text: &str, rect: [f64; 4], size, bold, centered| -> Result<()> {
+        let (text, tag) = if let Some(s) = text.strip_prefix("# ") {
+            (s, " heading")
+        } else {
+            (text, "")
+        };
+        let name = format!("PRISM Body {id}{tag}");
+        boxes += &TextBox {
+            id,
+            name: &name,
+            rect: [rect[0] * w, rect[1] * h, rect[2] * w, rect[3] * h],
+            size,
+            bold,
+            centered,
+            text,
+        }
+        .xml(p)?;
+        Ok(())
+    };
+    if mode == 0 {
+        add(2, raw, [0.05, 0.08, 0.90, 0.84], 21., false, false)?;
+    } else {
+        let mut parts = raw.splitn(2, '\n');
+        let title = parts.next().unwrap_or("");
+        let (a, b) = match mode {
+            1 => ([0.08, 0.30, 0.84, 0.22], [0.12, 0.55, 0.76, 0.33]),
+            2 => ([0.07, 0.08, 0.86, 0.20], [0.07, 0.31, 0.86, 0.60]),
+            _ => ([0.06, 0.16, 0.38, 0.68], [0.52, 0.16, 0.42, 0.68]),
+        };
+        add(2, title, a, w.min(h) * 0.083, true, mode == 1)?;
+        if let Some(body) = parts.next() {
+            add(3, body, b, 21., false, mode == 1)?;
+        }
+    }
+    Ok((
+        format!("PRISM v1 {mode} {paper} {font}"),
+        format!(
+            "<p:bg><p:bgPr>{}<a:effectLst/></p:bgPr></p:bg>",
+            fill(FILLS[paper])
+        ),
+        boxes,
+    ))
+}

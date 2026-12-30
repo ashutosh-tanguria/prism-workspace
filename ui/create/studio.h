@@ -245,7 +245,7 @@ static void studio_export(W *w, Studio *s) {
                              "Markdown  ·  Body text only",
                              "Text  ·  Speaker notes only",
                              s->kind == SHEET ? "CSV  ·  Current sheet values" :
-                             s->kind == DOCUMENT ? "DOCX  ·  Text, headings and emphasis" :
+                             s->kind == DOCUMENT ? "DOCX  ·  Text, headings and inline pictures" :
                              s->kind == SLIDES ? "PPTX  ·  Text, images and speaker notes" : NULL,
                              s->kind == SHEET ? "XLSX  ·  Cells and local formulas" : NULL,
                              NULL};
@@ -265,6 +265,34 @@ static void toggle_present(W *w, Studio *s) {
         gtk_window_unfullscreen(GTK_WINDOW(s->d->s->win));
     gtk_widget_queue_draw(s->area);
 }
+static void inline_cursor(GtkTextBuffer *buffer, GParamSpec *property, gpointer data) {
+    Studio *s = data;
+    if (s->loading || !s->p)
+        return;
+    GtkTextIter pos, start, end;
+    gtk_text_buffer_get_iter_at_mark(buffer, &pos, gtk_text_buffer_get_insert(buffer));
+    start = end = pos;
+    gtk_text_iter_backward_chars(&start, 12);
+    gtk_text_iter_forward_chars(&end, 12);
+    S(text) = gtk_text_buffer_get_text(buffer, &start, &end, TRUE);
+    const char *cursor = g_utf8_offset_to_pointer(text, gtk_text_iter_get_offset(&pos) -
+                                                        gtk_text_iter_get_offset(&start));
+    J *layers = field(s->p, "layers");
+    for (size_t i = 0; i < len(layers); i++) {
+        int id = integer(at(layers, i), "inline");
+        if (id < 1 || id > 64)
+            continue;
+        S(marker) = F("[[image:%d]]", id);
+        const char *match = strstr(text, marker);
+        if (match && cursor >= match && cursor <= match + strlen(marker)) {
+            s->selected = i;
+            return;
+        }
+    }
+    if (s->selected >= 0 && (size_t)s->selected < len(layers) &&
+        integer(at(layers, s->selected), "inline"))
+        s->selected = -1;
+}
 static void insert_render(Doc *d, const char *file) {
     Studio *s = studio_of(d);
     if (!s)
@@ -280,6 +308,14 @@ static void insert_render(Doc *d, const char *file) {
     if (!l)
         return;
     remember_state(s);
+    if (s->kind == DOCUMENT) {
+        int id = 1;
+        while (inline_picture(s->p, id))
+            id++;
+        setj(l, "inline", jd(id));
+        S(marker) = F("[[image:%d]]", id);
+        gtk_text_buffer_insert_at_cursor(gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->body)), marker, -1);
+    }
     push(layers, l);
     s->selected = len(layers) - 1;
     studio_save(s);
@@ -373,6 +409,13 @@ static void layer_delete(W *w, Studio *s) {
     if (s->selected < 0)
         return;
     remember_state(s);
+    J *layer = at(field(s->p, "layers"), s->selected);
+    if (integer(layer, "inline")) {
+        S(marker) = F("[[image:%d]]", integer(layer, "inline"));
+        g_autoptr(GString) body = g_string_new(str(s->p, "body"));
+        g_string_replace(body, marker, "", 0);
+        gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->body)), body->str, -1);
+    }
     json_object_array_del_idx(field(s->p, "layers"), s->selected, 1);
     s->selected = -1;
     studio_save(s);
@@ -386,6 +429,8 @@ static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
     J *a = field(s->p, "layers");
     for (int i = (int)len(a) - 1; i >= 0; i--) {
         J *l = at(a, i);
+        if (integer(l, "inline"))
+            continue;
         double u = x - val(l, "x"), v = y - val(l, "y");
         if (u >= 0 && v >= 0 && u <= val(l, "w") + 9 && v <= val(l, "h") + 9) {
             s->selected = i;
@@ -527,6 +572,10 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     }
     s->body = author_text(s, s->kind == SHEET ? 35 : 175);
     APP(sidebar, s->body);
+    if (s->kind == DOCUMENT) {
+        gtk_widget_set_tooltip_text(s->body, "Move picture markers with text. Click inside a marker to rotate, flip or fade its image.");
+        ON(gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->body)), "notify::cursor-position", inline_cursor, s);
+    }
     s->notes = author_text(s, 72);
     W *notes = gtk_expander_new("Speaker notes");
     APP(sidebar, notes);

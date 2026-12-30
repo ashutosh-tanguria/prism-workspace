@@ -1,5 +1,6 @@
 #include "model.h"
 #include "pictures.h"
+#include "inline.h"
 typedef struct {
     Doc *d;
     J *root, *pages, *p;
@@ -68,6 +69,8 @@ static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
     J *layers = field(p, "layers");
     for (size_t i = 0; i < len(layers); i++) {
         J *l = at(layers, i);
+        if (integer(l, "inline"))
+            continue;
         double x = val(l, "x"), y = val(l, "y"), w = val(l, "w"), h = val(l, "h");
         cairo_save(c);
         color(c, tones[paper]);
@@ -159,6 +162,8 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
     cairo_font_options_destroy(options);
     pango_layout_set_width(l, (w - 2 * m) * PANGO_SCALE);
     pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
+    if (kind == DOCUMENT)
+        pango_cairo_context_set_shape_renderer(pango_layout_get_context(l), inline_render, NULL, NULL);
     for (char **row = lines; *row; row++) {
         const char *text = *row;
         int level = g_str_has_prefix(text, "# ") ? 1 : g_str_has_prefix(text, "## ") ? 2 : 0;
@@ -173,7 +178,10 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
                                 : level == 2 ? 17
                                              : 12.5);
         font(l, face, size, level != 0);
-        pango_layout_set_markup(l, markup, -1);
+        if (kind == DOCUMENT && strstr(markup, "[[image:"))
+            inline_layout(l, p, markup, w - 2 * m, h - 2 * m - size * .25);
+        else
+            pango_layout_set_markup(l, markup, -1);
         color(c, level == 2 ? tones[paper] : inks[paper]);
         for (GSList *it = pango_layout_get_lines_readonly(l); it; it = it->next) {
             PangoLayoutLine *line = it->data;

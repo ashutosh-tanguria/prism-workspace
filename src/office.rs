@@ -155,7 +155,12 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     let mut pages = vec![];
     let kind = match node.tag_name().name() {
         "document" => {
-            pages = word::read(node)?;
+            let links = if node.descendants().any(|n| named(n, "drawing")) {
+                pkg.links(main)?
+            } else {
+                Links::new()
+            };
+            pages = word::read(node, &mut pkg, &links)?;
             0
         }
         "presentation" | "workbook" => {
@@ -192,15 +197,13 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
                 let data = pkg.part(path)?;
                 let part = xml(&data)?;
                 let p = if slides {
-                    let mut p = page(&paragraphs(part.root_element(), 65536)?);
                     let (dir, f) = path.rsplit_once('/').unwrap_or(("", path));
                     let rels = if seen.contains(&format!("{dir}/_rels/{f}.rels")) {
                         pkg.links(path)?
                     } else {
                         Links::new()
                     };
-                    p["layers"] =
-                        pictures::read(&mut pkg, node, part.root_element(), &rels, budget)?;
+                    let mut p = pictures::read(&mut pkg, node, part.root_element(), &rels, budget)?;
                     if let Some(notes) = related(&rels, "notesSlide") {
                         let data = pkg.part(notes)?;
                         let notes = xml(&data)?;
@@ -235,11 +238,17 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     if pages.is_empty() {
         return Err("No editable pages".into());
     }
-    let project = json!({"prism":1,"kind":kind,"layout":([0,2,4,1][kind]),"pages":pages});
+    let layout = if kind == 1 {
+        slides::layout(node)
+    } else {
+        [0, 2, 4, 1][kind]
+    };
+    let project = json!({"prism":1,"kind":kind,"layout":layout,"pages":pages});
     File::create(output)?.write_all(&serde_json::to_vec(&project)?)?;
     Ok(())
 }
 mod pictures;
+mod slides;
 mod word;
 mod write;
 pub use write::export;
