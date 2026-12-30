@@ -1,3 +1,4 @@
+mod connect;
 use serde_json::Value;
 use std::{
     env,
@@ -129,7 +130,10 @@ fn worker(a: &[String]) -> Result<()> {
         }
         return Ok(());
     }
-    let tmp = tempfile::Builder::new().prefix("prism-").suffix(".pdf").tempfile_in(dest.parent().unwrap())?;
+    let tmp = tempfile::Builder::new()
+        .prefix("prism-")
+        .suffix(".pdf")
+        .tempfile_in(dest.parent().unwrap())?;
     let out = tmp.path().to_str().unwrap();
     let arg = a.get(3).map(String::as_str).unwrap_or("1");
     match op {
@@ -282,14 +286,22 @@ fn worker(a: &[String]) -> Result<()> {
         }
         _ => return Err("Unknown operation".into()),
     }
-    if tmp.as_file().metadata()?.len()==0 && !matches!(op,"text"|"ocr"|"list"){return Err("Empty engine output".into())}
-    tmp.as_file().sync_all()?;
+    if fs::symlink_metadata(out)?.len() == 0 && !matches!(op, "text" | "ocr" | "list") {
+        return Err("Empty engine output".into());
+    }
+    File::open(out)?.sync_all()?;
     tmp.persist_noclobber(dest)?;
     Ok(())
 }
 fn main() {
     let a: Vec<_> = env::args().collect();
     match a.get(1).map(String::as_str) {
+        Some("connect") if a.len() >= 5 && (a[2] != "host" || a.len() >= 6) => {
+            if let Err(e) = connect::start(&a[2..]) {
+                println!("Stopped • {e}");
+                std::process::exit(1)
+            }
+        }
         Some("--version") => println!("PRISM 0.1.0"),
         Some("--help") => println!(
             "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\nmerge pages rotate compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-json json-csv format-json ocr mp3 wav"

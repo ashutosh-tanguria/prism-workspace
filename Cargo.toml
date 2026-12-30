@@ -8,6 +8,8 @@ serde_json={version="1", features=["arbitrary_precision"]}
 csv="1"
 tempfile="3"
 libc="0.2"
+openssl="0.10"
+qrcodegen="1"
 [profile.release]
 lto="thin"
 strip=true

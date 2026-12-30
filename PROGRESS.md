@@ -54,3 +54,6 @@
 - Authenticated Xvfb rendered Studio. First inspection found clipped tab titles and expanding sidebar, changes awaiting second inspection.
 - Source samples documented in COMPETITIVE_ANALYSIS.md. No rival performance assumptions.
 - Next: Connect TLS and Pocket, integrated UI and package tests.
+- Connect: Rust TLS host/join loopback tested 32 MiB both directions, pin mismatch, replay refusal, approval gate. GTK wiring and Kotlin client need interoperability tests. Migrated ephemeral key to P-256 for Android compatibility.
+- Pocket: API 35 Compose build in progress. No physical device attached.
+- UI: second inspection confirmed tab widths. Found GdkPixbuf replacing output inode, corrected validation to read final path, PNG conversion retested.
