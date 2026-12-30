@@ -1,0 +1,13 @@
+[package]
+name="prism"
+edition="2024"
+version="0.1.0"
+license="GPL-3.0-or-later"
+[dependencies]
+serde_json={version="1", features=["arbitrary_precision"]}
+csv="1"
+tempfile="3"
+libc="0.2"
+[profile.release]
+lto="thin"
+strip=true

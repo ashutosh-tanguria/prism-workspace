@@ -17,7 +17,7 @@
 ## Remaining
 - [ ] Workspaces, Spaces, editing, studios, settings, packaging and QA
 ## Blockers
-- Missing development headers and Xvfb. Extract locally under .dev.
+- Resolved locally with extracted Ubuntu headers and authenticated Xvfb under .dev.
 ## Known Issues
 - LibreOffice and ffmpeg absent.
 ## Verification
@@ -36,6 +36,15 @@
 2. Build workflows
 3. Test on isolated display
 ## Session Handoff
-- Exact continuation point: inspect .dev/log
+- Exact continuation point: implement worker commands
 - What must not be repeated: environment discovery
 - Important constraints: local only, no package installation or push
+
+## Platform status
+- Desktop Core — native header compilation verified
+- Desktop Canvas — pending
+- PDF and Conversion Studio — CLI worker under test. qpdf silently emits zero bytes to dot paths on this host, changed temp prefix and reject empty PDFs
+- PRISM Connect — LocalSend review started, disabled by default
+- PRISM Pocket — API 35 SDK and Gradle cache available, adb lists no devices
+- Cross-device synchronization — pending
+- Packaging and release readiness — pending

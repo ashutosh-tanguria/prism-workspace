@@ -1,0 +1,106 @@
+#include <gtksourceview/gtksource.h>
+#include "codecs.h"
+#include <sqlite3.h>
+#include <math.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <signal.h>
+#define W GtkWidget
+#define BOX GTK_BOX
+#define APP(b,x) gtk_box_append(BOX(b),x)
+#define ON(w,s,f,d) g_signal_connect(w,s,G_CALLBACK(f),d)
+#define F g_strdup_printf
+#define S(x) g_autofree char*x
+#define EQ(a,b) (g_strcmp0(a,b)==0)
+#define TXT(w) gtk_editable_get_text(GTK_EDITABLE(w))
+#define CHILD(w) gtk_widget_get_first_child(w)
+#define NEXT(w) gtk_widget_get_next_sibling(w)
+typedef struct Shell Shell;
+typedef struct {Shell*s; W*root,*view,*pic,*bar,*title,*page,*media,*extra,*scroll;char*path,*kind,*pdf,*stamp;int number,serial;gboolean dirty,pin;double zoom;gpointer board;} Doc;
+struct Shell{W*win,*tabs,*side,*tools,*status,*files,*address,*filter,*info,*split,*recent,*head;char*folder,*previous,*clipboard;gboolean cut,hidden,zen;int panels;};
+static sqlite3*db;
+static GtkApplication*app;
+static GtkCssProvider*css;
+static char*temp,*exe;
+static int sequence;
+static void open_path(Shell*,const char*);
+static void action(Shell*,const char*);
+static void folder(Shell*,const char*);
+static void inspect(Shell*);
+static void style(void);
+static void board_open(Shell*,const char*);
+static void add_card(Doc*,const char*,double,double);
+static void recent(Shell*);
+static void msg(Shell*s,const char*t){gtk_label_set_text(GTK_LABEL(s->status),t?t:"");}
+static void put(const char*k,const char*v){
+ sqlite3_stmt*q=NULL;sqlite3_prepare_v2(db,"INSERT OR REPLACE INTO state VALUES(?,?,unixepoch())",-1,&q,NULL);
+ sqlite3_bind_text(q,1,k,-1,SQLITE_TRANSIENT);sqlite3_bind_text(q,2,v,-1,SQLITE_TRANSIENT);
+ if(sqlite3_step(q)!=SQLITE_DONE)g_warning("Local state write failed");sqlite3_finalize(q);
+}
+static char*get(const char*k,const char*def){
+ sqlite3_stmt*q=NULL;sqlite3_prepare_v2(db,"SELECT v FROM state WHERE k=?",-1,&q,NULL);sqlite3_bind_text(q,1,k,-1,SQLITE_TRANSIENT);
+ char*r=g_strdup(sqlite3_step(q)==SQLITE_ROW?(const char*)sqlite3_column_text(q,0):def);sqlite3_finalize(q);return r;
+}
+static int pref(const char*k,int def){S(v)=get(k,NULL);return v?atoi(v):def;}
+static void num(const char*k,int n){S(v)=F("%d",n);put(k,v);}
+static W*box(int vertical,int gap){return gtk_box_new(vertical,gap);}
+static W*label(const char*t){W*l=gtk_label_new(t);gtk_label_set_xalign(GTK_LABEL(l),0);gtk_label_set_ellipsize(GTK_LABEL(l),PANGO_ELLIPSIZE_END);return l;}
+static W*wide(W*w){gtk_widget_set_hexpand(w,TRUE);return w;}
+static W*grow(W*w){gtk_widget_set_vexpand(w,TRUE);return w;}
+static W*cl(W*w,const char*c){gtk_widget_add_css_class(w,c);return w;}
+static W*pad(W*w,int n){gtk_widget_set_margin_start(w,n);gtk_widget_set_margin_end(w,n);gtk_widget_set_margin_top(w,n);gtk_widget_set_margin_bottom(w,n);return w;}
+static W*scroll(W*w){W*r=gtk_scrolled_window_new();gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(r),w);return grow(r);}
+static W*entry(const char*t){W*w=gtk_entry_new();gtk_entry_set_placeholder_text(GTK_ENTRY(w),t);return w;}
+static W*button(W*b,const char*icon,const char*t,GCallback f,void*d){
+ W*w=icon?gtk_button_new_from_icon_name(icon):gtk_button_new_with_label(t);
+ gtk_widget_set_tooltip_text(w,t);cl(w,"flat");if(f)ON(w,"clicked",f,d);if(b)APP(b,w);return w;}
+#define btn(b,i,t,f,d) button(b,i,t,G_CALLBACK(f),d)
+static void clear(W*b){while(CHILD(b))gtk_box_remove(BOX(b),CHILD(b));}
+static W*dialog(Shell*s,const char*title,int x,int y){
+ W*w=gtk_window_new();gtk_window_set_title(GTK_WINDOW(w),title);gtk_window_set_transient_for(GTK_WINDOW(w),GTK_WINDOW(s->win));gtk_window_set_modal(GTK_WINDOW(w),TRUE);gtk_window_set_destroy_with_parent(GTK_WINDOW(w),TRUE);gtk_window_set_default_size(GTK_WINDOW(w),x,y);
+ W*b=pad(box(1,10),16);gtk_window_set_child(GTK_WINDOW(w),b);gtk_window_present(GTK_WINDOW(w));return b;}
+static void dismiss(W*b){gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(b)));}
+static Doc*current(Shell*s){GtkNotebook*n=GTK_NOTEBOOK(s->tabs);W*w=gtk_notebook_get_nth_page(n,gtk_notebook_get_current_page(n));return w?g_object_get_data(G_OBJECT(w),"doc"):NULL;}
+static void command(W*w,Shell*s){action(s,g_object_get_data(G_OBJECT(w),"act"));}
+static W*cmd(W*b,Shell*s,const char*i,const char*t,const char*a){
+ W*w=btn(b,i,t,command,s);g_object_set_data_full(G_OBJECT(w),"act",g_strdup(a),g_free);return w;}
+static char*scratch(const char*ext){return F("%s/job%d.%s",temp,++sequence,ext);}
+typedef struct {Shell*s;GWeakRef owner;char**argv;void(*finish)(Doc*,const char*);int serial;GSubprocess*p;gboolean cancelled;} Job;
+static GQueue jobs;
+static GSList*running;
+static void pump(void);
+static void complete(GObject*o,GAsyncResult*r,void*data){
+ Job*j=data;g_autofree gchar*err=NULL;
+ gboolean ok=g_subprocess_communicate_utf8_finish(j->p,r,NULL,&err,NULL)&&g_subprocess_get_successful(j->p);
+ GObject*w=g_weak_ref_get(&j->owner);
+ if(w){
+ Doc*d=g_object_get_data(w,"doc");
+ if(!j->cancelled&&(!j->finish||d->serial==j->serial)){
+ if(ok&&j->finish){msg(j->s,"Ready");j->finish(d,j->argv[3]);}
+ else if(ok){S(m)=F("Saved  •  %s",j->argv[3]);msg(j->s,m);}
+ else msg(j->s,err&&*err?g_strstrip(err):"Operation failed • Check format and engine availability");
+ }
+ g_object_unref(w);}
+ running=g_slist_remove(running,j);g_object_unref(j->p);g_weak_ref_clear(&j->owner);g_strfreev(j->argv);g_free(j);pump();
+}
+static void group_child(void*data){setpgid(0,0);}
+static void pump(void){
+ while(g_slist_length(running)<2&&!g_queue_is_empty(&jobs)){
+ Job*j=g_queue_pop_head(&jobs);
+ g_autoptr(GObject)w=g_weak_ref_get(&j->owner);
+ if(!w||j->cancelled||(j->finish&&((Doc*)g_object_get_data(w,"doc"))->serial!=j->serial)){g_weak_ref_clear(&j->owner);g_strfreev(j->argv);g_free(j);continue;}
+ g_autoptr(GSubprocessLauncher)l=g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDERR_PIPE|G_SUBPROCESS_FLAGS_STDOUT_SILENCE);
+ g_subprocess_launcher_set_child_setup(l,group_child,NULL,NULL);
+ j->p=g_subprocess_launcher_spawnv(l,(const char*const*)j->argv,NULL);
+ if(!j->p){msg(j->s,"Could not start worker");g_weak_ref_clear(&j->owner);g_strfreev(j->argv);g_free(j);continue;}
+ running=g_slist_prepend(running,j);g_subprocess_communicate_utf8_async(j->p,NULL,NULL,complete,j);
+ }}
+static void cancel(Shell*s,Doc*d){
+ for(GList*l=jobs.head;l;l=l->next){Job*j=l->data;if(j->s==s&&(!d||(j->finish&&j->serial==d->serial)))j->cancelled=TRUE;}
+ for(GSList*l=running;l;l=l->next){Job*j=l->data;if(j->s==s&&(!d||(j->finish&&j->serial==d->serial))){j->cancelled=TRUE;const char*pid=g_subprocess_get_identifier(j->p);if(pid&&atoi(pid)>1)kill(-atoi(pid),SIGKILL);}}
+}
+static void job(Shell*s,Doc*d,const char*op,const char*out,char**inputs,void(*fn)(Doc*,const char*)){
+ Job*j=g_new0(Job,1);j->s=s;j->finish=fn;j->serial=d?d->serial:0;g_weak_ref_init(&j->owner,d?d->root:s->win);
+ j->argv=g_new0(char*,5+g_strv_length(inputs));j->argv[0]=g_strdup(exe);j->argv[1]=g_strdup("convert");j->argv[2]=g_strdup(op);j->argv[3]=g_strdup(out);
+ for(int i=0;inputs[i];i++)j->argv[i+4]=g_strdup(inputs[i]);
+ msg(s,"Processing…   •   Ctrl+Escape to cancel");g_queue_push_tail(&jobs,j);pump();}

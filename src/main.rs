@@ -1,0 +1,305 @@
+use serde_json::Value;
+use std::{
+    env,
+    ffi::{CString, c_char},
+    fs::{self, File},
+    io::Write,
+    path::Path,
+    process::Command,
+};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+unsafe extern "C" {
+    fn desktop(argc: i32, argv: *mut *mut c_char) -> i32;
+    fn codec(argc: i32, argv: *mut *mut c_char) -> i32;
+}
+fn native(a: &[String], gui: bool) -> i32 {
+    let bytes: Vec<_> = a
+        .iter()
+        .map(|s| CString::new(s.as_str()).unwrap())
+        .collect();
+    let mut p: Vec<_> = bytes.iter().map(|s| s.as_ptr().cast_mut()).collect();
+    p.push(std::ptr::null_mut());
+    unsafe {
+        if gui {
+            desktop(a.len() as _, p.as_mut_ptr())
+        } else {
+            codec(a.len() as _, p.as_mut_ptr())
+        }
+    }
+}
+fn limit() {
+    unsafe {
+        for (kind, n) in [
+            (libc::RLIMIT_AS, 1536 << 20),
+            (libc::RLIMIT_FSIZE, 512 << 20),
+            (libc::RLIMIT_CPU, 60),
+        ] {
+            let l = libc::rlimit {
+                rlim_cur: n,
+                rlim_max: n,
+            };
+            if libc::setrlimit(kind, &l) != 0 {
+                std::process::exit(2)
+            }
+        }
+        libc::alarm(120);
+    }
+}
+fn data(op: &str, file: &str, out: &str) -> Result<()> {
+    if fs::metadata(file)?.len() > 32 << 20 {
+        return Err("32 MiB data limit".into());
+    }
+    let mut f = File::create(out)?;
+    if op == "csv-json" {
+        let mut r = csv::Reader::from_path(file)?;
+        let h = r.headers()?.clone();
+        if h.iter().collect::<std::collections::HashSet<_>>().len() != h.len() {
+            return Err("Repeated column name".into());
+        }
+        write!(f, "[")?;
+        for (i, row) in r.records().enumerate() {
+            if i > 0 {
+                writeln!(f, ",")?
+            }
+            let map: serde_json::Map<_, _> = h
+                .iter()
+                .zip(row?.iter())
+                .map(|(k, v)| (k.into(), Value::from(v)))
+                .collect();
+            serde_json::to_writer(&f, &map)?;
+        }
+        write!(f, "]")?;
+    } else {
+        let json: Value = serde_json::from_reader(File::open(file)?)?;
+        if op == "format-json" {
+            serde_json::to_writer_pretty(&f, &json)?;
+        } else {
+            let rows = json.as_array().ok_or("Expected array")?;
+            let keys: Vec<_> = rows
+                .first()
+                .and_then(Value::as_object)
+                .ok_or("Expected records")?
+                .keys()
+                .collect();
+            let mut w = csv::Writer::from_writer(f);
+            w.write_record(&keys)?;
+            for row in rows {
+                if row
+                    .as_object()
+                    .is_none_or(|m| m.keys().ne(keys.iter().copied()))
+                {
+                    return Err("Inconsistent fields".into());
+                }
+                w.write_record(keys.iter().map(|k| {
+                    row[*k]
+                        .as_str()
+                        .map(String::from)
+                        .unwrap_or_else(|| row[*k].to_string())
+                }))?;
+            }
+            w.flush()?;
+        }
+    }
+    Ok(())
+}
+fn run(c: &mut Command) -> Result<()> {
+    if !c.status()?.success() {
+        return Err("Engine rejected input".into());
+    }
+    Ok(())
+}
+fn worker(a: &[String]) -> Result<()> {
+    if a.len() < 3 {
+        return Err("Expected operation OUTPUT INPUT [more inputs or page selection]".into());
+    }
+    limit();
+    let op = a[0].as_str();
+    let dest = Path::new(&a[1]);
+    if dest.try_exists()? {
+        return Err("Destination already exists".into());
+    }
+    let file = fs::canonicalize(&a[2])?;
+    if !file.is_file() {
+        return Err("Select a regular file".into());
+    }
+    let src = file.to_str().ok_or("Invalid path")?;
+    if op == "extract" {
+        if native(a, false) != 0 {
+            return Err("Unsafe or invalid archive".into());
+        }
+        return Ok(());
+    }
+    let tmp = tempfile::Builder::new().prefix("prism-").tempfile_in(dest.parent().unwrap())?;
+    let out = tmp.path().to_str().unwrap();
+    let arg = a.get(3).map(String::as_str).unwrap_or("1");
+    match op {
+        "format-json" | "csv-json" | "json-csv" => data(op, src, out)?,
+        "merge" | "pages" | "rotate" | "compress" => {
+            let mut c = Command::new("qpdf");
+            match op {
+                "merge" => {
+                    c.args(["--empty", "--pages"]);
+                    for input in &a[2..] {
+                        c.arg(fs::canonicalize(input)?);
+                    }
+                    c.arg("--");
+                }
+                "pages" => {
+                    if !arg.chars().all(|x| x.is_ascii_digit() || ",z-".contains(x)) {
+                        return Err("Invalid pages".into());
+                    }
+                    c.args([src, "--pages", ".", arg, "--"]);
+                }
+                "rotate" => {
+                    c.args([src, &format!("--rotate=+90:{}", arg.parse::<u32>()?)]);
+                }
+                _ => {
+                    c.args([
+                        src,
+                        "--object-streams=generate",
+                        "--recompress-flate",
+                        "--compression-level=9",
+                    ]);
+                }
+            }
+            run(c.arg("-").stdout(tmp.reopen()?))?;
+        }
+        "render" => {
+            let p = arg.parse::<u32>()?.to_string();
+            run(Command::new("pdftocairo")
+                .args([
+                    "-png",
+                    "-singlefile",
+                    "-scale-to",
+                    "1800",
+                    "-f",
+                    &p,
+                    "-l",
+                    &p,
+                    src,
+                    "-",
+                ])
+                .stdout(tmp.reopen()?))?;
+        }
+        "text" => run(Command::new("pdftotext").args([src, out]))?,
+        "ocr" => run(Command::new("tesseract")
+            .args([src, "stdout"])
+            .stdout(tmp.reopen()?))?,
+        "mp3" | "wav" => run(Command::new("ffmpeg").args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-i",
+            src,
+            "-vn",
+            "-f",
+            op,
+            "-y",
+            out,
+        ]))?,
+        "office" => {
+            let ext = file
+                .extension()
+                .and_then(|x| x.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !matches!(
+                ext.as_str(),
+                "doc"
+                    | "docx"
+                    | "xls"
+                    | "xlsx"
+                    | "ppt"
+                    | "pptx"
+                    | "odt"
+                    | "odp"
+                    | "ods"
+                    | "rtf"
+                    | "txt"
+            ) {
+                return Err("Unsupported Office type".into());
+            }
+            let dir = tempfile::tempdir()?;
+            run(Command::new("bwrap").args([
+                "--unshare-all",
+                "--die-with-parent",
+                "--clearenv",
+                "--ro-bind",
+                "/usr",
+                "/usr",
+                "--symlink",
+                "usr/lib",
+                "/lib",
+                "--symlink",
+                "usr/lib64",
+                "/lib64",
+                "--symlink",
+                "usr/bin",
+                "/bin",
+                "--ro-bind",
+                "/etc/fonts",
+                "/etc/fonts",
+                "--dev",
+                "/dev",
+                "--proc",
+                "/proc",
+                "--tmpfs",
+                "/tmp",
+                "--setenv",
+                "HOME",
+                "/tmp",
+                "--setenv",
+                "PATH",
+                "/usr/bin",
+                "--bind",
+                dir.path().to_str().unwrap(),
+                "/output",
+                "--ro-bind",
+                src,
+                &format!("/input.{ext}"),
+                "/usr/bin/libreoffice",
+                "--headless",
+                "--convert-to",
+                "pdf",
+                "--outdir",
+                "/output",
+                &format!("/input.{ext}"),
+            ]))?;
+            let pdf = dir.path().join("input.pdf");
+            if !pdf.symlink_metadata()?.is_file() {
+                return Err("Invalid conversion".into());
+            }
+            std::io::copy(&mut File::open(pdf)?, &mut tmp.as_file())?;
+        }
+        "images-pdf" | "png" | "jpeg" | "rotate-image" | "thumbnail" | "list" | "flip" => {
+            let mut args = a.to_vec();
+            args[1] = out.into();
+            if native(&args, false) != 0 {
+                return Err("Invalid or unsupported input".into());
+            }
+        }
+        _ => return Err("Unknown operation".into()),
+    }
+    if tmp.as_file().metadata()?.len()==0 && !matches!(op,"text"|"ocr"|"list"){return Err("Empty engine output".into())}
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(dest)?;
+    Ok(())
+}
+fn main() {
+    let a: Vec<_> = env::args().collect();
+    match a.get(1).map(String::as_str) {
+        Some("--version") => println!("PRISM 0.1.0"),
+        Some("--help") => println!(
+            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\nmerge pages rotate compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-json json-csv format-json ocr mp3 wav"
+        ),
+        Some("convert") => {
+            if let Err(e) = worker(&a[2..]) {
+                eprintln!("{e}");
+                std::process::exit(1)
+            }
+        }
+        _ => std::process::exit(native(&a, true)),
+    }
+}
