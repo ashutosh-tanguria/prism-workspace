@@ -211,6 +211,7 @@ static void action(Shell *s, const char *a) {
             gtk_window_unfullscreen(GTK_WINDOW(s->win));
         else
             gtk_window_fullscreen(GTK_WINDOW(s->win));
+    } else if(d&&d->ink&&EQ(a,"Annotate")){palette_toggle(NULL,d->ink);
     } else if(EQ(a,"Normal")||EQ(a,"Escape")){
         gtk_widget_hide(s->address);view_mode(s,NORMAL);
     } else if(EQ(a,"Zen")||EQ(a,"Pure")||EQ(a,"Focus")){

@@ -329,7 +329,7 @@ static void picture(Doc *d) {
     d->strip = pad(box(1, 6), 6);
     gtk_widget_hide(d->strip);
     APP(r, d->strip);
-    APP(r, wide(d->scroll));
+    APP(r, wide(ink_frame(d)));
     if (EQ(d->kind, "Office")) {
         S(out) = scratch("pdf");
         job(d->s, d, "office", out, (char *[]){d->path, NULL}, office_ready);

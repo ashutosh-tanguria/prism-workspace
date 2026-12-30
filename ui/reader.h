@@ -53,6 +53,7 @@ static void reader_controls(Shell *s, W *content) {
     cmd(r, s, "zoom-out-symbolic", "Zoom out", "Smaller");
     cmd(r, s, "zoom-fit-best-symbolic", "Fit page", "Fit page");
     cmd(r, s, "zoom-in-symbolic", "Zoom in", "Larger");
+    cmd(s->reader_zoom, s, "document-edit-symbolic", "Annotate • Ctrl+Shift+A", "Annotate");
     s->reader_find = cmd(b, s, "edit-find-symbolic", "Search • Ctrl+F", "Find");
     cmd(b, s, "view-fullscreen-symbolic", "Fullscreen • F11", "Fullscreen");
     GtkEventController *c = gtk_event_controller_motion_new();
@@ -78,6 +79,10 @@ static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
     if (s->quick)
         return FALSE;
     if (k == GDK_KEY_Escape) {
+        if (d && d->ink && gtk_widget_get_visible(((Ink *)d->ink)->palette)) {
+            palette_toggle(NULL, d->ink);
+            return TRUE;
+        }
         if (d && d->extra && gtk_widget_get_visible(d->extra)) {
             gtk_widget_hide(d->extra);
             return TRUE;
@@ -101,6 +106,10 @@ static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
         return FALSE;
     if ((m & (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
         guint key = gdk_keyval_to_lower(k);
+        if (d->ink && key == GDK_KEY_a) {
+            palette_toggle(NULL, d->ink);
+            return TRUE;
+        }
         if (key == (pref("alternate-reader-keys", 0) ? GDK_KEY_y : GDK_KEY_z)) {
             action(s, "Pure");
             return TRUE;

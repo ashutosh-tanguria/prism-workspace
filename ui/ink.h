@@ -1,5 +1,15 @@
 // Strokes use normalized source coordinates so fit and zoom need no resampling.
+enum { PICK, PEN, PENCIL, MARK, ERASE, UNDER, STRIKE, COMMENT, STICKY, ARROW, RECT, OVAL, LASSO };
+static const char *ink_tools[] = {"Select and move", "Pen",       "Pencil",         "Highlight",
+                                  "Erase stroke",    "Underline", "Strike through", "Comment",
+                                  "Sticky note",     "Arrow",     "Rectangle",      "Ellipse",
+                                  "Lasso delete",    NULL};
 typedef struct {
+    W *palette, *tool, *color, *width, *opacity, *fill, *plane, *note, *radius;
+    GQueue undo, redo;
+    double left, top;
+    int moving;
+    gboolean dragging;
     Doc *d;
     W *layer;
     J *lines, *active;
@@ -11,6 +21,8 @@ static void ink_release(void *p) {
     if (i->lines)
         json_object_put(i->lines);
     g_free(i->key);
+    g_queue_clear_full(&i->undo, g_free);
+    g_queue_clear_full(&i->redo, g_free);
     g_free(i);
 }
 static void ink_read(Doc *d) {
@@ -26,9 +38,17 @@ static void ink_read(Doc *d) {
     if (i->lines)
         json_object_put(i->lines);
     i->lines = json_tokener_parse(data);
+    g_queue_clear_full(&i->undo, g_free);
+    g_queue_clear_full(&i->redo, g_free);
     i->active = NULL;
+    i->dragging = FALSE;
     gtk_widget_queue_draw(i->layer);
 }
+static int attr(J *l, const char *k, int fallback) {
+    J *m = at(l, 0), *v = NULL;
+    return json_object_object_get_ex(m, k, &v) ? json_object_get_int(v) : fallback;
+}
+static double coord(J *l, int k) { return json_object_get_double(at(l, k)); }
 static void ink_draw(GtkDrawingArea *area, cairo_t *c, int w, int h, void *data) {
     Ink *i = data;
     GdkPaintable *p = gtk_picture_get_paintable(GTK_PICTURE(i->d->pic));
@@ -45,85 +65,84 @@ static void ink_draw(GtkDrawingArea *area, cairo_t *c, int w, int h, void *data)
     cairo_clip(c);
     cairo_set_line_join(c, CAIRO_LINE_JOIN_ROUND);
     cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
-    for (size_t k = 0; k < len(i->lines); k++) {
-        J *l = at(i->lines, k);
-        int hi = json_object_get_int(at(l, 0));
-        cairo_set_line_width(c, MAX(1, i->w * (hi ? .024 : .004)));
-        if (hi)
-            cairo_set_source_rgba(c, 1, .79, .08, .44);
-        else
-            cairo_set_source_rgb(c, .93, .2, .26);
-        for (size_t j = 1; j + 1 < len(l); j += 2)
-            cairo_line_to(c, i->x + i->w * json_object_get_double(at(l, j)),
-                          i->y + i->h * json_object_get_double(at(l, j + 1)));
-        cairo_stroke(c);
-    }
+    for (int plane = 0; plane < 2; plane++)
+        for (size_t k = 0; k < len(i->lines); k++) {
+            J *l = at(i->lines, k);
+            if (len(l) < 3 || attr(l, "plane", 0) != plane)
+                continue;
+            int tool = attr(l, "tool", json_object_get_int(at(l, 0)) ? MARK : PEN);
+            double x = i->x + i->w * coord(l, 1), y = i->y + i->h * coord(l, 2),
+                   u = i->x + i->w * coord(l, len(l) - 2), v = i->y + i->h * coord(l, len(l) - 1);
+            double width = MAX(1, i->w * attr(l, "width", 4) / 1000.);
+            double alpha = attr(l, "opacity", 100) / 100.;
+            GdkRGBA color;
+            gdk_rgba_parse(&color, ((const char *[]){
+                                       "#ed3346", "#ffd037", "#48b8fb", "#27c78e", "#8766ee", "#161922",
+                                       "#ffffff"})[CLAMP(attr(l, "color", tool == MARK), 0, 6)]);
+            color.alpha = alpha * (tool == MARK ? .43 : tool == PENCIL ? .62 : 1.);
+            cairo_save(c);
+            gdk_cairo_set_source_rgba(c, &color);
+            cairo_set_line_width(c, tool == MARK ? width * 6 : tool == PENCIL ? width * .55 : width);
+            cairo_move_to(c, x, y);
+            if (tool == COMMENT || tool == STICKY) {
+                const char *t = json_object_get_string(json_object_object_get(at(l, 0), "note"));
+                PangoLayout *layout = pango_cairo_create_layout(c);
+                pango_layout_set_text(layout, t ? t : "", -1);
+                pango_layout_set_width(layout, MAX(60, i->w * .23) * PANGO_SCALE);
+                pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+                PangoFontDescription *f = pango_font_description_new();
+                pango_font_description_set_absolute_size(f, MAX(10, i->w * .018) * PANGO_SCALE);
+                pango_layout_set_font_description(layout, f);
+                pango_font_description_free(f);
+                int tw, th;
+                pango_layout_get_pixel_size(layout, &tw, &th);
+                if (tool == STICKY) {
+                    cairo_rectangle(c, x, y, tw + 14, th + 14);
+                    cairo_set_source_rgba(c, 1, .9, .51, alpha);
+                    cairo_fill(c);
+                    cairo_set_source_rgba(c, .1, .09, .1, alpha);
+                    cairo_move_to(c, x + 7, y + 7);
+                }
+                pango_cairo_show_layout(c, layout);
+                g_object_unref(layout);
+                cairo_new_path(c);
+            } else if (tool == RECT || tool == OVAL) {
+                cairo_new_path(c);
+                if (tool == RECT)
+                    cairo_rectangle(c, x, y, u - x, v - y);
+                else {
+                    cairo_save(c);
+                    cairo_translate(c, (x + u) / 2, (y + v) / 2);
+                    cairo_scale(c, MAX(.1, fabs(u - x) / 2), MAX(.1, fabs(v - y) / 2));
+                    cairo_arc(c, 0, 0, 1, 0, 2 * G_PI);
+                    cairo_restore(c);
+                }
+                if (attr(l, "fill", 0)) {
+                    color.alpha *= .3;
+                    gdk_cairo_set_source_rgba(c, &color);
+                    cairo_fill_preserve(c);
+                    color.alpha = alpha;
+                    gdk_cairo_set_source_rgba(c, &color);
+                }
+            } else if (tool == ARROW) {
+                double angle = atan2(v - y, u - x), size = MAX(9, 4 * width);
+                cairo_line_to(c, u, v);
+                for (int j = -1; j <= 1; j += 2) {
+                    cairo_move_to(c, u, v);
+                    cairo_line_to(c, u - size * cos(angle + j * .52), v - size * sin(angle + j * .52));
+                }
+            } else if (tool == UNDER || tool == STRIKE) {
+                double line = tool == UNDER ? MAX(y, v) : (y + v) / 2;
+                cairo_move_to(c, x, line);
+                cairo_line_to(c, u, line);
+            } else {
+                if (tool == LASSO)
+                    cairo_set_dash(c, (double[]){5, 4}, 2, 0);
+                for (size_t j = 1; j + 1 < len(l); j += 2)
+                    cairo_line_to(c, i->x + i->w * coord(l, j), i->y + i->h * coord(l, j + 1));
+            }
+            cairo_stroke(c);
+            cairo_restore(c);
+        }
 }
-static void ink_update(GtkGestureDrag *g, double dx, double dy, Ink *i) {
-    if (!i->active || !i->w || !i->h)
-        return;
-    push(i->active, jd((i->sx + dx - i->x) / i->w));
-    push(i->active, jd((i->sy + dy - i->y) / i->h));
-    gtk_widget_queue_draw(i->layer);
-}
-static void ink_start(GtkGestureDrag *g, double x, double y, Ink *i) {
-    if (!i->lines || !i->w)
-        return;
-    i->sx = x;
-    i->sy = y;
-    i->active = json_object_new_array();
-    push(i->active,
-         json_object_new_int(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(i->layer), "marker"))));
-    push(i->lines, i->active);
-    ink_update(g, 0, 0, i);
-}
-static void ink_end(GtkGestureDrag *g, double x, double y, Ink *i) {
-    if (i->active) {
-        ink_update(g, x, y, i);
-        put(i->key, encode(i->lines));
-        i->active = NULL;
-    }
-}
-static void ink_toggle(W *w, Ink *i) {
-    gboolean a = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(w));
-    gtk_widget_set_can_target(i->layer, a);
-    gtk_widget_set_cursor_from_name(i->layer, a ? "crosshair" : "default");
-}
-static void ink_marker(W *w, Ink *i) {
-    g_object_set_data(G_OBJECT(i->layer), "marker",
-                      GINT_TO_POINTER(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(w))));
-}
-static void ink_undo(W *w, Ink *i) {
-    if (i->lines && len(i->lines) && !i->active) {
-        json_object_array_del_idx(i->lines, len(i->lines) - 1, 1);
-        put(i->key, encode(i->lines));
-        gtk_widget_queue_draw(i->layer);
-    }
-}
-static W *ink_overlay(Doc *d) {
-    Ink *i = g_new0(Ink, 1);
-    d->ink = i;
-    i->d = d;
-    i->layer = gtk_drawing_area_new();
-    W *o = gtk_overlay_new();
-    gtk_overlay_set_child(GTK_OVERLAY(o), d->pic);
-    gtk_overlay_add_overlay(GTK_OVERLAY(o), i->layer);
-    g_object_set_data_full(G_OBJECT(o), "ink", i, ink_release);
-    gtk_widget_set_can_target(i->layer, FALSE);
-    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(i->layer), ink_draw, i, NULL);
-    GtkGesture *g = gtk_gesture_drag_new();
-    ON(g, "drag-begin", ink_start, i);
-    ON(g, "drag-update", ink_update, i);
-    ON(g, "drag-end", ink_end, i);
-    gtk_widget_add_controller(i->layer, GTK_EVENT_CONTROLLER(g));
-    W *w = gtk_toggle_button_new_with_label("Draw");
-    APP(d->bar, w);
-    ON(w, "toggled", ink_toggle, i);
-    W *m = gtk_toggle_button_new();
-    gtk_button_set_icon_name(GTK_BUTTON(m), "format-text-underline-symbolic");
-    gtk_widget_set_tooltip_text(m, "Highlighter • enable Draw first");
-    APP(d->bar, m);
-    ON(m, "toggled", ink_marker, i);
-    btn(d->bar, "edit-undo-symbolic", "Undo stroke", ink_undo, i);
-    return o;
-}
+#include "palette.h"
