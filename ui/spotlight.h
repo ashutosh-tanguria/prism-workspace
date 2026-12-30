@@ -84,7 +84,7 @@ static gboolean search_refresh(void *x) {
         return FALSE;
     }
     if ((mode == 0 || mode == 5) && !ext) {
-        const char *items[] = {"Open files     Ctrl+O",
+        const char *items[] = {"Create     Ctrl+N","Open files     Ctrl+O",
                                "Open folder",
                                "New space",
                                "New note",
@@ -103,7 +103,7 @@ static gboolean search_refresh(void *x) {
                                "Status bar     F2",
                                "Save     Ctrl+S",
                                "Find     Ctrl+F",
-                               "New window     Ctrl+N",
+                               "New window     Ctrl+Shift+N",
                                "Duplicate tab",
                                "Pin / unpin",
                                "Close     Ctrl+W",
@@ -180,7 +180,7 @@ static gboolean search_refresh(void *x) {
     if ((mode == 0 || mode == 4) && !ext) {
         sqlite3_stmt *r = NULL;
         sqlite3_prepare_v2(db,
-                           "SELECT k,v FROM state WHERE k LIKE 'Space:%' OR k LIKE 'Note:%' OR k LIKE "
+                           "SELECT k,v FROM state WHERE k LIKE 'Project:%' OR k LIKE 'Space:%' OR k LIKE 'Note:%' OR k LIKE "
                            "'workspace:%' OR k LIKE 'recent:%' ORDER BY rowid DESC LIMIT 150",
                            -1, &r, NULL);
         while (sqlite3_step(r) == SQLITE_ROW) {

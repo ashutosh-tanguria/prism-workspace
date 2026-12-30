@@ -82,3 +82,6 @@ popover.network button.primary {background:linear-gradient(115deg,alpha(@accent,
 .prism headerbar menubutton button {background:none;border:none;padding:2px 8px;}
 .prism video controls, .prism video controls button {color:#fff;}
 .prism video {background:#090909;}
+.prism button.flat.type-tool {padding:2px 4px;min-width:15px;font-weight:650;}
+.prism .compose textview,.prism .compose textview text {background:alpha(@base,.52);color:@ink;border-radius:9px;padding:8px;}
+.prism .compose dropdown button {padding:3px 5px;}

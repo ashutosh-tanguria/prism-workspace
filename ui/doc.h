@@ -368,6 +368,7 @@ static void media_error(GtkMediaStream *m, GParamSpec *p, Doc *d) {
 static void open_path(Shell *s, const char *path) {
     if (!path || !*path)
         return;
+    if(g_str_has_prefix(path,"Project:")||g_str_has_suffix(path,".prism")){project_open(s,path);return;}
     if (g_str_has_prefix(path, "Note:"))
         for (int i = 0; i < gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs)); i++) {
             Doc *other =

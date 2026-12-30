@@ -76,7 +76,9 @@ static void discard(W *w, Doc *d) {
     d->pin = FALSE;
     close_doc(NULL, d);
 }
+#include "create/studio.h"
 static void action(Shell *s, const char *a) {
+ if(EQ(a,"Create")){create_menu(s);return;}
     Doc *d = current(s);
     const char *file = selected(s);
     if (EQ(a, "Commands"))
@@ -279,6 +281,17 @@ static void action(Shell *s, const char *a) {
     }
 }
 static gboolean keys(GtkEventControllerKey *c, guint k, guint code, GdkModifierType m, Shell *s) {
+    Studio*studio=studio_of(current(s));
+ if(studio&&EQ(gtk_stack_get_visible_child_name(GTK_STACK(s->stack)),"Tabs")){
+ if(studio->present){
+ if(k==GDK_KEY_Escape||k==GDK_KEY_F9)toggle_present(NULL,studio);
+ else if(k==GDK_KEY_Left||k==GDK_KEY_Right||k==GDK_KEY_space)step_page(studio,k==GDK_KEY_Left?-1:1);
+ return TRUE;}
+ if(m&GDK_CONTROL_MASK){
+ if(k==GDK_KEY_s){studio_save(studio);if(!studio->d->dirty)msg(s,"Saved locally");return TRUE;}
+ if(k==GDK_KEY_e){studio_export(NULL,studio);return TRUE;}
+ if(studio->kind!=SHEET&&(k==GDK_KEY_b||k==GDK_KEY_i||k==GDK_KEY_u)){format_selection(studio,k==GDK_KEY_b?"**":k==GDK_KEY_i?"//":"__");return TRUE;}
+ }}
     const char *a = NULL;
     if (s->quick && (k == GDK_KEY_Escape || k == GDK_KEY_Right || k == GDK_KEY_Left)) {
         Doc *d = s->quick;
@@ -349,7 +362,7 @@ static gboolean keys(GtkEventControllerKey *c, guint k, guint code, GdkModifierT
             a = "Close";
             break;
         case GDK_KEY_n:
-            a = "New window";
+            a = m&GDK_SHIFT_MASK?"New window":"Create";
             break;
         case GDK_KEY_f:
             a = "Find";
@@ -543,7 +556,7 @@ static Shell *window(void) {
     W *row = cl(box(0, 4), "bar");
     APP(t, row);
     cmd(row, s, "go-up-symbolic", "Parent", "Up");
-    APP(row, wide(s->crumb = box(0, 4)));
+    APP(row, wide(s->crumb = box(0, 4)));cmd(row,s,"list-add-symbolic","Create","Create");
     cmd(row, s, "document-edit-symbolic", "Location   Ctrl+L", "Location");
     cmd(row, s, "folder-new-symbolic", "New folder", "New folder");
     cmd(row, s, "starred-symbolic", "Pin folder", "Favorite");

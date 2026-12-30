@@ -117,6 +117,7 @@ static void home_page(Shell *s, gboolean spaces) {
     APP(r, wide(title(spaces ? "Spaces" : "Home", "headline")));
     if (!spaces && gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs)))
         line_button(r, s, "go-next-symbolic", "Open tabs", "Tabs", "glass");
+    line_button(r,s,"list-add-symbolic","Create","Create","primary");
     W *actions = box(0, 10);
     APP(b, actions);
     gtk_box_set_homogeneous(GTK_BOX(actions), TRUE);
@@ -131,7 +132,7 @@ static void home_page(Shell *s, gboolean spaces) {
     sqlite3_stmt *q = NULL;
     sqlite3_prepare_v2(db,
                        spaces
-                           ? "SELECT k FROM state WHERE k LIKE 'Space:%' OR k LIKE 'Note:%' OR k LIKE "
+                           ? "SELECT k FROM state WHERE k LIKE 'Project:%' OR k LIKE 'Space:%' OR k LIKE 'Note:%' OR k LIKE "
                              "'workspace:%' ORDER BY rowid DESC LIMIT 60"
                            : "SELECT v FROM state WHERE k LIKE 'recent:%' ORDER BY rowid DESC LIMIT 14",
                        -1, &q, NULL);

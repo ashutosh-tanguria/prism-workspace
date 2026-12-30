@@ -288,6 +288,7 @@ typedef struct json_object J;
 #define encode(o) json_object_to_json_string_ext(o, JSON_C_TO_STRING_PLAIN)
 #include "ink.h"
 static const char *symbol(const char *);
+static void project_open(Shell*,const char*);
 #include "doc.h"
 #include "pages.h"
 #include "browser.h"

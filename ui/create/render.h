@@ -3,7 +3,7 @@ typedef struct {
  Doc*d;J*root,*pages,*p;
  int kind,index,selected,part,parts;
  W*area,*editor,*body,*notes,*page,*paper,*face,*layout,*cells,*input,*formula,*tools,*grid,*preview,*layers;
- gboolean loading,present,overflow;
+ gboolean loading,present,resizing;
  double scale,x0,y0,ox,oy;guint timer;
  GQueue undo,redo;
 } Studio;
