@@ -94,7 +94,9 @@ static void option(W *w, GParamSpec *p, Studio *s) {
         return;
     remember_state(s);
     int n = gtk_drop_down_get_selected(GTK_DROP_DOWN(w));
-    if (w == s->margin)
+    if (w == s->slide_layout)
+        setj(s->p, "slideLayout", jd(n));
+    else if (w == s->margin)
         setj(s->p, "margin", jd(n));
     else if (w == s->layout)
         setj(s->root, "layout", jd(n));
@@ -115,6 +117,8 @@ static void studio_load(Studio *s) {
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->paper), integer(s->p, "paper"));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->face), integer(s->p, "font"));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->layout), integer(s->root, "layout"));
+    if (s->slide_layout)
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_layout), integer(s->p, "slideLayout"));
     if (s->header) {
         gtk_editable_set_text(GTK_EDITABLE(s->header), str(s->p, "header") ?: "");
         gtk_editable_set_text(GTK_EDITABLE(s->footer), str(s->p, "footer") ?: "");
@@ -164,6 +168,10 @@ static void page_command(W *w, Studio *s) {
         }
         J *p = EQ(cmd, "Duplicate") ? json_tokener_parse(encode(s->p))
                                     : new_page("", integer(s->p, "paper"));
+        if (s->kind == SLIDES && EQ(cmd, "New page")) {
+            setj(p, "slideLayout", jd(integer(s->p, "slideLayout")));
+            setj(p, "font", jd(integer(s->p, "font")));
+        }
         push(a, p);
         s->index = n;
     } else if (EQ(cmd, "Remove page")) {
@@ -242,7 +250,7 @@ static void studio_export(W *w, Studio *s) {
                              "Text  ·  Speaker notes only",
                              s->kind == SHEET ? "CSV  ·  Current sheet values" :
                              s->kind == DOCUMENT ? "DOCX  ·  Text, headings and inline pictures" :
-                             s->kind == SLIDES ? "PPTX  ·  Text, images and speaker notes" : NULL,
+                             s->kind == SLIDES ? "PPTX  ·  Layouts, objects and notes" : NULL,
                              s->kind == SHEET ? "XLSX  ·  Cells and local formulas" : NULL,
                              NULL};
     APP(b, gtk_drop_down_new_from_strings(formats));
@@ -361,6 +369,10 @@ static void layer_add(W *w, Studio *s) {
     if (len(layers) >= 64)
         return;
     int type = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "type"));
+    if (strlen(TXT(s->input)) > 4096) {
+        msg(s->d->s, "Text object exceeds 4096 bytes");
+        return;
+    }
     if (type >= 2 && !*TXT(s->input)) {
         gtk_widget_grab_focus(s->input);
         return;
@@ -378,6 +390,20 @@ static void layer_add(W *w, Studio *s) {
     studio_save(s);
     if (type == 3)
         msg(s->d->s, "Visual signature only • no certificate or verification");
+}
+static void update_slide_text(W *w, Studio *s) {
+    J *l = s->selected < 0 ? NULL : at(field(s->p, "layers"), s->selected);
+    if (!l || (integer(l, "type") != 2 && integer(l, "type") != 3)) {
+        msg(s->d->s, "Select a text object first");
+        return;
+    }
+    if (strlen(TXT(s->input)) > 4096) {
+        msg(s->d->s, "Text object exceeds 4096 bytes");
+        return;
+    }
+    remember_state(s);
+    setj(l, "text", js(TXT(s->input)));
+    studio_save(s);
 }
 static void align_object(W *w, Studio *s) {
     if (s->selected < 0)
@@ -430,6 +456,8 @@ static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
         double u = x - val(l, "x"), v = y - val(l, "y");
         if (u >= 0 && v >= 0 && u <= val(l, "w") + 9 && v <= val(l, "h") + 9) {
             s->selected = i;
+            if (s->kind == SLIDES && (integer(l, "type") == 2 || integer(l, "type") == 3))
+                gtk_editable_set_text(GTK_EDITABLE(s->input), str(l, "text"));
             s->resizing = u >= val(l, "w") - 12 && v >= val(l, "h") - 12;
             s->ox = val(l, s->resizing ? "w" : "x");
             s->oy = val(l, s->resizing ? "h" : "y");
@@ -542,6 +570,12 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     ON(s->layout, "notify::selected", option, s);
     ON(s->paper, "notify::selected", option, s);
     ON(s->face, "notify::selected", option, s);
+    if (s->kind == SLIDES) {
+        APP(sidebar, s->slide_layout = gtk_drop_down_new_from_strings(
+            (const char *[]){"Free flow", "Centered title", "Title and content", "Side by side", NULL}));
+        gtk_widget_set_tooltip_text(s->slide_layout, "Presets use the first line as the title");
+        ON(s->slide_layout, "notify::selected", option, s);
+    }
     if (s->kind == DOCUMENT) {
         W *details = gtk_expander_new("Margins, header and footer");
         APP(sidebar, details);
@@ -580,7 +614,11 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     APP(sidebar, layers);
     APP(layers, title("Objects", "section"));
     APP(layers, s->input = entry("Label or signature text"));
-    gtk_entry_set_max_length(GTK_ENTRY(s->input), 220);
+    gtk_entry_set_max_length(GTK_ENTRY(s->input), s->kind == SLIDES ? 4096 : 220);
+    if (s->kind == SLIDES) {
+        btn(layers, NULL, "Update selected text", update_slide_text, s);
+        ON(s->input, "activate", update_slide_text, s);
+    }
     W *imagebar = box(0, 2);
     APP(layers, imagebar);
     btn(imagebar, NULL, "Image", image_select, s);

@@ -64,6 +64,7 @@ static gboolean valid_project(J *root) {
             return FALSE;
         if ((field(p, "header") && !bounded_text(p, "header", 512)) ||
             (field(p, "footer") && !bounded_text(p, "footer", 512)) ||
+            (field(p, "slideLayout") && !ordinal(p, "slideLayout", 3)) ||
             (field(p, "margin") && !ordinal(p, "margin", 2)))
             return FALSE;
         json_object_object_foreach(cells, k, v) {

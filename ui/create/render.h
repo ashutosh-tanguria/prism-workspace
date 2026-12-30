@@ -4,7 +4,7 @@
 typedef struct {
     Doc *d;
     J *root, *pages, *p;
-    W *header, *footer, *margin;
+    W *header, *footer, *margin, *slide_layout;
     int kind, index, selected, part, parts;
     W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *sheet_name, *tools,
         *grid, *preview, *layers;
@@ -64,6 +64,7 @@ static char *rich(const char *s) {
     }
     return g_string_free(out, FALSE);
 }
+#include "slides.h"
 static void sheet_draw(cairo_t *, J *, int, int, int);
 static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
     J *layers = field(p, "layers");
@@ -139,6 +140,12 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
                     cairo_rectangle(c, x, y, 1.5, 1.5);
         }
         cairo_fill(c);
+    }
+    if (kind == SLIDES && integer(p, "slideLayout")) {
+        slide_preset(c, p, w, h);
+        paint_layers(c, p, paper, selected);
+        cairo_restore(c);
+        return 1;
     }
     if (kind == SHEET) {
         sheet_draw(c, p, w, h, paper);
