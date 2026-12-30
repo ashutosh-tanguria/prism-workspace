@@ -22,6 +22,7 @@ static void sheet_extent(J *p, int *cols, int *rows) {
     }
 }
 static int sheet_draw(cairo_t *c, J *p, int w, int h, int paper, int part) {
+    g_auto(SheetBatch) batch = {.remaining = 1048576};
     int cols, rows;
     sheet_extent(p, &cols, &rows);
     int across = (cols + 7) / 8, left = part % across * 8, top = part / across * 20;
@@ -38,7 +39,7 @@ static int sheet_draw(cairo_t *c, J *p, int w, int h, int paper, int part) {
             color(c, row < 0 ? tones[paper] : inks[paper]);
             char heading[12];
             sheet_key(heading, left + col, -1);
-            S(t) = row < 0 ? g_strdup(heading) : computed(p, left + col, top + row);
+            S(t) = row < 0 ? g_strdup(heading) : sheet_value(&batch, p, left + col, top + row);
             cairo_save(c);
             cairo_rectangle(c, x, y, cw, ch);
             cairo_clip(c);
@@ -49,13 +50,15 @@ static int sheet_draw(cairo_t *c, J *p, int w, int h, int paper, int part) {
     return across * ((rows + 19) / 20);
 }
 static gboolean sheet_csv(J *p, const char *path) {
+    g_auto(SheetBatch) batch = {.remaining = 1048576};
     int cols, rows;
     sheet_extent(p, &cols, &rows);
     if ((gint64)cols * rows > 2000000) return FALSE;
     g_autoptr(GString) t = g_string_new(NULL);
     for (int row = 0; row < rows; row++) {
         for (int col = 0; col < cols; col++) {
-            S(v) = computed(p, col, row);
+            S(v) = sheet_value(&batch, p, col, row);
+            if (batch.remaining <= 0) return FALSE;
             if (col) g_string_append_c(t, ',');
             g_string_append_c(t, '"');
             for (char *c = v; *c; c++) {
@@ -118,6 +121,7 @@ static void sheet_resize(W *grid, int w, int h, Studio *s) {
     gtk_adjustment_set_page_size(v->top, MAX(1, h / CELL_H - 1));
 }
 static void sheet_paint(GtkDrawingArea *area, cairo_t *c, int w, int h, gpointer data) {
+    g_auto(SheetBatch) batch = {.remaining = 262144};
     Studio *s = data;
     SheetView *v = sheet_view(s);
     int left = gtk_adjustment_get_value(v->left), top = gtk_adjustment_get_value(v->top);
@@ -147,7 +151,7 @@ static void sheet_paint(GtkDrawingArea *area, cairo_t *c, int w, int h, gpointer
             char key[12] = "";
             if (x >= 0 && y < 0) sheet_key(key, col, -1);
             if (y >= 0 && x < 0) g_snprintf(key, sizeof key, "%d", row + 1);
-            S(text) = header ? g_strdup(key) : computed(s->p, col, row);
+            S(text) = header ? g_strdup(key) : sheet_value(&batch, s->p, col, row);
             if (*text) typeset(c, text, 0, 13, px + 8, py + 8, width - 16, header);
             if (!header && col == v->x && row == v->y) {
                 color(c, tones[paper]);

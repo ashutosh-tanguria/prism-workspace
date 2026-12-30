@@ -33,6 +33,7 @@ fn coordinates(s: &str) -> Option<(usize, usize)> {
 
 pub(super) fn read(p: &mut Value, n: Node, shared: &[String]) -> Result<()> {
     let mut types = json!({});
+    let mut remaining = 24usize << 20;
     for c in n.descendants().filter(|n| named(*n, "c")) {
         let addr = c.attribute("r").ok_or("Missing cell address")?;
         if coordinates(addr).is_none() || types.get(addr).is_some() {
@@ -78,6 +79,10 @@ pub(super) fn read(p: &mut Value, n: Node, shared: &[String]) -> Result<()> {
         if value.len() > 1024 {
             return Err("Cell exceeds 1024 bytes".into());
         }
+        // Shared string indexes can expand a tiny input into a much larger sheet.
+        remaining = remaining
+            .checked_sub(value.len() + 2 * addr.len() + kind.len() + 12)
+            .ok_or("Sheet exceeds the project import budget")?;
         types[addr] = kind.into();
         p["cells"][addr] = value.into();
     }

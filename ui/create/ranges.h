@@ -6,12 +6,13 @@ static gboolean sheet_range_ok(SheetView *v) {
 }
 static char *sheet_tsv(J *p, SheetView *v) {
     if (!sheet_range_ok(v)) return NULL;
+    g_auto(SheetBatch) batch = {.remaining = 1048576};
     g_autoptr(GString) out = g_string_new(NULL);
     for (int y = MIN(v->y, v->ay); y <= MAX(v->y, v->ay); y++) {
         if (y != MIN(v->y, v->ay)) g_string_append_c(out, '\n');
         for (int x = MIN(v->x, v->ax); x <= MAX(v->x, v->ax); x++) {
-            S(text) = computed(p, x, y);
-            if (strpbrk(text, "\n\r\t")) return NULL;
+            S(text) = sheet_value(&batch, p, x, y);
+            if (batch.remaining <= 0 || strpbrk(text, "\n\r\t")) return NULL;
             if (x != MIN(v->x, v->ax)) g_string_append_c(out, '\t');
             g_string_append(out, text);
             if (out->len > PASTE_LIMIT) return NULL;

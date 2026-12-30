@@ -132,12 +132,30 @@ static double formula_expr(Formula *f, int priority) {
     c->depth--;
     return left;
 }
-static char *computed(J *p, int x, int y) {
+// Cache successful dependency walks for a single paint or export pass.
+// Errors clear any in-progress markers before evaluating an unrelated formula.
+typedef struct {
+    GHashTable *memo;
+    int remaining;
+} SheetBatch;
+static void sheet_batch_clear(SheetBatch *batch) {
+    g_clear_pointer(&batch->memo, g_hash_table_unref);
+}
+G_DEFINE_AUTO_CLEANUP_CLEAR_FUNC(SheetBatch, sheet_batch_clear)
+static char *sheet_value(SheetBatch *batch, J *p, int x, int y) {
     const char *raw = cell(p, x, y);
-    if (!EQ(cell_kind(p, x, y), "formula")) return g_strdup(raw);
-    g_autoptr(GHashTable) memo = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
-    Calculation c = {.page = p, .memo = memo};
+    if (*raw != '=' || !EQ(cell_kind(p, x, y), "formula")) return g_strdup(raw);
+    if (batch->remaining <= 0) return g_strdup("#LIMIT!");
+    if (!batch->memo)
+        batch->memo = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+    Calculation c = {.page = p, .memo = batch->memo};
     double result = evaluate_cell(&c, (gint64)y * SHEET_COLS + x);
+    batch->remaining -= c.steps + 1;
+    if (c.error || g_hash_table_size(batch->memo) > 65536) g_hash_table_remove_all(batch->memo);
     char buf[G_ASCII_DTOSTR_BUF_SIZE];
     return g_strdup(c.error ? c.error : g_ascii_formatd(buf, sizeof buf, "%.10g", result));
+}
+static G_GNUC_UNUSED char *computed(J *p, int x, int y) {
+    g_auto(SheetBatch) batch = {.remaining = 65536};
+    return sheet_value(&batch, p, x, y);
 }
