@@ -24,11 +24,24 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
     let mut pages = Vec::new();
     let mut body = String::new();
     let mut newline = false;
+    let mut section = Section::default();
+    let mut first = 0;
+    let layout = layout(doc);
     for p in doc.descendants().filter(|n| named(*n, "p")) {
         let props = p.children().find(|n| named(*n, "pPr"));
         if props.is_some_and(|n| enabled(n, "pageBreakBefore")) && newline {
             push(&mut pages, &mut body, &mut layers)?;
             newline = false
+        }
+        let boundary = props.and_then(|n| n.children().find(|n| named(*n, "sectPr")));
+        if let Some(node) = boundary
+            && !p.descendants().any(|n| named(n, "r"))
+        {
+            push(&mut pages, &mut body, &mut layers)?;
+            section.apply(node, pkg, links, &mut pages[first..], layout)?;
+            first = pages.len();
+            newline = false;
+            continue;
         }
         let start = body.len();
         if newline {
@@ -125,8 +138,20 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
                 }
             }
         }
+        if let Some(node) = boundary {
+            push(&mut pages, &mut body, &mut layers)?;
+            section.apply(node, pkg, links, &mut pages[first..], layout)?;
+            first = pages.len();
+            newline = false;
+        }
     }
     push(&mut pages, &mut body, &mut layers)?;
+    if let Some(node) = doc
+        .descendants()
+        .find(|n| named(*n, "sectPr") && n.parent().is_some_and(|p| named(p, "body")))
+    {
+        section.apply(node, pkg, links, &mut pages[first..], layout)?;
+    }
     Ok(pages)
 }
 pub(super) fn paragraph(line: &str) -> String {
@@ -175,4 +200,85 @@ pub(super) fn paragraph(line: &str) -> String {
         out += &emit(&plain, "")
     }
     out + "</w:p>"
+}
+
+pub(super) fn layout(doc: Node) -> usize {
+    let Some(size) = doc.descendants().find(|n| named(*n, "pgSz")) else {
+        return 0;
+    };
+    let dim = |key| {
+        attr(size, key)
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or_default()
+    };
+    (0..8)
+        .find(|i| {
+            let (w, h) = slides::size(*i).unwrap();
+            dim("w").abs_diff(w * 20) <= 20 && dim("h").abs_diff(h * 20) <= 20
+        })
+        .unwrap_or_default()
+}
+
+#[derive(Default)]
+struct Section {
+    header: String,
+    footer: String,
+}
+impl Section {
+    fn apply(
+        &mut self,
+        node: Node,
+        pkg: &mut Package,
+        links: &Links,
+        pages: &mut [Value],
+        layout: usize,
+    ) -> Result<()> {
+        for (kind, dest) in [("header", &mut self.header), ("footer", &mut self.footer)] {
+            let tag = format!("{kind}Reference");
+            if let Some(reference) = node
+                .children()
+                .find(|n| named(*n, &tag) && attr(*n, "type") == Some("default"))
+            {
+                let (_, path) = attr(reference, "id")
+                    .and_then(|id| links.get(id))
+                    .filter(|(ty, _)| ty == kind)
+                    .ok_or("Missing header or footer")?;
+                let raw = pkg.part(path)?;
+                let doc = xml(&raw)?;
+                if doc
+                    .descendants()
+                    .any(|n| named(n, "drawing") || named(n, "tbl"))
+                {
+                    return Err("Complex header or footer needs compatibility preview".into());
+                }
+                *dest = paragraphs(doc.root_element(), 512)?.replace('\n', " ");
+                if dest.chars().count() > 80 {
+                    return Err("Header or footer exceeds 80 characters".into());
+                }
+            }
+        }
+        let (w, h) = slides::size(layout)?;
+        let margin = node
+            .children()
+            .find(|n| named(*n, "pgMar"))
+            .and_then(|n| attr(n, "left"))
+            .and_then(|n| n.parse::<u32>().ok())
+            .map(|m| {
+                [0.085, 0.055, 0.125]
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, r)| {
+                        ((m as f64 - w.min(h) as f64 * 20. * **r).abs() * 100.) as u64
+                    })
+                    .unwrap()
+                    .0
+            })
+            .unwrap_or_default();
+        for p in pages {
+            p["header"] = self.header.clone().into();
+            p["footer"] = self.footer.clone().into();
+            p["margin"] = margin.into();
+        }
+        Ok(())
+    }
 }

@@ -27,6 +27,8 @@ with TemporaryDirectory() as tmp:
     p.add_run(" after").bold = True
     doc.add_page_break()
     doc.add_paragraph("Next").add_run().add_picture(str(image), width=Pt(36))
+    doc.sections[0].header.paragraphs[0].text = "Title & π"
+    doc.sections[0].footer.paragraphs[0].text = "Original"
     doc.save(root / "input.docx")
     project = root / "edit.prism"
     convert("import", project, root / "input.docx")
@@ -34,12 +36,18 @@ with TemporaryDirectory() as tmp:
     first, second = data["pages"]
     assert first["body"] == "Before π [[image:1]] between & [[image:2]]** after**"
     assert second["body"] == "Next[[image:1]]"
+    assert first["header"] == second["header"] == "Title & π"
+    second.update(footer="Page two", margin=1)
     first["body"] = "Changed [[image:2]] middle [[image:1]] end"
     first["layers"][0]["w"] = 80
     project.write_text(json.dumps(data))
     dest = root / "result.docx"
     convert("export", dest, project)
     reopened = Document(dest)
+    assert len(reopened.sections) == 2
+    assert reopened.sections[0].footer.paragraphs[0].text == "Original"
+    assert reopened.sections[1].footer.paragraphs[0].text == "Page two"
+    assert reopened.sections[1].left_margin.pt < reopened.sections[0].left_margin.pt
     assert [s.width.pt for s in reopened.inline_shapes] == [108, 80, 36]
     assert reopened.paragraphs[0].text == "Changed  middle  end"
     with ZipFile(dest) as z:
@@ -47,6 +55,7 @@ with TemporaryDirectory() as tmp:
     convert("import", root / "again", dest)
     pages = json.loads((root / "again").read_bytes())["pages"]
     assert pages[0]["body"] == "Changed [[image:1]] middle [[image:2]] end"
+    assert pages[1]["margin"] == 1 and pages[1]["footer"] == "Page two"
     assert pages[1]["body"] == second["body"]
     with ZipFile(dest) as src, ZipFile(root / "external.docx", "w") as out:
         for name in src.namelist():

@@ -168,9 +168,6 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
         let value = escape(raw)?;
         match kind {
             0 => {
-                if index > 0 {
-                    body += r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#
-                }
                 body += &inline::document_page(
                     &mut w,
                     p,
@@ -179,6 +176,18 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                     &mut links,
                     &mut drawing_id,
                 )?;
+                let section = inline::section(
+                    &mut w,
+                    p,
+                    i,
+                    root["layout"].as_f64().unwrap_or_default() as usize,
+                    &mut links,
+                )?;
+                if i == pages.len() {
+                    body += &section;
+                } else {
+                    body += &format!("<w:p><w:pPr>{section}</w:pPr></w:p>");
+                }
             }
             1 => {
                 let layout = root["layout"].as_f64().unwrap_or(2.) as usize;
@@ -226,7 +235,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
             "word/document.xml",
             "wordprocessingml.document.main",
             format!(
-                r#"<w:document xmlns:wp="{NS}/drawingml/2006/wordprocessingDrawing" xmlns:a="{NS}/drawingml/2006/main" xmlns:pic="{NS}/drawingml/2006/picture" xmlns:r="{REL}" xmlns:w="{NS}/wordprocessingml/2006/main"><w:body>{body}<w:sectPr/></w:body></w:document>"#
+                r#"<w:document xmlns:wp="{NS}/drawingml/2006/wordprocessingDrawing" xmlns:a="{NS}/drawingml/2006/main" xmlns:pic="{NS}/drawingml/2006/picture" xmlns:r="{REL}" xmlns:w="{NS}/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#
             ),
         ),
         1 => {

@@ -82,3 +82,36 @@ pub(super) fn document_page(
     }
     Ok(out)
 }
+
+pub(super) fn section(
+    w: &mut PackageWriter,
+    p: &Value,
+    i: usize,
+    layout: usize,
+    rels: &mut String,
+) -> Result<String> {
+    let mut out = String::from("<w:sectPr>");
+    for (offset, kind, tag) in [(0, "header", "hdr"), (1, "footer", "ftr")] {
+        let value = p[kind].as_str().unwrap_or_default();
+        if value.chars().count() > 80 {
+            return Err("Header or footer exceeds 80 characters".into());
+        }
+        let id = 10000 + i * 2 + offset;
+        let path = format!("{kind}{i}.xml");
+        *rels += &link(id, kind, &path);
+        out += &format!(r#"<w:{kind}Reference w:type="default" r:id="rId{id}"/>"#);
+        let text = escape(value)?;
+        w.part(&format!("word/{path}"),&format!("wordprocessingml.{kind}"),&format!(r#"<w:{tag} xmlns:w="{NS}/wordprocessingml/2006/main"><w:p><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p></w:{tag}>"#))?;
+    }
+    let (width, height) = slides::size(layout)?;
+    let (width, height) = (width * 20, height * 20);
+    let ratio = [0.085, 0.055, 0.125]
+        .get(p["margin"].as_f64().unwrap_or_default() as usize)
+        .ok_or("Invalid document margin")?;
+    let m = (width.min(height) as f64 * ratio).round() as i64;
+    let edge = m / 2;
+    out += &format!(
+        r#"<w:pgSz w:w="{width}" w:h="{height}"/><w:pgMar w:top="{m}" w:right="{m}" w:bottom="{m}" w:left="{m}" w:header="{edge}" w:footer="{edge}" w:gutter="0"/></w:sectPr>"#
+    );
+    Ok(out)
+}

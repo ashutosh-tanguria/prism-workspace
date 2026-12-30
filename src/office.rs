@@ -155,7 +155,12 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     let mut pages = vec![];
     let kind = match node.tag_name().name() {
         "document" => {
-            let links = if node.descendants().any(|n| named(n, "drawing")) {
+            let links = if node.descendants().any(|n| {
+                matches!(
+                    n.tag_name().name(),
+                    "drawing" | "headerReference" | "footerReference"
+                )
+            }) {
                 pkg.links(main)?
             } else {
                 Links::new()
@@ -238,7 +243,9 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     if pages.is_empty() {
         return Err("No editable pages".into());
     }
-    let layout = if kind == 1 {
+    let layout = if kind == 0 {
+        word::layout(node)
+    } else if kind == 1 {
         slides::layout(node)
     } else {
         [0, 2, 4, 1][kind]
