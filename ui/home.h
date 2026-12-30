@@ -210,6 +210,95 @@ static void home_page(Shell *s, gboolean spaces) {
                         "home-row");
     }
 }
+#include "motion_math.h"
+// A frame-clock-driven indicator, not a continuously running animation.
+// GTK buttons retain their own semantics, focus and hit regions.
+typedef struct {
+    W *nav, *paint;
+    char *selected;
+    double top, bottom, from_top, from_bottom;
+    gint64 start;
+    guint tick;
+    int duration;
+    gboolean valid;
+} NavMotion;
+static void nav_motion_free(gpointer data) {
+    NavMotion *m = data; g_free(m->selected); g_free(m);
+}
+static gboolean nav_bounds(NavMotion *m, graphene_rect_t *r) {
+    for (W *w=CHILD(m->nav); w; w=NEXT(w))
+        if (m->selected && EQ(m->selected,g_object_get_data(G_OBJECT(w),"act")))
+            return gtk_widget_compute_bounds(w,m->paint,r) && r->size.height>0;
+    return FALSE;
+}
+static gboolean nav_frame(W *w, GdkFrameClock *clock, gpointer data) {
+    NavMotion *m=data; graphene_rect_t r;
+    if (!nav_bounds(m,&r) || !gtk_widget_get_mapped(w)) { m->tick=0; m->valid=FALSE; return G_SOURCE_REMOVE; }
+    gint64 now=gdk_frame_clock_get_frame_time(clock);
+    if (!m->start) m->start=now;
+    double progress=(now-m->start)/(1000.*MAX(1,m->duration));
+    prism_motion_edges(m->from_top,m->from_bottom,r.origin.y,r.origin.y+r.size.height,progress,&m->top,&m->bottom);
+    gtk_widget_queue_draw(w);
+    if (progress>=1) { m->tick=0; return G_SOURCE_REMOVE; }
+    return G_SOURCE_CONTINUE;
+}
+static void nav_paint(GtkDrawingArea *area, cairo_t *c, int width, int height, gpointer data) {
+    NavMotion *m=data; graphene_rect_t r;
+    if (!nav_bounds(m,&r)) { m->valid=FALSE; return; }
+    if (!m->tick) { m->top=r.origin.y; m->bottom=m->top+r.size.height; }
+    m->valid=TRUE;
+    GdkRGBA color; if (!gdk_rgba_parse(&color,active.accent)) return;
+    double x=r.origin.x+2,y=m->top+2,w=r.size.width-4,h=m->bottom-m->top-4;
+    if (w<=0 || h<=0) return;
+    double radius=MIN(10.,MIN(w,h)/2.);
+    cairo_new_sub_path(c);
+    cairo_arc(c,x+w-radius,y+radius,radius,-G_PI_2,0);
+    cairo_arc(c,x+w-radius,y+h-radius,radius,0,G_PI_2);
+    cairo_arc(c,x+radius,y+h-radius,radius,G_PI_2,G_PI);
+    cairo_arc(c,x+radius,y+radius,radius,G_PI,3*G_PI_2);
+    cairo_close_path(c);
+    cairo_set_source_rgba(c,color.red,color.green,color.blue,.105); cairo_fill_preserve(c);
+    cairo_set_source_rgba(c,color.red,color.green,color.blue,.35); cairo_set_line_width(c,1); cairo_stroke(c);
+    // A compact leading rail emphasizes selection without competing with the label.
+    cairo_set_source_rgba(c,color.red,color.green,color.blue,.95);
+    cairo_set_line_width(c,2.5); cairo_set_line_cap(c,CAIRO_LINE_CAP_ROUND);
+    cairo_move_to(c,x+2,y+MIN(8.,h/3)); cairo_line_to(c,x+2,y+h-MIN(8.,h/3)); cairo_stroke(c);
+}
+static W *nav_container(Shell *s) {
+    W *overlay=gtk_overlay_new();
+    s->nav=box(1,2); cl(s->nav,"fluid-nav");
+    gtk_overlay_set_child(GTK_OVERLAY(overlay),s->nav);
+    W *paint=gtk_drawing_area_new();
+    gtk_widget_set_can_target(paint,FALSE);
+    gtk_widget_set_halign(paint,GTK_ALIGN_FILL); gtk_widget_set_valign(paint,GTK_ALIGN_FILL);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay),paint);
+    NavMotion *m=g_new0(NavMotion,1); m->nav=s->nav; m->paint=paint;
+    g_object_set_data_full(G_OBJECT(paint),"nav-motion",m,nav_motion_free);
+    g_object_set_data(G_OBJECT(s->nav),"nav-motion",m);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(paint),nav_paint,m,NULL);
+    return overlay;
+}
+static void nav_select(Shell *s,const char *id,gboolean animate) {
+    NavMotion *m=g_object_get_data(G_OBJECT(s->nav),"nav-motion");
+    if (!m) return;
+    gboolean changed=!EQ(m->selected,id);
+    if (m->tick && (changed || !animate)) { gtk_widget_remove_tick_callback(m->paint,m->tick); m->tick=0; }
+    if (changed) { g_free(m->selected); m->selected=g_strdup(id); }
+    gboolean found=FALSE;
+    for (W *w=CHILD(s->nav); w; w=NEXT(w)) {
+        gboolean selected=EQ(id,g_object_get_data(G_OBJECT(w),"act"));
+        if (selected) { cl(w,"chosen"); found=TRUE; }
+        else gtk_widget_remove_css_class(w,"chosen");
+    }
+    m->duration=CLAMP(pref("speed",160),0,300);
+    if (found && changed && animate && m->valid && pref("motion",1) && m->duration>0 &&
+        gtk_widget_get_mapped(m->paint)) {
+        m->from_top=m->top; m->from_bottom=m->bottom; m->start=0;
+        m->tick=gtk_widget_add_tick_callback(m->paint,nav_frame,m,NULL);
+    }
+    if (!found) m->valid=FALSE;
+    gtk_widget_queue_draw(m->paint);
+}
 static void page_view(Shell *s, const char *id) {
     if (!s->stack)
         return;
@@ -220,13 +309,7 @@ static void page_view(Shell *s, const char *id) {
     if (EQ(id, "Home") || EQ(id, "Spaces"))
         home_page(s, EQ(id, "Spaces"));
     gtk_stack_set_visible_child_name(GTK_STACK(s->stack), EQ(id, "Spaces") ? "Home" : id);
-    for (W *w = CHILD(s->nav); w; w = NEXT(w)) {
-        const char *a = g_object_get_data(G_OBJECT(w), "act");
-        if (EQ(a, id))
-            cl(w, "chosen");
-        else
-            gtk_widget_remove_css_class(w, "chosen");
-    }
+    nav_select(s,id,TRUE);
     gtk_widget_set_visible(s->info, EQ(id, "Tabs") && !s->zen && !(s->panels & 2));
 }
 static void sidebar(Shell *s) {
@@ -240,9 +323,10 @@ static void sidebar(Shell *s) {
         if (rail)
             cl(w, "railbutton");
         gtk_widget_set_tooltip_text(w, names[i]);
-        if (EQ(names[i], gtk_stack_get_visible_child_name(GTK_STACK(s->stack))))
-            cl(w, "chosen");
     }
+    NavMotion *motion=g_object_get_data(G_OBJECT(s->nav),"nav-motion");
+    const char *selected=motion&&motion->selected?motion->selected:gtk_stack_get_visible_child_name(GTK_STACK(s->stack));
+    nav_select(s,selected?selected:"Home",FALSE);
     gtk_widget_set_visible(s->sections, !rail);
     gtk_widget_set_visible(s->foot, !rail);
     if (rail)

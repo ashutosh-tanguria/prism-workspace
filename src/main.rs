@@ -270,14 +270,100 @@ fn worker(a: &[String]) -> Result<()> {
             }
             fs::write(out, info.stdout)?;
         }
-        "render" | "mini" => {
+        "geometry" => {
+            // Poppler reports actual rotated page dimensions. Keep output locale-independent.
+            let info = Command::new("pdfinfo")
+                .env("LC_ALL", "C")
+                .arg(src)
+                .output()?;
+            if !info.status.success() {
+                return Err("Unable to read PDF geometry".into());
+            }
+            let summary = String::from_utf8_lossy(&info.stdout);
+            let count: u32 = summary
+                .lines()
+                .find_map(|line| {
+                    line.strip_prefix("Pages:")
+                        .and_then(|n| n.trim().parse().ok())
+                })
+                .ok_or("Missing page count")?;
+            if count == 0 || count > 100_000 {
+                return Err("Unsupported page count".into());
+            }
+            let mut output = writer()?;
+            writeln!(output, "{count}")?;
+            let pages = Command::new("pdfinfo")
+                .env("LC_ALL", "C")
+                .args(["-f", "1", "-l", &count.to_string(), src])
+                .output()?;
+            if pages.status.success() {
+                use std::collections::BTreeMap;
+                let mut sizes = BTreeMap::<u32, (f64, f64)>::new();
+                let mut rotations = BTreeMap::<u32, i32>::new();
+                for line in String::from_utf8_lossy(&pages.stdout).lines() {
+                    let mut parts = line.split_whitespace();
+                    if parts.next() != Some("Page") {
+                        continue;
+                    }
+                    let Some(page) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
+                        continue;
+                    };
+                    if page == 0 || page > count {
+                        continue;
+                    }
+                    match parts.next() {
+                        Some("rot:") => {
+                            if let Some(rot) = parts.next().and_then(|s| s.parse::<i32>().ok()) {
+                                rotations.insert(page, rot);
+                            }
+                        }
+                        Some("size:") => {
+                            let Some(w) = parts.next().and_then(|s| s.parse::<f64>().ok()) else {
+                                continue;
+                            };
+                            if parts.next() != Some("x") {
+                                continue;
+                            }
+                            let Some(h) = parts.next().and_then(|s| s.parse::<f64>().ok()) else {
+                                continue;
+                            };
+                            if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 {
+                                sizes.insert(page, (w, h));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for (page, (mut w, mut h)) in sizes {
+                    if rotations
+                        .get(&page)
+                        .is_some_and(|rot| rot.rem_euclid(180) == 90)
+                    {
+                        std::mem::swap(&mut w, &mut h);
+                    }
+                    writeln!(output, "{page} {w} {h}")?;
+                }
+            }
+        }
+        "render" | "flow-render" | "mini" | "space-mini" => {
             let p = arg.parse::<u32>()?.to_string();
+            let resolution = if op == "flow-render" {
+                a.get(4)
+                    .and_then(|n| n.parse::<u32>().ok())
+                    .unwrap_or(1200)
+                    .clamp(190, 2400)
+                    .to_string()
+            } else if matches!(op, "mini" | "space-mini") {
+                "190".into()
+            } else {
+                "1800".into()
+            };
             run(Command::new("pdftocairo")
                 .args([
                     "-png",
                     "-singlefile",
                     "-scale-to",
-                    if op == "mini" { "190" } else { "1800" },
+                    &resolution,
                     "-f",
                     &p,
                     "-l",
@@ -306,7 +392,7 @@ fn worker(a: &[String]) -> Result<()> {
             "-y",
             out,
         ]))?,
-        "office" => {
+        "office" | "space-office" => {
             let ext = file
                 .extension()
                 .and_then(|x| x.to_str())
@@ -328,8 +414,16 @@ fn worker(a: &[String]) -> Result<()> {
             ) {
                 return Err("Unsupported Office type".into());
             }
+            // Never fall back to unsandboxed Office execution.
+            let engine = ["/usr/bin/libreoffice", "/usr/bin/soffice"]
+                .into_iter()
+                .find(|p| Path::new(p).is_file())
+                .ok_or("Office engine missing. Install libreoffice-writer, libreoffice-calc and libreoffice-impress using your package manager, then reopen the file.")?;
+            if !Path::new("/usr/bin/bwrap").is_file() {
+                return Err("Office sandbox missing. Install bubblewrap, then retry.".into());
+            }
             let dir = tempfile::tempdir()?;
-            run(Command::new("bwrap").args([
+            run(Command::new("/usr/bin/bwrap").args([
                 "--unshare-all",
                 "--die-with-parent",
                 "--clearenv",
@@ -366,7 +460,7 @@ fn worker(a: &[String]) -> Result<()> {
                 "--ro-bind",
                 src,
                 &format!("/input.{ext}"),
-                "/usr/bin/libreoffice",
+                engine,
                 "--headless",
                 "--convert-to",
                 "pdf",
@@ -378,11 +472,33 @@ fn worker(a: &[String]) -> Result<()> {
             if !pdf.symlink_metadata()?.is_file() {
                 return Err("Invalid conversion".into());
             }
-            std::io::copy(&mut File::open(pdf)?, &mut writer()?)?;
+            if op == "space-office" {
+                // Preview only, using the very same isolated Office conversion path.
+                run(Command::new("pdftocairo")
+                    .args([
+                        "-png",
+                        "-singlefile",
+                        "-scale-to",
+                        "320",
+                        "-f",
+                        "1",
+                        "-l",
+                        "1",
+                    ])
+                    .arg(&pdf)
+                    .arg("-")
+                    .stdout(writer()?))?;
+            } else {
+                std::io::copy(&mut File::open(pdf)?, &mut writer()?)?;
+            }
         }
-        "images-pdf" | "png" | "jpeg" | "rotate-image" | "thumbnail" | "list" | "flip" => {
+        "images-pdf" | "png" | "jpeg" | "rotate-image" | "thumbnail" | "space-thumb" | "list"
+        | "flip" => {
             let mut args = a.to_vec();
             args[1] = out.into();
+            if op == "space-thumb" {
+                args[0] = "thumbnail".into();
+            }
             if native(&args, false) != 0 {
                 return Err("Invalid or unsupported input".into());
             }

@@ -487,6 +487,7 @@ static gboolean closing(W *w, Shell *s) {
     GtkNotebook *n = GTK_NOTEBOOK(s->tabs);
     for (int i = 0; i < gtk_notebook_get_n_pages(n); i++) {
         Doc *d = g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(n, i)), "doc");
+        flow_flush(d);
         if (d->dirty) {
             gtk_notebook_set_current_page(n, i);
             msg(s, "Unsaved changes • Ctrl+S to save or Ctrl+K → Discard changes");
@@ -564,7 +565,7 @@ static Shell *window(void) {
     gtk_paned_set_start_child(GTK_PANED(split), side);
     gtk_paned_set_resize_start_child(GTK_PANED(split), FALSE);
     gtk_paned_set_shrink_start_child(GTK_PANED(split), FALSE);
-    APP(side, s->nav = box(1, 2));
+    APP(side, nav_container(s));
     W *sections = s->sections = box(1, 5);
     APP(side, sections);
     APP(sections, cl(gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), "spacer"));
@@ -599,6 +600,8 @@ static Shell *window(void) {
     W *r = box(0, 2);
     gtk_paned_set_end_child(GTK_PANED(split), r);
     s->stack = gtk_stack_new();
+    gtk_stack_set_transition_type(GTK_STACK(s->stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+    gtk_stack_set_transition_duration(GTK_STACK(s->stack), pref("motion", 1) ? CLAMP(pref("speed", 160), 0, 300) : 0);
     APP(r, wide(pad(s->stack, 9)));
     gtk_stack_set_hhomogeneous(GTK_STACK(s->stack), FALSE);
     gtk_stack_set_vhomogeneous(GTK_STACK(s->stack), FALSE);

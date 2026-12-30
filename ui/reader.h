@@ -76,6 +76,78 @@ static void reader_mask(W *w, gboolean hide) {
             gtk_widget_set_visible(w, saved == 2);
     }
 }
+// File arrows follow a naturally sorted gallery in the current file's directory.
+// The initial tab and pinned tabs are retained; transient gallery tabs are replaced.
+static gboolean reader_file_type(const char *name, gboolean images) {
+    S(low) = g_ascii_strdown(name, -1);
+    return images ? g_regex_match_simple("\\.(png|jpe?g|webp|gif|bmp|tiff?|svg|ico|avif|heic)$", low, 0, 0)
+                  : g_regex_match_simple("\\.(pdf|pptx?|docx?|xlsx?|od[pts]|rtf)$", low, 0, 0);
+}
+static gint gallery_compare(gconstpointer a, gconstpointer b) {
+    const char *x = *(char *const *)a, *y = *(char *const *)b;
+    S(kx) = g_utf8_collate_key_for_filename(x, -1);
+    S(ky) = g_utf8_collate_key_for_filename(y, -1);
+    return strcmp(kx, ky);
+}
+static gboolean gallery_step(Doc *d, int dir) {
+    if (!d || !d->pic || !g_path_is_absolute(d->path)) return FALSE;
+    gboolean images = EQ(d->kind, "Image");
+    S(folder_path) = g_path_get_dirname(d->path);
+    S(name) = g_path_get_basename(d->path);
+    GDir *folder = g_dir_open(folder_path, 0, NULL);
+    if (!folder) return FALSE;
+    GPtrArray *items = g_ptr_array_new_with_free_func(g_free);
+    const char *file;
+    int scanned = 0;
+    while ((file = g_dir_read_name(folder)) && scanned++ < 10000) {
+        if (!g_utf8_validate(file, -1, NULL) || !reader_file_type(file, images)) continue;
+        if (file[0] == '.' && name[0] != '.') continue;
+        S(path) = g_build_filename(folder_path, file, NULL);
+        if (g_file_test(path, G_FILE_TEST_IS_REGULAR)) g_ptr_array_add(items, g_strdup(file));
+    }
+    g_dir_close(folder);
+    g_ptr_array_sort(items, gallery_compare);
+    S(next) = NULL;
+    for (int i = 0; i < (int)items->len; i++) {
+        if (EQ(name, g_ptr_array_index(items, i)) && i + dir >= 0 && i + dir < (int)items->len) {
+            next = g_build_filename(folder_path, g_ptr_array_index(items, i + dir), NULL);
+            break;
+        }
+    }
+    g_ptr_array_unref(items);
+    if (!next) { msg(d->s, dir < 0 ? "First file in gallery" : "Last file in gallery"); return TRUE; }
+    Shell *s = d->s;
+    GtkNotebook *tabs = GTK_NOTEBOOK(s->tabs);
+    gboolean reused = FALSE;
+    for (int i = 0; i < gtk_notebook_get_n_pages(tabs); i++) {
+        Doc *other = g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(tabs, i)), "doc");
+        if (other && EQ(other->path, next)) { gtk_notebook_set_current_page(tabs, i); reused = TRUE; break; }
+    }
+    if (!reused) {
+        open_path(s, next);
+        Doc *active = current(s);
+        if (active && active != d) active->gallery = TRUE;
+    }
+    Doc *active = current(s);
+    if (active && active != d) {
+        if (d->gallery && !d->pin && !d->dirty) close_doc(NULL, d);
+        Flow *f = active->flow;
+        if (f && f->columns) gtk_widget_grab_focus(f->area);
+        else if (active->scroll) gtk_widget_grab_focus(active->scroll);
+    }
+    return TRUE;
+}
+static gboolean reader_navigation_focus(Shell *s, Doc *d) {
+    W *focus = gtk_window_get_focus(GTK_WINDOW(s->win));
+    for (W *w = focus; w; w = gtk_widget_get_parent(w)) {
+        if (GTK_IS_EDITABLE(w) || GTK_IS_TEXT_VIEW(w) || GTK_IS_DROP_DOWN(w) ||
+            GTK_IS_RANGE(w) || GTK_IS_LIST_VIEW(w) || GTK_IS_POPOVER(w)) return FALSE;
+        if (w == d->root) break;
+    }
+    if (focus && focus != d->root && !gtk_widget_is_ancestor(focus, d->root)) return FALSE;
+    if (d->ink && gtk_widget_get_visible(((Ink *)d->ink)->palette)) return FALSE;
+    return TRUE;
+}
 static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
     Doc *d = current(s);
     if (s->quick)
@@ -142,14 +214,19 @@ static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
         gtk_widget_grab_focus(CHILD(s->island));
         return TRUE;
     }
-    if (d->pic && (m & GDK_CONTROL_MASK) &&
-        (k == GDK_KEY_equal || k == GDK_KEY_plus || k == GDK_KEY_minus || k == GDK_KEY_0)) {
+    if (d->pic && reader_navigation_focus(s, d) && !(m & GDK_ALT_MASK) &&
+        (k == GDK_KEY_equal || k == GDK_KEY_plus || k == GDK_KEY_minus ||
+         ((m & GDK_CONTROL_MASK) && k == GDK_KEY_0))) {
         zoom_step(d, k == GDK_KEY_minus ? -1 : k == GDK_KEY_0 ? 0 : 1);
         return TRUE;
     }
-    if (d->pdf && (k == GDK_KEY_Page_Up || k == GDK_KEY_Page_Down)) {
-        action(s, k == GDK_KEY_Page_Up ? "Previous page" : "Next page");
-        return TRUE;
+    if (!(m & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK)) && reader_navigation_focus(s, d)) {
+        if (d->pdf && (k == GDK_KEY_Page_Up || k == GDK_KEY_Page_Down || k == GDK_KEY_Up || k == GDK_KEY_Down)) {
+            turn_page(d, k == GDK_KEY_Page_Up || k == GDK_KEY_Up ? -1 : 1);
+            return TRUE;
+        }
+        if (d->pic && (k == GDK_KEY_Left || k == GDK_KEY_Right))
+            return gallery_step(d, k == GDK_KEY_Left ? -1 : 1);
     }
     return FALSE;
 }

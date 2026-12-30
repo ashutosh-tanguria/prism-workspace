@@ -94,6 +94,7 @@ static void free_doc(void *x) {
         g_hash_table_unref(d->cache);
     g_free(d);
 }
+static void flow_flush(Doc *);
 static void close_doc(W *w, Doc *d) {
     if (d->pin) {
         msg(d->s, "Unpin this tab first");
@@ -105,6 +106,7 @@ static void close_doc(W *w, Doc *d) {
     }
     if (d->s->quick == d)
         d->s->quick = NULL;
+    flow_flush(d);
     cancel(d->s, d);
     if (pref("history", 1))
         put("closed", d->path);
@@ -267,8 +269,16 @@ static void show_pic(Doc *d, const char *path) {
     }
     ink_read(d);
     if (d->pdf && d->cache && !g_hash_table_contains(d->cache, GINT_TO_POINTER(d->number))) {
-        if (g_hash_table_size(d->cache) >= 6)
-            g_hash_table_remove_all(d->cache);
+        if (g_hash_table_size(d->cache) >= 12) {
+            // Evict a single distant page; retain the rest of the working set.
+            GHashTableIter iter; gpointer key, victim = NULL; int distance = -1;
+            g_hash_table_iter_init(&iter, d->cache);
+            while (g_hash_table_iter_next(&iter, &key, NULL)) {
+                int gap = abs(GPOINTER_TO_INT(key) - d->number);
+                if (gap > distance) { distance = gap; victim = key; }
+            }
+            if (victim) g_hash_table_remove(d->cache, victim);
+        }
         g_hash_table_insert(d->cache, GINT_TO_POINTER(d->number), g_strdup(path));
     }
     if (d->pdf) {
@@ -277,6 +287,7 @@ static void show_pic(Doc *d, const char *path) {
         if (current(d->s) == d)
             gtk_label_set_text(GTK_LABEL(d->s->folio), t);
     }
+    flow_default(d);
 }
 static void delete_cache(void *data) {
     g_unlink(data);
@@ -295,20 +306,30 @@ static void render(Doc *d) {
     const char *cached = g_hash_table_lookup(d->cache, GINT_TO_POINTER(d->number));
     if (cached) {
         show_pic(d, cached);
+        if (!d->count) {
+            S(count) = scratch("count");
+            job(d->s, d, "geometry", count, (char *[]){d->pdf, NULL}, page_count);
+        }
         return;
     }
     S(out) = scratch("png");
     S(n) = F("%d", d->number);
     job(d->s, d, "render", out, (char *[]){d->pdf, n, NULL}, show_pic);
+    if (!d->count) {
+        S(count) = scratch("count");
+        job(d->s, d, "geometry", count, (char *[]){d->pdf, NULL}, page_count);
+    }
 }
 static void office_ready(Doc *d, const char *path) {
+    g_free(d->pdf);
     d->pdf = g_strdup(path);
+    if (d->engine_error) gtk_widget_hide(d->engine_error);
     render(d);
 }
 static void turn_page(Doc *d, int dir) {
     Flow *f = d->flow;
     if (f && f->columns) {
-        flow_move(f, floor(f->row) + dir, 0);
+        flow_jump(f, d->number + dir);
         return;
     }
     int n = d->number + dir;
@@ -325,6 +346,14 @@ static void reset_selection(Doc *d) {
     PdfText *t = d->text;
     if (t && t->first >= 0 && word(t, t->first)->page != d->number)
         pdf_clear(t);
+}
+static void office_retry(W *w, Doc *d) {
+    if (d->pdf) return;
+    if (d->engine_error) gtk_widget_hide(d->engine_error);
+    cancel(d->s, d);
+    d->serial = ++sequence;
+    S(out) = scratch("pdf");
+    job(d->s, d, "office", out, (char *[]){d->path, NULL}, office_ready);
 }
 static void picture(Doc *d) {
     W *b = d->bar;
@@ -352,6 +381,8 @@ static void picture(Doc *d) {
     d->pic = gtk_picture_new();
     gtk_picture_set_content_fit(GTK_PICTURE(d->pic), GTK_CONTENT_FIT_CONTAIN);
     d->scroll = cl(scroll(pad(d->surface = ink_overlay(d), d->s->zen ? 0 : 14)), "paper");
+    gtk_widget_set_focusable(d->scroll, TRUE);
+    single_gestures(d);
     reader_options(b, d->s, pdf);
     ON(gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(d->scroll)), "notify::page-size",
        resized_reader, d);
@@ -368,9 +399,17 @@ static void picture(Doc *d) {
         pdf_attach(d, frame);
         flow_attach(d, r, frame);
     }
+    gtk_widget_grab_focus(d->scroll);
     if (EQ(d->kind, "Office")) {
-        S(out) = scratch("pdf");
-        job(d->s, d, "office", out, (char *[]){d->path, NULL}, office_ready);
+        W *notice = d->engine_error = cl(pad(box(1, 8), 12), "glass");
+        gtk_box_insert_child_after(BOX(d->root), notice, d->bar);
+        W *hint = label("Office preview unavailable. Install or repair LibreOffice and Bubblewrap using your package manager, then retry. Your original file is unchanged.");
+        gtk_label_set_ellipsize(GTK_LABEL(hint), PANGO_ELLIPSIZE_NONE);
+        gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
+        APP(notice, hint);
+        btn(notice, NULL, "Retry Office preview", office_retry, d);
+        gtk_widget_hide(notice);
+        office_retry(NULL, d);
     } else if (pdf) {
         d->pdf = g_strdup(d->path);
         if (pref("history", 1)) {
@@ -378,8 +417,6 @@ static void picture(Doc *d) {
             d->number = MAX(1, pref(k, 1));
         }
         render(d);
-        S(count) = scratch("count");
-        job(d->s, d, "count", count, (char *[]){d->path, NULL}, page_count);
     } else {
         S(out) = scratch("png");
         job(d->s, d, "png", out, (char *[]){d->path, "3200", NULL}, show_pic);

@@ -99,6 +99,8 @@ static void style(void) {
         Shell *s = g_object_get_data(l->data, "shell");
         if (!s)
             continue;
+        if (s->stack) gtk_stack_set_transition_duration(GTK_STACK(s->stack),
+            pref("motion", 1) ? CLAMP(pref("speed", 160), 0, 300) : 0);
         for (int k = 0; k < gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs)); k++) {
             Doc *d =
                 g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(GTK_NOTEBOOK(s->tabs), k)), "doc");
@@ -108,7 +110,7 @@ static void style(void) {
                                                        gtk_source_style_scheme_manager_get_default(),
                                                        p.dark ? "Adwaita-dark" : "Adwaita"));
             if (d->board)
-                gtk_widget_queue_draw(d->root);
+                board_refresh_style(d);
         }
     }
 }

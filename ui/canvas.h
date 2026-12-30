@@ -11,15 +11,47 @@ typedef struct json_object J;
 #define push json_object_array_add
 #define encode(o) json_object_to_json_string_ext(o, JSON_C_TO_STRING_PLAIN)
 typedef struct {
+    GdkPixbuf *image;
+    char *path, *pending;
+    gint64 stamp, size;
+    guint64 used;
+    gboolean failed;
+} BoardPreview;
+#define BOARD_PREVIEW_LIMIT 32
+#define BOARD_HISTORY_BYTES (8u * 1024u * 1024u)
+typedef struct {
     Doc *d;
     J *root, *nodes, *item;
     double x, y, z, ox, oy;
     W *area, *note, *pen, *eraser, *connect, *marker;
     J *first;
     GQueue undo, redo;
+    BoardPreview previews[BOARD_PREVIEW_LIMIT];
+    guint64 preview_clock;
+    guint preview_tick;
+    gboolean preview_busy, appearance_set, dark, dots;
 } Board;
+static void board_preview_clear(BoardPreview *p) {
+    g_clear_object(&p->image);
+    g_free(p->path); g_free(p->pending);
+    *p = (BoardPreview){0};
+}
+static void board_schedule_previews(Board *b);
+static void board_history_push(GQueue *q, const char *value) {
+    gsize bytes = strlen(value) + 1;
+    if (bytes > BOARD_HISTORY_BYTES) { g_queue_clear_full(q, g_free); return; }
+    g_queue_push_head(q, g_strdup(value));
+    gsize total = 0;
+    for (GList *l = q->head; l; l = l->next) total += strlen(l->data) + 1;
+    while (q->length > 32 || total > BOARD_HISTORY_BYTES) {
+        char *old = g_queue_pop_tail(q);
+        total -= strlen(old) + 1; g_free(old);
+    }
+}
 static void board_free(void *p) {
     Board *b = p;
+    if (b->preview_tick) g_source_remove(b->preview_tick);
+    for (int j = 0; j < BOARD_PREVIEW_LIMIT; j++) board_preview_clear(&b->previews[j]);
     json_object_put(b->root);
     g_queue_clear_full(&b->undo, g_free);
     g_queue_clear_full(&b->redo, g_free);
@@ -29,11 +61,10 @@ static void persist(Board *b) {
     if (!put(b->d->path, encode(b->root)))
         msg(b->d->s, "Board save failed • check available storage");
     gtk_widget_queue_draw(b->area);
+    board_schedule_previews(b);
 }
 static void checkpoint(Board *b) {
-    g_queue_push_head(&b->undo, g_strdup(encode(b->root)));
-    if (b->undo.length > 32)
-        g_free(g_queue_pop_tail(&b->undo));
+    board_history_push(&b->undo, encode(b->root));
     g_queue_clear_full(&b->redo, g_free);
 }
 static void history(W *w, Board *b) {
@@ -42,7 +73,7 @@ static void history(W *w, Board *b) {
     S(t) = g_queue_pop_head(q);
     if (!t)
         return;
-    g_queue_push_head(undo ? &b->redo : &b->undo, g_strdup(encode(b->root)));
+    board_history_push(undo ? &b->redo : &b->undo, encode(b->root));
     json_object_put(b->root);
     b->root = json_tokener_parse(t);
     b->nodes = field(b->root, "nodes");
@@ -58,7 +89,7 @@ static void add_card(Doc *d, const char *p, double x, double y) {
     setj(n, "x", jd(x / b->z - b->x));
     setj(n, "y", jd(y / b->z - b->y));
     setj(n, "width", jd(215));
-    setj(n, "height", jd(112));
+    setj(n, "height", jd(p ? 184 : 112));
     setj(n, "type", js(p ? "file" : "text"));
     if (p)
         setj(n, "file", js(p));
@@ -66,6 +97,31 @@ static void add_card(Doc *d, const char *p, double x, double y) {
         setj(n, "text", js(TXT(b->note)));
     push(b->nodes, n);
     persist(b);
+}
+typedef struct { GWeakRef owner; } BoardPicker;
+static void board_pick_done(GtkNativeDialog *dialog, int response, BoardPicker *picker) {
+    g_autoptr(GObject) owner = g_weak_ref_get(&picker->owner);
+    Board *b = owner ? g_object_get_data(owner, "board") : NULL;
+    if (b && response == GTK_RESPONSE_ACCEPT) {
+        g_autoptr(GListModel) files = gtk_file_chooser_get_files(GTK_FILE_CHOOSER(dialog));
+        guint n = MIN(64, g_list_model_get_n_items(files));
+        for (guint j = 0; j < n; j++) {
+            g_autoptr(GFile) file = g_list_model_get_item(files, j);
+            S(path) = g_file_get_path(file);
+            if (path) add_card(b->d, path, 40 + (j % 3) * 235 * b->z, 40 + (j / 3) * 204 * b->z);
+        }
+        msg(b->d->s, "Linked files • double-click a card to open");
+    }
+    g_weak_ref_clear(&picker->owner); g_free(picker); g_object_unref(dialog);
+}
+static void board_pick(W *w, Board *b) {
+    GtkFileChooserNative *picker = gtk_file_chooser_native_new("Add files to Space",
+        GTK_WINDOW(b->d->s->win), GTK_FILE_CHOOSER_ACTION_OPEN, "Add files", "Cancel");
+    gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(picker), TRUE);
+    BoardPicker *data = g_new0(BoardPicker, 1);
+    g_weak_ref_init(&data->owner, b->d->root);
+    ON(picker, "response", board_pick_done, data);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(picker));
 }
 static void add_note(W *w, Board *b) {
     if (*TXT(b->note)) {
@@ -81,17 +137,105 @@ static void rounded(cairo_t *c, double x, double y, double w, double h) {
     cairo_arc(c, x + 13, y + 13, 13, G_PI, 3 * G_PI_2);
     cairo_close_path(c);
 }
+static double card_width(J *n) { double w = val(n, "width"); return w >= 100 && w <= 2000 ? w : 215; }
+static double card_height(J *n) { double h = val(n, "height"); return h >= 80 && h <= 2000 ? h : 112; }
+static BoardPreview *board_preview(Board *b, const char *path) {
+    for (int i = 0; i < BOARD_PREVIEW_LIMIT; i++) {
+        BoardPreview *p = &b->previews[i];
+        if (p->path && EQ(p->path, path)) { p->used = ++b->preview_clock; return p; }
+    }
+    return NULL;
+}
+static void board_preview_ready(Doc *d, const char *out) {
+    Board *b = d->board;
+    if (!b) { g_unlink(out); return; }
+    b->preview_busy = FALSE;
+    for (int j = 0; j < BOARD_PREVIEW_LIMIT; j++) {
+        BoardPreview *p = &b->previews[j];
+        if (!p->pending || !EQ(p->pending, out)) continue;
+        g_clear_pointer(&p->pending, g_free);
+        // Only small worker-generated PNG previews are decoded on the UI thread.
+        GStatBuf st;
+        if (!g_stat(out, &st) && st.st_size > 0 && st.st_size <= 2 * 1024 * 1024)
+            p->image = gdk_pixbuf_new_from_file_at_scale(out, 320, 320, TRUE, NULL);
+        p->failed = !p->image;
+        break;
+    }
+    g_unlink(out);
+    gtk_widget_queue_draw(b->area);
+    board_schedule_previews(b);
+}
+static gboolean board_preview_load(gpointer data) {
+    Board *b = data; b->preview_tick = 0;
+    if (b->preview_busy || !gtk_widget_get_mapped(b->area) || b->z < .5) return G_SOURCE_REMOVE;
+    double vw = gtk_widget_get_width(b->area) / b->z, vh = gtk_widget_get_height(b->area) / b->z;
+    int eligible=0;
+    for (size_t i = 0; i < len(b->nodes) && eligible < BOARD_PREVIEW_LIMIT; i++) {
+        J *n = at(b->nodes, i); const char *path = str(n, "file");
+        if (!path || val(n,"x")+b->x+card_width(n)<0 ||
+            val(n,"y")+b->y+card_height(n)<0 || val(n,"x")+b->x>vw || val(n,"y")+b->y>vh) continue;
+        S(mime) = g_content_type_guess(path, NULL, 0, NULL);
+        gboolean pdf = EQ(mime,"application/pdf");
+        S(ext)=g_ascii_strdown(strrchr(path,'.')?:"",-1);
+        gboolean office=EQ(ext,".ppt")||EQ(ext,".pptx")||EQ(ext,".odp")||EQ(ext,".doc")||
+            EQ(ext,".docx")||EQ(ext,".odt")||EQ(ext,".xls")||EQ(ext,".xlsx")||EQ(ext,".ods");
+        if (office && (!g_file_test("/usr/bin/bwrap",G_FILE_TEST_IS_EXECUTABLE) ||
+            (!g_file_test("/usr/bin/libreoffice",G_FILE_TEST_IS_EXECUTABLE) &&
+             !g_file_test("/usr/bin/soffice",G_FILE_TEST_IS_EXECUTABLE)))) continue;
+        if (!pdf && !office && !g_str_has_prefix(mime,"image/")) continue;
+        GStatBuf st;
+        if (g_stat(path,&st) || !S_ISREG(st.st_mode)) continue;
+        eligible++;
+        BoardPreview *p = board_preview(b,path);
+        if (p && p->stamp == st.st_mtime && p->size == st.st_size) continue;
+        if (!p) {
+            for (int j=0;j<BOARD_PREVIEW_LIMIT;j++) {
+                BoardPreview *q=&b->previews[j];
+                if (!q->pending && (!p || q->used<p->used)) p=q;
+            }
+        }
+        if (!p) break;
+        board_preview_clear(p); p->path=g_strdup(path); p->stamp=st.st_mtime; p->size=st.st_size;
+        p->used=++b->preview_clock; p->pending=scratch("png"); b->preview_busy=TRUE;
+        job(b->d->s,b->d,pdf?"space-mini":office?"space-office":"space-thumb",p->pending,(char *[]){p->path,NULL},board_preview_ready);
+        break;
+    }
+    return G_SOURCE_REMOVE;
+}
+static void board_schedule_previews(Board *b) {
+    if (b->preview_busy) {
+        for (int j=0;j<BOARD_PREVIEW_LIMIT;j++) {
+            BoardPreview *p=&b->previews[j];
+            if (p->pending && !preview_job_active(p->pending)) {
+                g_clear_pointer(&p->pending,g_free); p->failed=TRUE; b->preview_busy=FALSE;
+            }
+        }
+    }
+    if (b->area && !b->preview_tick && !b->preview_busy && gtk_widget_get_mapped(b->area))
+        b->preview_tick=g_timeout_add(90,board_preview_load,b);
+}
 static void links(Board *, cairo_t *);
+static void board_read_style(Board *b) {
+    b->dark=pref("board-dark",active.dark); b->dots=pref("dots",1);
+    b->appearance_set=TRUE;
+}
+static void board_refresh_style(Doc *d) {
+    Board *b=d->board;
+    if (!b) return;
+    board_read_style(b);
+    if (b->area) gtk_widget_queue_draw(b->area);
+}
 static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data) {
     Board *b = data;
     double z = b->z;
-    gboolean dark = pref("board-dark", active.dark);
+    if (!b->appearance_set) board_read_style(b);
+    gboolean dark = b->dark;
     GdkRGBA bg;
     gdk_rgba_parse(&bg, dark ? (active.dark ? active.base : "#1b1726") : "#faf6f3");
     gdk_cairo_set_source_rgba(c, &bg);
     cairo_paint(c);
     double gap = MAX(12, 24 * z);
-    cairo_set_source_rgba(c, .71, .51, .49, pref("dots", 1) ? .42 : 0);
+    cairo_set_source_rgba(c, .71, .51, .49, b->dots ? .42 : 0);
     for (double i = fmod(b->x * z, gap); i < w; i += gap)
         for (double j = fmod(b->y * z, gap); j < h; j += gap)
             cairo_rectangle(c, i, j, 1.5, 1.5);
@@ -119,13 +263,14 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
             cairo_stroke(c);
             continue;
         }
-        if (x + b->x + 215 < 0 || y + b->y + 112 < 0 || x + b->x > w / z || y + b->y > h / z)
+        double cw=card_width(n), ch=card_height(n);
+        if (x + b->x + cw < 0 || y + b->y + ch < 0 || x + b->x > w / z || y + b->y > h / z)
             continue;
         const char *f = str(n, "file");
-        rounded(c, x, y + 4, 215, 112);
+        rounded(c, x, y + 4, cw, ch);
         cairo_set_source_rgba(c, .12, .15, .28, .09);
         cairo_fill(c);
-        rounded(c, x, y, 215, 112);
+        rounded(c, x, y, cw, ch);
         if (dark) {
             cairo_set_source_rgb(c, f ? .22 : .36, f ? .16 : .21, f ? .21 : .24);
         } else
@@ -141,7 +286,7 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
             l, gtk_widget_get_pango_context(GTK_WIDGET(a))
                    ? pango_context_get_font_description(gtk_widget_get_pango_context(GTK_WIDGET(a)))
                    : NULL);
-        pango_layout_set_width(l, 182 * PANGO_SCALE);
+        pango_layout_set_width(l, (cw - 32) * PANGO_SCALE);
         pango_layout_set_height(l, 54 * PANGO_SCALE);
         pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
         if (dark)
@@ -149,16 +294,53 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
         else
             cairo_set_source_rgb(c, .53, .24, .31);
         cairo_move_to(c, x + 16, y + 13);
-        pango_layout_set_text(l, f ? "Linked file" : "Note", -1);
+        const char *kind = "Note";
+        if (f) {
+            S(ext) = g_ascii_strdown(strrchr(f, '.') ?: "", -1);
+            kind = EQ(ext, ".pdf") ? "PDF · Open ↗" :
+                EQ(ext, ".ppt") || EQ(ext, ".pptx") || EQ(ext, ".odp") ? "Slides · Open ↗" :
+                EQ(ext, ".doc") || EQ(ext, ".docx") || EQ(ext, ".odt") ? "Document · Open ↗" : "File · Open ↗";
+            pango_layout_set_text(l, kind, -1);
+        } else pango_layout_set_text(l, kind, -1);
         pango_cairo_show_layout(c, l);
         if (dark)
             cairo_set_source_rgb(c, .99, .94, .91);
         else
             cairo_set_source_rgb(c, .16, .10, .15);
-        cairo_move_to(c, x + 16, y + 42);
-        pango_layout_set_text(l, name, -1);
+        BoardPreview *compact=f&&ch<145?board_preview(b,f):NULL;
+        double label_x=x+16;
+        if (compact && compact->image) {
+            double iw=gdk_pixbuf_get_width(compact->image),ih=gdk_pixbuf_get_height(compact->image);
+            double sc=MIN(55./iw,54./ih);
+            cairo_save(c); cairo_translate(c,x+12+(55-iw*sc)/2,y+42+(54-ih*sc)/2);
+            cairo_scale(c,sc,sc); gdk_cairo_set_source_pixbuf(c,compact->image,0,0); cairo_paint(c); cairo_restore(c);
+            label_x=x+76; pango_layout_set_width(l,(cw-90)*PANGO_SCALE);
+        }
+        cairo_move_to(c, label_x, y + 42);
+        pango_layout_set_text(l, name ? name : "Untitled", -1);
         pango_cairo_show_layout(c, l);
+        if (f && ch >= 145) {
+            double px=x+12, py=y+70, pw=cw-24, ph=ch-82;
+            cairo_save(c);
+            rounded(c,px,py,pw,ph); cairo_clip(c);
+            cairo_set_source_rgba(c, dark?.07:.80, dark?.05:.75, dark?.09:.78, .64); cairo_paint(c);
+            BoardPreview *preview=board_preview(b,f);
+            if (preview && preview->image) {
+                double iw=gdk_pixbuf_get_width(preview->image), ih=gdk_pixbuf_get_height(preview->image);
+                double scale=MIN(pw/iw,ph/ih);
+                cairo_translate(c,px+(pw-iw*scale)/2,py+(ph-ih*scale)/2);
+                cairo_scale(c,scale,scale); gdk_cairo_set_source_pixbuf(c,preview->image,0,0); cairo_paint(c);
+            } else {
+                cairo_set_source_rgba(c,dark?1:.22,dark?.87:.14,dark?.84:.19,.75);
+                cairo_move_to(c,px+10,py+23);
+                pango_layout_set_width(l,(pw-20)*PANGO_SCALE);
+                pango_layout_set_text(l,preview&&preview->failed?"Preview unavailable":"Linked resource · open above",-1);
+                pango_cairo_show_layout(c,l);
+            }
+            cairo_restore(c);
+        }
     }
+    board_schedule_previews(b);
 }
 static J *hit(Board *b, double x, double y) {
     x = x / b->z - b->x;
@@ -166,7 +348,7 @@ static J *hit(Board *b, double x, double y) {
     for (int i = (int)len(b->nodes) - 1; i >= 0; i--) {
         J *n = at(b->nodes, i);
         double a = x - val(n, "x"), c = y - val(n, "y");
-        if (!field(n, "prismInk") && a >= 0 && c >= 0 && a <= 215 && c <= 112)
+        if (!field(n, "prismInk") && a >= 0 && c >= 0 && a <= card_width(n) && c <= card_height(n))
             return n;
     }
     return NULL;
@@ -247,9 +429,17 @@ static void dbl(GtkGestureClick *g, int count, double x, double y, Board *b) {
 }
 static gboolean wheel(GtkEventControllerScroll *c, double dx, double dy, Board *b) {
     double z = CLAMP(b->z * exp(-dy * .12), .12, 5);
-    double scale = (1 / z - 1 / b->z) / 2;
-    b->x += gtk_widget_get_width(b->area) * scale;
-    b->y += gtk_widget_get_height(b->area) * scale;
+    double px=gtk_widget_get_width(b->area)/2., py=gtk_widget_get_height(b->area)/2.;
+    GdkEvent *ev=c?gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(c)):NULL;
+    GtkNative *native=gtk_widget_get_native(b->area);
+    double ex,ey;
+    if (ev && native && gdk_event_get_position(ev,&ex,&ey)) {
+        graphene_point_t from=GRAPHENE_POINT_INIT(ex,ey),to;
+        if (gtk_widget_compute_point(GTK_WIDGET(native),b->area,&from,&to)) { px=to.x; py=to.y; }
+    }
+    double scale = 1 / z - 1 / b->z;
+    b->x += px * scale;
+    b->y += py * scale;
     b->z = z;
     gtk_widget_queue_draw(b->area);
     return TRUE;
@@ -263,8 +453,12 @@ static gboolean drop_files(GtkDropTarget *t, const GValue *v, double x, double y
         S(p) = g_file_get_path(i->data);
         if (!p)
             continue;
-        if (d && d->board)
-            add_card(d, p, x + count * 24, y + count * 40);
+        if (d && d->board) {
+            Board *b=d->board; graphene_point_t from=GRAPHENE_POINT_INIT(x,y),to;
+            W *origin=gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(t));
+            if (!origin || !gtk_widget_compute_point(origin,b->area,&from,&to)) to=GRAPHENE_POINT_INIT(40,40);
+            add_card(d,p,to.x+(count%3)*235*b->z,to.y+(count/3)*204*b->z);
+        }
         else
             open_path(s, p);
     }
@@ -355,6 +549,15 @@ static void board_press(GtkGestureClick *g, int count, double x, double y, Board
         }
         return;
     }
+    // Open badge is deliberately separate from the drag surface.
+    if (count == 1 && n && field(n, "file") &&
+        y / b->z - b->y - val(n, "y") < 35 &&
+        !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->pen)) &&
+        !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->marker))) {
+        gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
+        open_path(b->d->s, str(n, "file"));
+        return;
+    }
     dbl(g, count, x, y, b);
 }
 static void links(Board *b, cairo_t *c) {
@@ -364,18 +567,20 @@ static void links(Board *b, cairo_t *c) {
     g_autoptr(GHashTable) map = g_hash_table_new(g_str_hash, g_str_equal);
     for (size_t j = 0; j < len(b->nodes); j++) {
         J *n = at(b->nodes, j);
-        g_hash_table_insert(map, (void *)str(n, "id"), n);
+        const char *id=str(n,"id");
+        if (id) g_hash_table_insert(map, (void *)id, n);
     }
     cairo_set_line_width(c, 2.2);
     cairo_set_source_rgba(c, .91, .57, .48, .9);
     for (size_t j = 0; j < len(edges); j++) {
         J *edge = at(edges, j);
-        J *from = g_hash_table_lookup(map, str(edge, "fromNode")),
-          *to = g_hash_table_lookup(map, str(edge, "toNode"));
+        const char *fid=str(edge,"fromNode"), *tid=str(edge,"toNode");
+        if (!fid || !tid) continue;
+        J *from = g_hash_table_lookup(map, fid), *to = g_hash_table_lookup(map, tid);
         if (!from || !to)
             continue;
-        double x = val(from, "x") + 107, y = val(from, "y") + 56, u = val(to, "x") + 107,
-               v = val(to, "y") + 56;
+        double x = val(from, "x") + card_width(from)/2, y = val(from, "y") + card_height(from)/2,
+               u = val(to, "x") + card_width(to)/2, v = val(to, "y") + card_height(to)/2;
         cairo_move_to(c, x, y);
         cairo_curve_to(c, (x + u) / 2, y, (x + u) / 2, v, u, v);
         cairo_stroke(c);
@@ -399,11 +604,13 @@ static void board_open(Shell *s, const char *name) {
     b->root = json_tokener_parse(json);
     if (!b->root || !json_object_is_type(field(b->root, "nodes"), json_type_array)) {
         msg(s, "Damaged board");
+        if (b->root) json_object_put(b->root);
         g_free(b);
         d->board = NULL;
         return;
     }
     b->nodes = field(b->root, "nodes");
+    if (!json_object_is_type(field(b->root,"edges"),json_type_array)) setj(b->root,"edges",json_object_new_array());
     g_object_set_data_full(G_OBJECT(d->root), "board", b, board_free);
     W *o = gtk_overlay_new();
     gtk_box_remove(BOX(d->root), d->bar);
@@ -417,6 +624,7 @@ static void board_open(Shell *s, const char *name) {
     APP(r, wide(b->note));
     ON(b->note, "activate", add_note, b);
     btn(r, "list-add-symbolic", "Add note", add_note, b);
+    btn(r, "document-open-symbolic", "Add files to Space", board_pick, b);
     b->pen = board_toggle(r, "document-edit-symbolic", "Pen", b);
     b->marker = board_toggle(r, "format-text-underline-symbolic", "Highlighter", b);
     b->eraser = board_toggle(r, "edit-clear-symbolic", "Erase stroke or card", b);

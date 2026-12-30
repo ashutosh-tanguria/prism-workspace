@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <signal.h>
 #include <fcntl.h>
+#include "scheduling.h"
 #define W GtkWidget
 #define BOX GTK_BOX
 #define APP(b, x) gtk_box_append(BOX(b), x)
@@ -20,7 +21,7 @@ typedef struct Shell Shell;
 typedef struct {
     Shell *s;
     W *surface, *editor;
-    W *root, *view, *pic, *bar, *title, *page, *media, *extra, *scroll;
+    W *root, *view, *pic, *bar, *title, *page, *media, *extra, *scroll, *engine_error;
     char *path, *kind, *pdf, *stamp, *draftkey;
     guint draft;
     int number, serial, count;
@@ -28,8 +29,9 @@ typedef struct {
     void *ink, *text, *flow;
     GHashTable *cache;
     gboolean dirty, pin;
-    double zoom;
-    gboolean fit_width, invert;
+    double zoom, pinch_base;
+    guint zoom_tick;
+    gboolean fit_width, invert, gallery;
     GdkTexture *original;
     gpointer board;
 } Doc;
@@ -59,6 +61,7 @@ static void folder(Shell *, const char *);
 static void inspect(Shell *);
 static void style(void);
 static void board_open(Shell *, const char *);
+static void board_refresh_style(Doc *);
 static void add_card(Doc *, const char *, double, double);
 static void recent(Shell *);
 static void page_view(Shell *, const char *);
@@ -70,7 +73,8 @@ static void markdown(W *, Doc *);
 static void msg(Shell *s, const char *t) { gtk_label_set_text(GTK_LABEL(s->status), t ? t : ""); }
 static gboolean put(const char *k, const char *v) {
     sqlite3_stmt *q = NULL;
-    sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO state VALUES(?,?,unixepoch())", -1, &q, NULL);
+    if (sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO state VALUES(?,?,unixepoch())", -1, &q, NULL)!=SQLITE_OK)
+        return FALSE;
     sqlite3_bind_text(q, 1, k, -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(q, 2, v, -1, SQLITE_TRANSIENT);
     gboolean ok = sqlite3_step(q) == SQLITE_DONE;
@@ -81,7 +85,8 @@ static gboolean put(const char *k, const char *v) {
 }
 static char *get(const char *k, const char *def) {
     sqlite3_stmt *q = NULL;
-    sqlite3_prepare_v2(db, "SELECT v FROM state WHERE k=?", -1, &q, NULL);
+    if (sqlite3_prepare_v2(db, "SELECT v FROM state WHERE k=?", -1, &q, NULL)!=SQLITE_OK)
+        return g_strdup(def);
     sqlite3_bind_text(q, 1, k, -1, SQLITE_TRANSIENT);
     char *r = g_strdup(sqlite3_step(q) == SQLITE_ROW ? (const char *)sqlite3_column_text(q, 0) : def);
     sqlite3_finalize(q);
@@ -210,7 +215,8 @@ typedef struct {
     void (*finish)(Doc *, const char *);
     int serial;
     GSubprocess *p;
-    gboolean cancelled;
+    gboolean cancelled, notify_failure;
+    int priority;
 } Job;
 static GQueue jobs;
 static GSList *running;
@@ -221,21 +227,33 @@ static void complete(GObject *o, GAsyncResult *r, void *data) {
     gboolean ok = g_subprocess_communicate_utf8_finish(j->p, r, NULL, &err, NULL) &&
                   g_subprocess_get_successful(j->p);
     GObject *w = g_weak_ref_get(&j->owner);
+    gboolean delivered = FALSE;
     if (w) {
         Doc *d = g_object_get_data(w, "doc");
-        if (!j->cancelled && (!j->finish || d->serial == j->serial)) {
+        if (!j->cancelled && (!j->finish || (d && d->serial == j->serial))) {
+            delivered = TRUE;
             if (ok && j->finish) {
-                msg(j->s, "Ready");
+                if (j->priority < 3 && !EQ(j->argv[2], "flow-render")) msg(j->s, "Ready");
                 j->finish(d, j->argv[3]);
             } else if (ok) {
                 S(m) = F("Saved  •  %s", j->argv[3]);
                 msg(j->s, m);
-            } else
-                msg(j->s, err && *err ? g_strstrip(err)
-                                      : "Operation failed • Check format and engine availability");
+            } else {
+                if (j->finish && (EQ(j->argv[2], "flow-render") || j->notify_failure)) j->finish(d, j->argv[3]);
+                if (d && d->engine_error && EQ(j->argv[2], "office")) {
+                    gtk_widget_show(d->engine_error);
+                }
+                if (EQ(j->argv[2], "office"))
+                    msg(j->s, "Office preview unavailable • see engine guidance in the viewer");
+                else if (!EQ(j->argv[2], "flow-render") && j->priority < 3)
+                    msg(j->s, err && *err ? g_strstrip(err)
+                                          : "Operation failed • Check format and engine availability");
+            }
         }
         g_object_unref(w);
     }
+    if (j->finish && !delivered && g_str_has_prefix(j->argv[3], temp) &&
+        j->argv[3][strlen(temp)] == '/') g_unlink(j->argv[3]);
     running = g_slist_remove(running, j);
     g_object_unref(j->p);
     g_weak_ref_clear(&j->owner);
@@ -246,10 +264,14 @@ static void complete(GObject *o, GAsyncResult *r, void *data) {
 static void group_child(void *data) { setpgid(0, 0); }
 static void pump(void) {
     while (g_slist_length(running) < 2 && !g_queue_is_empty(&jobs)) {
-        Job *j = g_queue_pop_head(&jobs);
+        int background = 0;
+        for (GSList *r = running; r; r = r->next) background += ((Job *)r->data)->priority >= 2;
+        Job *j = g_queue_peek_head(&jobs);
+        if (!j->cancelled && !prism_job_admit(g_slist_length(running), background, j->priority)) break;
+        g_queue_pop_head(&jobs);
         g_autoptr(GObject) w = g_weak_ref_get(&j->owner);
         if (!w || j->cancelled ||
-            (j->finish && ((Doc *)g_object_get_data(w, "doc"))->serial != j->serial)) {
+            (j->finish && (!g_object_get_data(w, "doc") || ((Doc *)g_object_get_data(w, "doc"))->serial != j->serial))) {
             g_weak_ref_clear(&j->owner);
             g_strfreev(j->argv);
             g_free(j);
@@ -260,7 +282,9 @@ static void pump(void) {
         g_subprocess_launcher_set_child_setup(l, group_child, NULL, NULL);
         j->p = g_subprocess_launcher_spawnv(l, (const char *const *)j->argv, NULL);
         if (!j->p) {
-            msg(j->s, "Could not start worker");
+            if (j->priority < 3) msg(j->s, "Could not start worker");
+            if (j->finish && (EQ(j->argv[2], "flow-render") || j->notify_failure))
+                j->finish(g_object_get_data(w, "doc"), j->argv[3]);
             g_weak_ref_clear(&j->owner);
             g_strfreev(j->argv);
             g_free(j);
@@ -270,15 +294,21 @@ static void pump(void) {
         g_subprocess_communicate_utf8_async(j->p, NULL, NULL, complete, j);
     }
 }
+static gboolean job_matches(Job *j, Shell *s, Doc *d) {
+    if (j->s != s) return FALSE;
+    if (!d) return TRUE;
+    g_autoptr(GObject) owner = g_weak_ref_get(&j->owner);
+    return j->finish && owner == G_OBJECT(d->root);
+}
 static void cancel(Shell *s, Doc *d) {
     for (GList *l = jobs.head; l; l = l->next) {
         Job *j = l->data;
-        if (j->s == s && (!d || (j->finish && j->serial == d->serial)))
+        if (job_matches(j, s, d))
             j->cancelled = TRUE;
     }
     for (GSList *l = running; l; l = l->next) {
         Job *j = l->data;
-        if (j->s == s && (!d || (j->finish && j->serial == d->serial))) {
+        if (job_matches(j, s, d)) {
             j->cancelled = TRUE;
             const char *pid = g_subprocess_get_identifier(j->p);
             if (pid && atoi(pid) > 1)
@@ -286,11 +316,35 @@ static void cancel(Shell *s, Doc *d) {
         }
     }
 }
+static gboolean preview_job_active(const char *path) {
+    for (GList *l=jobs.head;l;l=l->next) {
+        Job *j=l->data; if (!j->cancelled && EQ(j->argv[3],path)) return TRUE;
+    }
+    for (GSList *l=running;l;l=l->next) {
+        Job *j=l->data; if (!j->cancelled && EQ(j->argv[3],path)) return TRUE;
+    }
+    return FALSE;
+}
+static void cancel_preview(const char *path) {
+    for (GList *l = jobs.head; l; l = l->next) {
+        Job *j = l->data;
+        if ((EQ(j->argv[2], "flow-render") || EQ(j->argv[2],"mini")) && EQ(j->argv[3], path)) j->cancelled = TRUE;
+    }
+    for (GSList *l = running; l; l = l->next) {
+        Job *j = l->data;
+        if ((!EQ(j->argv[2], "flow-render") && !EQ(j->argv[2],"mini")) || !EQ(j->argv[3], path)) continue;
+        j->cancelled = TRUE;
+        const char *pid = g_subprocess_get_identifier(j->p);
+        if (pid && atoi(pid) > 1) kill(-atoi(pid), SIGKILL);
+    }
+}
 static void job(Shell *s, Doc *d, const char *op, const char *out, char **inputs,
                 void (*fn)(Doc *, const char *)) {
     Job *j = g_new0(Job, 1);
     j->s = s;
     j->finish = fn;
+    j->priority = prism_job_priority(op);
+    j->notify_failure = EQ(op, "space-mini") || EQ(op, "space-thumb") || EQ(op,"space-office");
     j->serial = d ? d->serial : 0;
     g_weak_ref_init(&j->owner, d ? d->root : s->win);
     j->argv = g_new0(char *, 5 + g_strv_length(inputs));
@@ -300,8 +354,12 @@ static void job(Shell *s, Doc *d, const char *op, const char *out, char **inputs
     j->argv[3] = g_strdup(out);
     for (int i = 0; inputs[i]; i++)
         j->argv[i + 4] = g_strdup(inputs[i]);
-    msg(s, "Processing…   •   Ctrl+Escape to cancel");
-    g_queue_push_tail(&jobs, j);
+    if (j->priority < 3 && !EQ(op, "flow-render")) msg(s, "Processing…   •   Ctrl+Escape to cancel");
+    // Stable priority order; background jobs cannot occupy both worker slots.
+    GList *position = jobs.head;
+    while (position && ((Job *)position->data)->priority <= j->priority) position = position->next;
+    if (position) g_queue_insert_before(&jobs, position, j);
+    else g_queue_push_tail(&jobs, j);
     pump();
 }
 #include <json-c/json.h>

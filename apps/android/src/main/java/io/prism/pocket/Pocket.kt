@@ -47,12 +47,18 @@ class Pocket:ComponentActivity(){
         decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.setTargetSampleSize(((maxOf(i.size.width,i.size.height)+1799)/1800).coerceAtLeast(1))
     }
-    private fun render(u:Uri,page:Int)=PdfRenderer(cr.openFileDescriptor(u,"r")!!).use{doc->
-        doc.openPage(page).use{p->
-            val scale=1700f/maxOf(p.width,p.height)
-            val b=Bitmap.createBitmap((p.width*scale).toInt(),(p.height*scale).toInt(),Bitmap.Config.ARGB_8888)
-            b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            b to doc.pageCount
+    private fun render(u:Uri,page:Int, maxPixels:Int=1700): Pair<Bitmap,Int> {
+        val fd=cr.openFileDescriptor(u,"r") ?: error("File is unavailable")
+        val renderer=try { PdfRenderer(fd) } catch(e: Exception) { fd.close(); throw e }
+        return renderer.use { doc ->
+            doc.openPage(page).use { p ->
+                val scale=maxPixels.toFloat()/maxOf(p.width,p.height).coerceAtLeast(1)
+                val b=Bitmap.createBitmap((p.width*scale).toInt().coerceAtLeast(1),
+                    (p.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+                try { b.eraseColor(Color.WHITE); p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                catch (e: Exception) { b.recycle(); throw e }
+                b to doc.pageCount
+            }
         }
     }
     private fun makePdf(out:Uri,images:List<Uri>){
@@ -93,6 +99,7 @@ class Pocket:ComponentActivity(){
         var page by remember(uri){mutableIntStateOf(0)}
         var pages by remember(uri){mutableIntStateOf(0)}
         var edit by remember{mutableStateOf(false)}
+        var continuous by remember(uri){mutableStateOf(true)}
         fun work(task:suspend ()->Unit){
             scope.launch{
                 try{withContext(Dispatchers.IO){task()}}
@@ -111,25 +118,38 @@ class Pocket:ComponentActivity(){
         }}
         LaunchedEffect(uri,page){
             val u=uri?:return@LaunchedEffect
+            val requestedPage=page
             body="";bitmap=null;edit=false;mime="";status=""
-            try{withContext(Dispatchers.IO){
-                val (n,size)=info(u);filename=n
-                val ext=n.substringAfterLast('.').lowercase()
-                mime=cr.getType(u)?:android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
-                when{
-                    mime=="application/pdf"||ext=="pdf"->{val (img,count)=render(u,page);bitmap=img;pages=count}
-                    mime.startsWith("image/")->bitmap=image(u)
-                    mime.startsWith("audio/")||mime.startsWith("video/")->Unit
-                    ext=="zip"->body=java.util.zip.ZipInputStream(cr.openInputStream(u)).use{it.nextEntry?.name?.let{n->"First entry • $n"}?:"Empty ZIP"}
-                    mime.startsWith("text/")||ext in listOf("json","md","xml","kt","rs","js","csv","yaml","py","txt","toml")->{
-                        val buf=ByteArray(524289);var count=0
-                        cr.openInputStream(u)!!.use { input->while(count<buf.size){val r=input.read(buf,count,buf.size-count);if(r<=0)break;count+=r} }
-                        body=String(buf,0,count,Charsets.UTF_8);edit=count<buf.size
-                        if(!edit)status="Preview limited to 512 KiB"
+            data class Preview(val name:String,val type:String,val image:Bitmap?=null,
+                val count:Int=0,val text:String="",val editable:Boolean=false,val warning:String="")
+            try {
+                val preview=withContext(Dispatchers.IO) {
+                    val (n,size)=info(u)
+                    val ext=n.substringAfterLast('.').lowercase()
+                    val type=cr.getType(u)?:android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
+                    when {
+                        type=="application/pdf"||ext=="pdf" -> {
+                            val (img,count)=render(u,requestedPage); Preview(n,type,img,count)
+                        }
+                        type.startsWith("image/") -> Preview(n,type,image(u))
+                        type.startsWith("audio/")||type.startsWith("video/") -> Preview(n,type)
+                        ext=="zip" -> Preview(n,type,text=java.util.zip.ZipInputStream(cr.openInputStream(u)).use {
+                            it.nextEntry?.name?.let { name -> "First entry • $name" } ?: "Empty ZIP"
+                        })
+                        type.startsWith("text/")||ext in listOf("json","md","xml","kt","rs","js","csv","yaml","py","txt","toml") -> {
+                            val buf=ByteArray(524289);var count=0
+                            cr.openInputStream(u)!!.use { input -> while(count<buf.size) {
+                                val r=input.read(buf,count,buf.size-count);if(r<=0)break;count+=r
+                            } }
+                            Preview(n,type,text=String(buf,0,count,Charsets.UTF_8),editable=count<buf.size,
+                                warning=if(count==buf.size)"Preview limited to 512 KiB" else "")
+                        }
+                        else -> Preview(n,type,text="No native preview • $size bytes")
                     }
-                    else->body="No native preview • $size bytes"
                 }
-            }}catch(e:CancellationException){throw e}catch(e:Exception){status="Cannot preview • check format and access"}
+                filename=preview.name;mime=preview.type;bitmap=preview.image;pages=preview.count
+                body=preview.text;edit=preview.editable;status=preview.warning
+            } catch(e:CancellationException){throw e} catch(e:Exception){status="Cannot preview • check format and access"}
         }
         DisposableEffect(Unit){onDispose{active?.cancel()}}
         val sections=listOf("Home","Files","Spaces","Tools","Connect")
@@ -157,7 +177,7 @@ class Pocket:ComponentActivity(){
                 }
             }
             PureReader(uri.toString(), filename, bitmap, page, pages, prefs,
-                turn = { page = it }, exit = { pure = false })
+                turn = { if(it!=page) bitmap=null; page = it }, exit = { pure = false })
             return
         }
         Scaffold(bottomBar={
@@ -233,9 +253,20 @@ class Pocket:ComponentActivity(){
                         val u=uri
                         if(u!=null){
                             Text(filename,style=MaterialTheme.typography.titleMedium)
-                            if(pages>0)Row{TextButton(enabled=page>0,onClick={page--}){Text("Previous")};Text("${page+1} / $pages");TextButton(enabled=page+1<pages,onClick={page++}){Text("Next")}}
-                            if(bitmap!=null) OutlinedButton(onClick={pure=true}){Text("Pure • tap for controls")}
-                            bitmap?.let{Image(it.asImageBitmap(),filename,Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))}
+                            if(pages>0) Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text(if(continuous) "Continuous reading" else "Single page", Modifier.weight(1f), style=MaterialTheme.typography.labelLarge)
+                                TextButton(onClick={continuous=!continuous}) { Text(if(continuous) "Single page" else "Continuous") }
+                            }
+                            if(pages>0 && continuous) {
+                                ContinuousPdf(u.toString(),pages,page,
+                                    renderPage={ index -> render(u,index,1100).first },
+                                    openPage={ index -> if(index!=page) bitmap=null; page=index; pure=true },
+                                    modifier=Modifier.fillMaxWidth().height(560.dp))
+                            } else {
+                                if(pages>0)Row{TextButton(enabled=page>0,onClick={page--}){Text("Previous")};Text("${page+1} / $pages");TextButton(enabled=page+1<pages,onClick={page++}){Text("Next")}}
+                                if(bitmap!=null) OutlinedButton(onClick={pure=true}){Text("Pure • tap for controls")}
+                                bitmap?.let{Image(it.asImageBitmap(),filename,Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))}
+                            }
                             if(mime.startsWith("audio/")||mime.startsWith("video/"))key(u){
                                 AndroidView(factory={ctx->VideoView(ctx).apply{setVideoURI(u);setMediaController(MediaController(ctx));setOnPreparedListener{seekTo(1)}}},modifier=Modifier.fillMaxWidth().height(260.dp))
                             }

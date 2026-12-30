@@ -15,7 +15,12 @@ android {
 dependencies {
  implementation "androidx.tracing:tracing:1.2.0"
  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0"
- implementation files("../../.dev/zxing.jar")
+ // Reproducible public build. Offline maintainers may explicitly supply a trusted cached JAR.
+ if (project.hasProperty("prismZxingJar")) {
+  implementation files(project.property("prismZxingJar"))
+ } else {
+  implementation "com.google.zxing:core:3.5.3"
+ }
  implementation platform('androidx.compose:compose-bom:2025.04.01')
  implementation 'androidx.activity:activity-compose:1.10.1'
  implementation 'androidx.compose.material3:material3'

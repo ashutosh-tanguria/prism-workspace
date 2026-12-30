@@ -6,9 +6,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -90,31 +92,35 @@ internal fun PureReader(
     var controls by remember { mutableStateOf(false) }
     var draw by remember { mutableStateOf(false) }
     var highlight by remember { mutableStateOf(false) }
-    var zoom by remember(page) { mutableFloatStateOf(1f) }
-    var offset by remember(page) { mutableStateOf(Offset.Zero) }
+    var transform by remember(source, page) { mutableStateOf(ReaderTransform()) }
     val full = marks.sumOf { it.points.size } >= 8192
     val colors = MaterialTheme.colorScheme
     BackHandler { if (draw) draw = false else exit() }
     Box(Modifier.fillMaxSize().background(colors.surface).clipToBounds()) {
         if (bitmap != null && key != null) {
             val ratio = bitmap.width.toFloat() / bitmap.height
-            Box(Modifier.fillMaxSize().pointerInput(page, draw) {
-                if (!draw) detectTransformGestures { _, pan, scale, _ ->
-                    zoom = (zoom * scale).coerceIn(1f, 5f)
-                    val limitX = size.width * (zoom - 1) / 2
-                    val limitY = size.height * (zoom - 1) / 2
-                    offset = Offset((offset.x + pan.x).coerceIn(-limitX, limitX),
-                        (offset.y + pan.y).coerceIn(-limitY, limitY))
+            // Gestures stay on the fixed viewport; only the fitted image and its ink transform.
+            BoxWithConstraints(Modifier.fillMaxSize().pointerInput(source, page, draw, ratio) {
+                if (!draw) detectTransformGestures { center, pan, scale, _ ->
+                    transform = transformReader(transform, size.width.toFloat(), size.height.toFloat(), ratio,
+                        center.x, center.y, pan.x, pan.y, scale)
                 }
-            }.clickable(enabled = !draw, onClickLabel = "Toggle reading controls") {
-                controls = !controls
-            }.graphicsLayer {
-                scaleX = zoom
-                scaleY = zoom
-                translationX = offset.x
-                translationY = offset.y
+            }.pointerInput(source, page, draw, ratio) {
+                if (!draw) detectTapGestures(onTap = { controls = !controls }, onDoubleTap = { center ->
+                    val target = if (transform.zoom > 1.1f) 1f else 2.5f
+                    transform = transformReader(transform, size.width.toFloat(), size.height.toFloat(), ratio,
+                        center.x, center.y, 0f, 0f, target / transform.zoom)
+                })
+            }.semantics {
+                if (!draw) onClick(label = "Toggle reading controls") { controls = !controls; true }
             }, contentAlignment = Alignment.Center) {
-                Box(Modifier.aspectRatio(ratio).clipToBounds()) {
+                val fitWidth = minOf(maxWidth, maxHeight * ratio)
+                Box(Modifier.width(fitWidth).height(fitWidth / ratio).graphicsLayer {
+                    scaleX = transform.zoom
+                    scaleY = transform.zoom
+                    translationX = transform.x
+                    translationY = transform.y
+                }.clipToBounds()) {
                     Image(bitmap.asImageBitmap(), name, Modifier.fillMaxSize())
                     Canvas(Modifier.matchParentSize().pointerInput(key, draw, highlight, full) {
                         if (!draw || full) return@pointerInput
@@ -179,7 +185,7 @@ internal fun PureReader(
                                 Tool("Next", page + 1 < pages) { turn(page + 1) }
                             }
                             Tool("Ink", bitmap != null) { draw = true }
-                            Tool("Fit") { zoom = 1f; offset = Offset.Zero }
+                            Tool("Fit") { transform = ReaderTransform() }
                             Tool("Exit", action = exit)
                         }
                     }

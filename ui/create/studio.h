@@ -18,6 +18,7 @@ static gboolean commit_project(const char *key, const char *data, const char *pr
     return ok;
 }
 static void studio_save(Studio *s) {
+    if (s->timer) { g_source_remove(s->timer); s->timer = 0; }
     if (s->loading)
         return;
     gtk_widget_queue_draw(s->area);
@@ -38,25 +39,43 @@ static void studio_save(Studio *s) {
         s->saved = g_strdup(data);
     }
     s->d->dirty = FALSE;
+    gtk_widget_remove_css_class(s->d->title, "dirty");
+}
+static gboolean studio_deferred_save(gpointer p) {
+    Studio *s = p;
+    s->timer = 0;
+    studio_save(s);
+    return G_SOURCE_REMOVE;
+}
+static void studio_schedule_save(Studio *s) {
+    s->d->dirty = TRUE;
+    cl(s->d->title, "dirty");
+    gtk_widget_queue_draw(s->area);
+    if (s->timer) g_source_remove(s->timer);
+    s->timer = g_timeout_add(450, studio_deferred_save, s);
 }
 static void studio_free(void *x) {
     Studio *s = x;
+    if (s->timer) g_source_remove(s->timer);
     g_free(s->saved);
     json_object_put(s->root);
     g_queue_clear_full(&s->undo, g_free);
     g_queue_clear_full(&s->redo, g_free);
     g_free(s);
 }
-static void remember_state(Studio *s) {
-    g_queue_push_head(&s->undo, g_strdup(encode(s->root)));
-    gsize total = 0;
-    for (GList *e = s->undo.head; e; e = e->next)
-        total += strlen(e->data);
-    while (s->undo.length > 1 && (total > PROJECT_LIMIT || s->undo.length > 16)) {
-        S(old) = g_queue_pop_tail(&s->undo);
-        total -= strlen(old);
+static void studio_push_history(GQueue *q, const char *value) {
+    gsize bytes=strlen(value)+1;
+    if (bytes>PROJECT_LIMIT) { g_queue_clear_full(q,g_free); return; }
+    g_queue_push_head(q,g_strdup(value));
+    gsize total=0;
+    for (GList *l=q->head;l;l=l->next) total+=strlen(l->data)+1;
+    while (q->length>16 || total>PROJECT_LIMIT) {
+        S(old)=g_queue_pop_tail(q); total-=strlen(old)+1;
     }
-    g_queue_clear_full(&s->redo, g_free);
+}
+static void remember_state(Studio *s) {
+    studio_push_history(&s->undo,encode(s->root));
+    g_queue_clear_full(&s->redo,g_free);
 }
 static void studio_history(W *w, Studio *s) {
     gboolean undo = EQ(gtk_widget_get_tooltip_text(w), "Undo layout");
@@ -64,7 +83,7 @@ static void studio_history(W *w, Studio *s) {
     S(data) = g_queue_pop_head(q);
     if (!data)
         return;
-    g_queue_push_head(undo ? &s->redo : &s->undo, g_strdup(encode(s->root)));
+    studio_push_history(undo ? &s->redo : &s->undo,encode(s->root));
     json_object_put(s->root);
     s->root = json_tokener_parse(data);
     s->pages = field(s->root, "pages");
@@ -84,13 +103,13 @@ static void edit_body(GtkTextBuffer *b, Studio *s) {
     setj(s->p, "body", js(t));
     setj(s->p, "notes", js(notes));
     s->part = 0;
-    studio_save(s);
+    studio_schedule_save(s);
 }
 static void page_detail(W *w, Studio *s) {
     if (s->loading)
         return;
     setj(s->p, w == s->header ? "header" : "footer", js(TXT(w)));
-    studio_save(s);
+    studio_schedule_save(s);
 }
 static void option(W *w, GParamSpec *p, Studio *s) {
     if (s->loading)

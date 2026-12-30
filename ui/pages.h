@@ -1,6 +1,8 @@
 static void jump(W *w, Doc *d) {
-    d->number = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "number"));
-    render(d);
+    int page = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "number"));
+    Flow *f = d->flow;
+    if (f && f->columns) flow_jump(f, page);
+    else { d->number = page; render(d); }
 }
 static void move_row(W *w, Doc *d) {
     W *r = gtk_widget_get_parent(w);
@@ -35,24 +37,39 @@ static void mini_ready(Doc *d, const char *p) {
     }
     g_unlink(p);
 }
-static void pages_toggle(W *w, Doc *d) {
-    if (!d->pdf)
-        return;
-    if (gtk_widget_get_visible(d->strip)) {
-        gtk_widget_hide(d->strip);
-        return;
+static void pages_batch(Doc *d, int start);
+static void pages_batch_button(W *w, Doc *d) {
+    int start=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"start"));
+    if (start>0) pages_batch(d,start);
+}
+static void pages_batch_entry(W *w, Doc *d) {
+    char *end=NULL; long value=strtol(TXT(w),&end,10);
+    if (!end || *end || value<1 || value>d->count) { msg(d->s,"Enter a valid page number"); return; }
+    int page=(int)value;
+    Flow *f=d->flow;
+    if (f && f->columns) flow_jump(f,page); else { d->number=page; render(d); }
+    pages_batch(d,(page-1)/12*12+1);
+}
+static void pages_batch(Doc *d, int start) {
+    if (d->list) for (W *r=CHILD(d->list);r;r=NEXT(r)) {
+        const char *key=g_object_get_data(G_OBJECT(r),"key");
+        if (key) { S(path)=F("%s%s",temp,key); cancel_preview(path); }
     }
-    if (!d->count) {
-        S(count) = scratch("count");
-        job(d->s, d, "count", count, (char *[]){d->pdf, NULL}, page_count);
-        msg(d->s, "Counting pages • try again when ready");
-        return;
-    }
+    S(destination)=d->export?g_strdup(TXT(d->export)):NULL;
+    d->list=NULL; d->export=NULL;
     clear(d->strip);
-    gtk_widget_set_visible(d->strip, TRUE);
-    int start = (d->number - 1) / 12 * 12 + 1, end = MIN(start + 11, d->count);
-    S(t) = F("Pages %d – %d", start, end);
-    APP(d->strip, cl(label(t), "section"));
+    start=CLAMP(start,1,MAX(1,(d->count-1)/12*12+1));
+    int end=MIN(start+11,d->count);
+    W *navigation=box(0,3); APP(d->strip,navigation);
+    W *prev=btn(navigation,"go-previous-symbolic","Previous page group",pages_batch_button,d);
+    g_object_set_data(G_OBJECT(prev),"start",GINT_TO_POINTER(start-12));
+    gtk_widget_set_sensitive(prev,start>1);
+    S(t)=F("%d–%d / %d",start,end,d->count); APP(navigation,wide(cl(label(t),"section")));
+    W *next=btn(navigation,"go-next-symbolic","Next page group",pages_batch_button,d);
+    g_object_set_data(G_OBJECT(next),"start",GINT_TO_POINTER(start+12));
+    gtk_widget_set_sensitive(next,end<d->count);
+    W *direct=entry("Go to page · Enter"); APP(d->strip,direct); ON(direct,"activate",pages_batch_entry,d);
+    APP(d->strip,cl(label("Selection applies to this group"),"mini"));
     d->list = box(1, 5);
     W *sc = scroll(d->list);
     gtk_widget_set_size_request(sc, 202, -1);
@@ -77,19 +94,57 @@ static void pages_toggle(W *w, Doc *d) {
         job(d->s, d, "mini", out, (char *[]){d->pdf, text, NULL}, mini_ready);
     }
     d->export = entry("New PDF path");
+    if (destination) gtk_editable_set_text(GTK_EDITABLE(d->export),destination);
     APP(d->strip, d->export);
     btn(d->strip, NULL, "Export checked pages", page_export, d);
+}
+static void pages_toggle(W *w, Doc *d) {
+    if (!d->pdf) return;
+    if (gtk_widget_get_visible(d->strip)) { gtk_widget_hide(d->strip); return; }
+    if (!d->count) {
+        S(count)=scratch("count");
+        job(d->s,d,"geometry",count,(char *[]){d->pdf,NULL},page_count);
+        msg(d->s,"Counting pages • try again when ready"); return;
+    }
+    gtk_widget_show(d->strip);
+    pages_batch(d,(d->number-1)/12*12+1);
 }
 static void page_count(Doc *d, const char *p) {
     S(n) = NULL;
     if (g_file_get_contents(p, &n, NULL, NULL)) {
-        d->count = atoi(n);
+        d->count = CLAMP(atoi(n), 0, 1000000);
+        Flow *f = d->flow;
+        if (f && d->count) {
+            // Geometry lines are optional, count-only callers remain supported.
+            const char *line = strchr(n, '\n');
+            if (line && line[1]) {
+                g_free(f->ratios);
+                f->ratio_count = MIN(d->count, 100000);
+                f->ratios = g_new0(double, f->ratio_count);
+                while (line && *++line) {
+                    char *next; long page = strtol(line, &next, 10);
+                    const char *start = next; double width = g_ascii_strtod(start, &next);
+                    gboolean got_width = next != start;
+                    start = next; double height = g_ascii_strtod(start, &next);
+                    if (got_width && next != start && page > 0 && page <= f->ratio_count &&
+                        isfinite(width) && isfinite(height) && width > 0 && height > 0)
+                        f->ratios[page - 1] = width / height;
+                    line = strchr(line, '\n');
+                }
+                f->requested_page=MAX(1,d->number);
+                g_clear_pointer(&f->offsets, g_free);
+                gtk_widget_queue_draw(f->area);
+                flow_schedule(f);
+            }
+        }
+        if (d->count && d->number > d->count) { d->number = 1; render(d); }
         S(t) = F("%d / %d", d->number, d->count);
         gtk_label_set_text(GTK_LABEL(d->page), t);
         if (current(d->s) == d)
             gtk_label_set_text(GTK_LABEL(d->s->folio), t);
     }
     g_unlink(p);
+    flow_default(d);
 }
 static void formatted(Doc *d, const char *p) {
     S(text) = NULL;

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+${CC:-cc} -std=c11 -Wall -Wextra -Werror tests/velocity_geometry.c -lm -o "$work/geometry"
+"$work/geometry"
+echo 'PASS: C page geometry and anchor math'
+if command -v kotlinc >/dev/null && command -v java >/dev/null; then
+    kotlinc apps/android/src/main/java/io/prism/pocket/ReaderTransform.kt tests/VelocityGesture.kt \
+        -include-runtime -d "$work/gestures.jar"
+    java -jar "$work/gestures.jar"
+    echo 'PASS: Kotlin gesture geometry'
+else
+    echo 'SKIP: Kotlin gesture math (kotlinc/JDK not available)'
+fi

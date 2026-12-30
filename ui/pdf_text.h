@@ -26,6 +26,8 @@ static void pdf_clear(PdfText *t) {
     t->first = t->last = -1;
     gtk_widget_hide(t->actions);
     gtk_widget_queue_draw(((Ink *)t->d->ink)->layer);
+    Flow *f = t->d->flow;
+    if (f && f->columns) gtk_widget_queue_draw(f->area);
 }
 static void pdf_selection(Ink *i, cairo_t *c) {
     PdfText *t = i->d->text;
@@ -37,6 +39,18 @@ static void pdf_selection(Ink *i, cairo_t *c) {
         Word *w = word(t, j);
         if (w->page == i->d->number)
             cairo_rectangle(c, i->x + w->x * i->w, i->y + w->y * i->h, w->w * i->w, w->h * i->h);
+    }
+    cairo_fill(c);
+    cairo_restore(c);
+}
+static void flow_pdf_selection(Doc *d, cairo_t *c, int page, int width, int height) {
+    PdfText *t = d->text;
+    if (!t || t->first < 0) return;
+    cairo_save(c);
+    cairo_set_source_rgba(c, .18, .55, 1, .34);
+    for (int j = t->first; j <= t->last; j++) {
+        Word *w = word(t, j);
+        if (w->page == page) cairo_rectangle(c, w->x * width, w->y * height, w->w * width, w->h * height);
     }
     cairo_fill(c);
     cairo_restore(c);
@@ -66,7 +80,11 @@ static void pdf_find(W *b, PdfText *t) {
         Doc *d = t->d;
         S(status) = F("Page %d", w->page);
         gtk_label_set_text(GTK_LABEL(t->status), status);
-        if (d->number != w->page) {
+        Flow *f = d->flow;
+        if (f && f->columns) {
+            flow_jump(f, w->page);
+            gtk_widget_queue_draw(f->area);
+        } else if (d->number != w->page) {
             d->number = w->page;
             render(d);
         } else
@@ -122,7 +140,6 @@ static void words_ready(Doc *d, const char *path) {
     pdf_find(t->query, t);
 }
 static void pdf_search(Doc *d) {
-    flow_switch(d, 0);
     PdfText *t = d->text;
     gtk_widget_show(t->search);
     gtk_widget_grab_focus(t->query);
@@ -246,9 +263,11 @@ static void pdf_attach(Doc *d, W *frame) {
     g_object_set_data_full(G_OBJECT(frame), "words", t, pdf_text_free);
     for (int j = 0; j < 2; j++) {
         W *b = cl(pad(box(0, 3), 12), "float");
-        gtk_overlay_add_overlay(GTK_OVERLAY(frame), b);
-        gtk_widget_set_halign(b, GTK_ALIGN_CENTER);
-        gtk_widget_set_valign(b, GTK_ALIGN_END);
+        if (j) {
+            gtk_overlay_add_overlay(GTK_OVERLAY(frame), b);
+            gtk_widget_set_halign(b, GTK_ALIGN_CENTER);
+            gtk_widget_set_valign(b, GTK_ALIGN_END);
+        } else gtk_box_insert_child_after(BOX(d->root), b, d->bar);
         gtk_widget_hide(b);
         if (j) {
             t->actions = b;

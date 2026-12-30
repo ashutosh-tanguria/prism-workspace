@@ -34,6 +34,24 @@ with tempfile.TemporaryDirectory() as tmp:
     convert('count','n','merged.pdf')
     assert (root/'n').read_text().strip()=='4'
     convert('mini','thumb.png','merged.pdf')
+    # Velocity: page geometry is distinct from count, and low-resolution previews are bounded.
+    # Generate a mixed portrait/landscape document using Pillow, then rotate page 2.
+    Image.new('RGB',(200,400),'white').save(root/'portrait.png')
+    Image.new('RGB',(600,200),'white').save(root/'landscape.png')
+    convert('images-pdf','mixed.pdf','portrait.png','landscape.png')
+    convert('geometry','geometry.txt','mixed.pdf')
+    geo=(root/'geometry.txt').read_text().splitlines()
+    assert geo[0]=='2',geo
+    dims={int(row[0]):(float(row[1]),float(row[2])) for row in (line.split() for line in geo[1:])}
+    assert dims[1][0]<dims[1][1] and dims[2][0]>dims[2][1],dims
+    convert('rotate','mixed-rotated.pdf','mixed.pdf','2')
+    convert('geometry','rotated-geometry.txt','mixed-rotated.pdf')
+    rotated=(root/'rotated-geometry.txt').read_text().splitlines()[1:]
+    dims2={int(row[0]):(float(row[1]),float(row[2])) for row in (line.split() for line in rotated)}
+    assert dims2[2][0]<dims2[2][1],dims2
+    convert('flow-render','small-preview.png','mixed.pdf','2','256')
+    assert max(Image.open(root/'small-preview.png').size)<=256
+    convert('geometry','geometry.txt','mixed.pdf',ok=False)
     convert('jpeg','α.jpg','0.png')
     convert('png','new.png','α.jpg','480')
     assert Image.open(root/'new.png').size==(480,270)
