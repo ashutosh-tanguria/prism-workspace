@@ -95,6 +95,31 @@ static gboolean valid_project(J *root) {
 static J *parse_project(const char *data, gsize size) {
     if (!data || size > PROJECT_LIMIT || memchr(data, 0, size))
         return NULL;
+    // json-c 0.18 strict mode rejects literal multibyte characters after escapes.
+    // Preserve strict grammar with equivalent JSON escapes, including surrogate pairs.
+    g_autoptr(GString) ascii = NULL;
+    if (!g_str_is_ascii(data)) {
+        if (!g_utf8_validate(data, size, NULL))
+            return NULL;
+        ascii = g_string_sized_new(size);
+        const char *start = data;
+        for (const char *cur = data; cur < data + size; cur = g_utf8_next_char(cur)) {
+            if ((unsigned char)*cur < 128)
+                continue;
+            g_string_append_len(ascii, start, cur - start);
+            gunichar ch = g_utf8_get_char(cur);
+            if (ch > 0xffff) {
+                ch -= 0x10000;
+                g_string_append_printf(ascii, "\\u%04x", 0xd800 + (ch >> 10));
+                ch = 0xdc00 + (ch & 1023);
+            }
+            g_string_append_printf(ascii, "\\u%04x", ch);
+            start = g_utf8_next_char(cur);
+        }
+        g_string_append_len(ascii, start, data + size - start);
+        data = ascii->str;
+        size = ascii->len;
+    }
     struct json_tokener *t = json_tokener_new_ex(16);
     json_tokener_set_flags(t, JSON_TOKENER_STRICT | JSON_TOKENER_VALIDATE_UTF8);
     J *root = json_tokener_parse_ex(t, data, size);

@@ -17,7 +17,8 @@ int main(int argc, char **argv) {
     S(recovered) = get("Project:a", NULL);
     assert(EQ(recovered, "two"));
     sqlite3_close(db);
-    J *r = project(SHEET, 1, "", 0), *p = at(field(r, "pages"), 0), *cells = field(p, "cells");
+    J *r = project(SHEET, 1, "Review / 01\n• दस्तावेज़ 🪐", 0), *p = at(field(r, "pages"), 0),
+      *cells = field(p, "cells");
     setj(cells, "A1", js("a,\"b\""));
     setj(cells, "B2", js("14"));
     setj(cells, "B3", js("18"));
