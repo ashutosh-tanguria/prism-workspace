@@ -414,6 +414,9 @@ fn worker(a: &[String]) -> Result<()> {
             ) {
                 return Err("Unsupported Office type".into());
             }
+            if file.metadata()?.len() == 0 {
+                return Err("The selected Office file is empty.".into());
+            }
             // Never fall back to unsandboxed Office execution.
             let engine = ["/usr/bin/libreoffice", "/usr/bin/soffice"]
                 .into_iter()
@@ -423,54 +426,83 @@ fn worker(a: &[String]) -> Result<()> {
                 return Err("Office sandbox missing. Install bubblewrap, then retry.".into());
             }
             let dir = tempfile::tempdir()?;
-            run(Command::new("/usr/bin/bwrap").args([
-                "--unshare-all",
-                "--die-with-parent",
-                "--clearenv",
-                "--ro-bind",
-                "/usr",
-                "/usr",
-                "--symlink",
-                "usr/lib",
-                "/lib",
-                "--symlink",
-                "usr/lib64",
-                "/lib64",
-                "--symlink",
-                "usr/bin",
-                "/bin",
-                "--ro-bind",
-                "/etc/fonts",
-                "/etc/fonts",
-                "--dev",
-                "/dev",
-                "--proc",
-                "/proc",
-                "--tmpfs",
-                "/tmp",
-                "--setenv",
-                "HOME",
-                "/tmp",
-                "--setenv",
-                "PATH",
-                "/usr/bin",
-                "--bind",
-                dir.path().to_str().unwrap(),
-                "/output",
-                "--ro-bind",
-                src,
-                &format!("/input.{ext}"),
-                engine,
-                "--headless",
-                "--convert-to",
-                "pdf",
-                "--outdir",
-                "/output",
-                &format!("/input.{ext}"),
-            ]))?;
+            // Keep the worker process group intact for tab-close cancellation.
+            let status = Command::new("/usr/bin/timeout")
+                .args([
+                    "--foreground",
+                    "--kill-after=5s",
+                    "90s",
+                    "/usr/bin/bwrap",
+                    "--unshare-all",
+                    "--die-with-parent",
+                    "--clearenv",
+                    "--ro-bind",
+                    "/usr",
+                    "/usr",
+                    "--symlink",
+                    "usr/lib",
+                    "/lib",
+                    "--symlink",
+                    "usr/lib64",
+                    "/lib64",
+                    "--symlink",
+                    "usr/bin",
+                    "/bin",
+                    "--ro-bind",
+                    "/etc/fonts",
+                    "/etc/fonts",
+                    // Debian packages symlink main.xcd here from /usr.
+                    "--ro-bind-try",
+                    "/etc/libreoffice/registry",
+                    "/etc/libreoffice/registry",
+                    "--dev",
+                    "/dev",
+                    "--proc",
+                    "/proc",
+                    "--tmpfs",
+                    "/tmp",
+                    "--setenv",
+                    "HOME",
+                    "/tmp",
+                    "--setenv",
+                    "PATH",
+                    "/usr/bin",
+                    "--bind",
+                    dir.path().to_str().unwrap(),
+                    "/output",
+                    "--ro-bind",
+                    src,
+                    &format!("/input.{ext}"),
+                    engine,
+                    "-env:UserInstallation=file:///tmp/prism-profile",
+                    "--headless",
+                    "--convert-to",
+                    "pdf",
+                    "--outdir",
+                    "/output",
+                    &format!("/input.{ext}"),
+                ])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map_err(|_| "Could not start the Office timeout supervisor (coreutils).")?;
+            match status.code() {
+                Some(0) => (),
+                Some(124 | 137) => return Err("Office conversion exceeded the 90 second limit.".into()),
+                Some(125..=127) => return Err("Could not launch the Office sandbox. Check Bubblewrap permissions.".into()),
+                _ => return Err("Office sandbox or engine failed. Check namespace permissions and LibreOffice configuration.".into()),
+            }
             let pdf = dir.path().join("input.pdf");
-            if !pdf.symlink_metadata()?.is_file() {
-                return Err("Invalid conversion".into());
+            if !pdf
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file() && m.len() > 5)
+            {
+                return Err("Office produced no PDF. Check the format, password protection and installed import filters.".into());
+            }
+            let mut header = [0; 5];
+            std::io::Read::read_exact(&mut File::open(&pdf)?, &mut header)?;
+            if &header != b"%PDF-" {
+                return Err("Office returned an invalid PDF.".into());
             }
             if op == "space-office" {
                 // Preview only, using the very same isolated Office conversion path.

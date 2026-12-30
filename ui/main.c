@@ -241,6 +241,9 @@ static void complete(GObject *o, GAsyncResult *r, void *data) {
             } else {
                 if (j->finish && (EQ(j->argv[2], "flow-render") || j->notify_failure)) j->finish(d, j->argv[3]);
                 if (d && d->engine_error && EQ(j->argv[2], "office")) {
+                    W *hint = gtk_widget_get_first_child(d->engine_error);
+                    gtk_label_set_text(GTK_LABEL(hint), err && *err ? g_strstrip(err)
+                        : "Office preview interrupted. Retry or open a smaller file.");
                     gtk_widget_show(d->engine_error);
                 }
                 if (EQ(j->argv[2], "office"))

@@ -403,7 +403,7 @@ static void picture(Doc *d) {
     if (EQ(d->kind, "Office")) {
         W *notice = d->engine_error = cl(pad(box(1, 8), 12), "glass");
         gtk_box_insert_child_after(BOX(d->root), notice, d->bar);
-        W *hint = label("Office preview unavailable. Install or repair LibreOffice and Bubblewrap using your package manager, then retry. Your original file is unchanged.");
+        W *hint = label("Office preview unavailable. Your original file is unchanged.");
         gtk_label_set_ellipsize(GTK_LABEL(hint), PANGO_ELLIPSIZE_NONE);
         gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
         APP(notice, hint);
