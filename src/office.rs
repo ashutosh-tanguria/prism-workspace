@@ -256,6 +256,7 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
 }
 mod pictures;
 mod slides;
+mod table;
 mod word;
 mod write;
 pub use write::export;

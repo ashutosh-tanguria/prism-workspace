@@ -133,6 +133,7 @@ static void studio_load(Studio *s) {
     s->loading = FALSE;
     studio_save(s);
 }
+#include "outline.h"
 static void step_page(Studio *s, int dir) {
     if (s->kind != SHEET && s->part + dir >= 0 && s->part + dir < s->parts) {
         s->part += dir;
@@ -574,6 +575,10 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         ON(s->slide_layout, "notify::selected", option, s);
     }
     if (s->kind == DOCUMENT) {
+        W *nav = box(0, 4);
+        APP(sidebar, nav);
+        wide(btn(nav, NULL, "Outline", show_outline, s));
+        wide(btn(nav, NULL, "Insert table", insert_table, s));
         W *details = gtk_expander_new("Margins, header and footer");
         APP(sidebar, details);
         W *b = box(1, 4);
@@ -606,6 +611,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     s->notes = author_text(s, 72);
     W *notes = gtk_expander_new("Speaker notes");
     APP(sidebar, notes);
+    gtk_widget_set_visible(notes, s->kind == SLIDES);
     gtk_expander_set_child(GTK_EXPANDER(notes), s->notes);
     W *layers = box(1, 6);
     APP(sidebar, layers);

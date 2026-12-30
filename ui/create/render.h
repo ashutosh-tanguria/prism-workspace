@@ -28,6 +28,7 @@ static void font(PangoLayout *l, int face, double size, gboolean heavy) {
     pango_layout_set_font_description(l, f);
     pango_font_description_free(f);
 }
+#include "tables.h"
 static void typeset(cairo_t *c, const char *s, int face, double size, double x, double y, double width,
                     gboolean bold) {
     g_autoptr(PangoLayout) l = pango_cairo_create_layout(c);
@@ -173,6 +174,8 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
         pango_cairo_context_set_shape_renderer(pango_layout_get_context(l), inline_render, NULL, NULL);
     for (char **row = lines; *row; row++) {
         const char *text = *row;
+        if (kind == DOCUMENT && table_row(c, text, m, w - 2 * m, h, &y, &part, target, paper, face))
+            continue;
         int level = g_str_has_prefix(text, "# ") ? 1 : g_str_has_prefix(text, "## ") ? 2 : 0;
         if (level)
             text += level + 1;

@@ -54,7 +54,23 @@ pub(super) fn document_page(
         }
     }
     let mut out = String::new();
+    let mut columns = 0;
     for line in value.split('\n') {
+        let cells = table::cells(line);
+        let count = cells.as_ref().map_or(0, Vec::len);
+        if columns != count {
+            if columns != 0 {
+                out += "</w:tbl>";
+            }
+            if count != 0 {
+                out += &table::start(count);
+            }
+            columns = count;
+        }
+        if let Some(row) = cells {
+            out += &table::row(&row);
+            continue;
+        }
         let paragraph = super::word::paragraph(line);
         // Split only text contents. Markers cannot introduce markup or attributes.
         let mut rest = paragraph.as_str();
@@ -79,6 +95,9 @@ pub(super) fn document_page(
             rest = &rest[end..];
         }
         out += rest;
+    }
+    if columns != 0 {
+        out += "</w:tbl>";
     }
     Ok(out)
 }

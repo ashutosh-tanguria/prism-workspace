@@ -65,3 +65,25 @@ with TemporaryDirectory() as tmp:
             out.writestr(name, content)
     convert("import", root / "unsafe", root / "external.docx", False)
     assert not (root / "unsafe").exists()
+
+    doc = Document()
+    doc.add_heading("Supplies", 1)
+    table = doc.add_table(rows=2, cols=3)
+    table.cell(0, 0).text = "Item"
+    table.cell(1, 0).text = "Pencil & paper"
+    table.cell(1, 1).text = "19"
+    doc.add_paragraph("End")
+    doc.save(root / "table.docx")
+    convert("import", root / "grid", root / "table.docx")
+    grid = json.loads((root / "grid").read_bytes())
+    page = grid["pages"][0]
+    assert page["body"] == "# Supplies\n|Item|||\n|Pencil & paper|19||\nEnd"
+    page["body"] = page["body"].replace("19", "24")
+    (root / "grid").write_text(json.dumps(grid))
+    convert("export", root / "edited.docx", root / "grid")
+    edited = Document(root / "edited.docx")
+    assert edited.tables[0].cell(1, 1).text == "24"
+    assert [p.text for p in edited.paragraphs] == ["Supplies", "End"]
+    table.cell(0, 0).merge(table.cell(0, 1))
+    doc.save(root / "merged.docx")
+    convert("import", root / "unsupported", root / "merged.docx", False)

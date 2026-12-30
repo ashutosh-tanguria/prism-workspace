@@ -27,7 +27,21 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
     let mut section = Section::default();
     let mut first = 0;
     let layout = layout(doc);
-    for p in doc.descendants().filter(|n| named(*n, "p")) {
+    for p in doc
+        .descendants()
+        .filter(|n| named(*n, "p") || named(*n, "tbl"))
+    {
+        if p.ancestors().skip(1).any(|n| named(n, "tbl")) {
+            continue;
+        }
+        if named(p, "tbl") {
+            if newline {
+                body.push('\n');
+            }
+            table::read(p, &mut body)?;
+            newline = true;
+            continue;
+        }
         let props = p.children().find(|n| named(*n, "pPr"));
         if props.is_some_and(|n| enabled(n, "pageBreakBefore")) && newline {
             push(&mut pages, &mut body, &mut layers)?;
