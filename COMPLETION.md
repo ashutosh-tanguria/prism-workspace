@@ -1,0 +1,460 @@
+# Zenith acceptance ledger
+
+Baseline da2a784. Each section shares its implementation or target path and prior evidence in PROGRESS.md. An open row requires finishing the named behavior and demonstrating it end to end on representative inputs. In progress includes partial coverage. A dash means no sufficient evidence recorded. Verified counts toward implementation alongside Implemented but unverified. Each section splits its weight equally across its rows. Run python3 scripts/coverage.py for totals. Release requires all security, device, packaging, license and compatibility gates. Preserve compatibility paths and GPL-3.0-or-later. No stable release or public APK until gates pass.
+
+
+## A. Native foundation (8) · `src/lib.rs`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Portable Rust core. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
+Clean boundaries between UI, engines and platform services. | Not implemented | —
+Portable document and workspace schemas. | In progress | —
+Shared resource identities. | Not implemented | —
+Efficient native rendering coordination. | In progress | —
+Bounded background workers. | In progress | —
+Priority scheduling and cancellation. | In progress | —
+Safe C/Rust ownership boundaries. | Not implemented | —
+Transactional storage. | In progress | —
+Asset deduplication and compression. | Not implemented | —
+Incremental autosave. | In progress | —
+Command-based undo/redo. | In progress | —
+Crash recovery. | Not implemented | —
+Backward-compatible migrations. | Not implemented | —
+Resource lifecycle management. | In progress | —
+Capability-based engine discovery. | In progress | —
+Safe parsing of untrusted files. | In progress | —
+
+## B. Independent PDF engine and reader (7) · `ui/flow.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Persistent native PDF rendering. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
+Efficient visible-region and tile rendering. | In progress | —
+Byte-budgeted caches. | In progress | —
+Sharp adaptive rendering. | In progress | —
+Smooth continuous vertical scrolling. | In progress | —
+Professional right-edge scrollbar. | In progress | —
+Maximum document viewport. | Not implemented | —
+Correct mixed-size page geometry. | In progress | —
+Fit width and fit page. | Not implemented | —
+Cursor-centered zoom. | In progress | —
+Touchpad pinch. | Blocked | Requires actual two-finger input
+Physical Android pinch. | Blocked | Requires actual two-finger input
+Smooth panning. | In progress | —
+Double-tap zoom. | In progress | —
+Accurate page indicators. | In progress | —
+Thumbnail navigation. | In progress | —
+Bookmarks. | Not implemented | —
+Reading-position restoration. | In progress | —
+Text selection and copying. | In progress | —
+In-document search. | In progress | —
+Continuous-mode annotations. | Not implemented | —
+Previous/next file navigation. | In progress | —
+Previous/next page navigation. | In progress | —
+Fullscreen and Pure Mode. | In progress | —
+
+## C. Native Office engines (12) · `src/office.rs`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Native document data model. | In progress | —
+Native presentation data model. | In progress | —
+Native spreadsheet data model. | In progress | —
+OOXML container and relationship handling. | Not implemented | —
+Native DOCX import. | Not implemented | —
+Native PPTX import. | Not implemented | —
+Native XLSX import. | Not implemented | —
+Styles and themes. | Not implemented | —
+Embedded images and resources. | In progress | —
+Text layout and typography. | In progress | —
+Tables and charts. | Not implemented | —
+Formula parsing and evaluation. | In progress | —
+Native rendering of supported imported content. | In progress | —
+Native editing of supported imported content. | In progress | —
+Native export and round-trip verification. | In progress | —
+Explicit unsupported-feature reporting. | In progress | —
+Preservation of unsupported content where feasible. | Not implemented | —
+Optional legacy compatibility engines. | Not implemented | —
+Engine health and diagnostics. | In progress | —
+
+## D. PRISM Docs (7) · `ui/create/studio.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Rich WYSIWYG editor. | Not implemented | —
+Typography and paragraph controls. | In progress | —
+Headings, lists and alignment. | Not implemented | —
+Pagination. | Not implemented | —
+Custom page dimensions and margins. | Not implemented | —
+Headers, footers and page numbers. | Not implemented | —
+Tables, charts and equations. | Not implemented | —
+Image insertion and manipulation. | In progress | —
+Custom backgrounds and image opacity. | In progress | —
+Document templates. | In progress | —
+Comments and links. | Not implemented | —
+Document outline. | Not implemented | —
+Reliable undo/redo. | In progress | —
+Autosave and recovery. | In progress | —
+Print and export. | In progress | —
+Editable native storage. | In progress | —
+Supported DOCX interoperability. | Not implemented | —
+
+## E. PRISM Slides (7) · `ui/create/studio.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Native slide creation and editing. | In progress | —
+Slide thumbnails and reordering. | In progress | —
+Slide duplication. | Not implemented | —
+Templates and master layouts. | In progress | —
+Text boxes and typography. | In progress | —
+Image and shape editing. | In progress | —
+Tables, charts and equations. | Not implemented | —
+Custom backgrounds. | In progress | —
+Object layers and grouping. | In progress | —
+Alignment and distribution. | Not implemented | —
+Snap guides. | In progress | —
+Speaker notes. | In progress | —
+Presenter mode. | Not implemented | —
+Fullscreen presentation. | Not implemented | —
+Slide transitions. | Not implemented | —
+Object animations and timings. | Not implemented | —
+PDF and image export. | In progress | —
+Supported PPTX interoperability. | Not implemented | —
+
+## F. PRISM Sheets (7) · `ui/create/sheet.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Efficient virtualized grid. | In progress | —
+Multiple sheets. | Not implemented | —
+Cell and range selection. | In progress | —
+Keyboard editing. | In progress | —
+Clipboard operations. | Not implemented | —
+Cell formatting. | In progress | —
+Common formula library. | In progress | —
+Dependency tracking. | Not implemented | —
+Automatic recalculation. | Not implemented | —
+Formula error handling. | In progress | —
+Cycle detection. | Not implemented | —
+Sorting and filtering. | Not implemented | —
+Freeze panes. | Not implemented | —
+Row and column operations. | Not implemented | —
+Charts. | Not implemented | —
+CSV interoperability. | In progress | —
+Supported XLSX interoperability. | Not implemented | —
+Print and PDF export. | In progress | —
+
+## G. Creative Studio and graphics (4) · `ui/create/pictures.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Native artboards. | In progress | —
+Custom canvas dimensions. | In progress | —
+Text, images and vector objects. | In progress | —
+Layers and grouping. | In progress | —
+Object locking. | Not implemented | —
+Crop, rotate, resize and flip. | In progress | —
+Image opacity. | In progress | —
+Brightness and contrast. | Not implemented | —
+Non-destructive effects. | Not implemented | —
+Custom backgrounds. | In progress | —
+Rulers, guides and snapping. | In progress | —
+Reliable transformations. | Not implemented | —
+Templates. | In progress | —
+PNG, SVG and PDF exports where appropriate. | In progress | —
+
+## H. PDF Studio Pro (6) · `ui/studio.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+PDF creation. | Not implemented | —
+Images to PDF. | In progress | —
+Merge and split. | In progress | —
+Extract and insert pages. | In progress | —
+Reorder and duplicate. | In progress | —
+Replace, rotate and crop. | In progress | —
+Resize and compression. | Not implemented | —
+Text and image overlays. | In progress | —
+Watermarks and backgrounds. | In progress | —
+Page numbering. | Not implemented | —
+Metadata and bookmarks. | Not implemented | —
+Links. | Not implemented | —
+Password protection. | Not implemented | —
+Forms and form filling. | Not implemented | —
+Offline OCR where supported. | Not implemented | —
+Print. | Not implemented | —
+Visual signatures. | In progress | —
+Certificate signing and validation where supported. | Not implemented | —
+Verified secure redaction. | Not implemented | —
+
+## I. Spaces 2.0 (6) · `ui/canvas.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Professional infinite canvas. | In progress | —
+Smooth pan and anchored zoom. | In progress | —
+Responsive resource cards. | In progress | —
+No title/thumbnail overlap. | In progress | —
+PDF and PPT previews. | In progress | —
+Images, videos and folder cards. | In progress | —
+Rich editable notes. | In progress | —
+Specific page and slide references. | In progress | —
+Direct opening of linked resources. | Not implemented | —
+Drag-and-drop imports. | Not implemented | —
+Multi-selection. | In progress | —
+Nested grouping. | Not implemented | —
+Frames and sections. | Not implemented | —
+Layers and locking. | In progress | —
+Resizing. | Not implemented | —
+Connection handles. | Not implemented | —
+Curved connectors and arrows. | Not implemented | —
+Edge labels. | Not implemented | —
+Drawing and annotations. | In progress | —
+Minimap. | Not implemented | —
+Fit-to-content. | Not implemented | —
+Spatial indexing and viewport culling. | In progress | —
+Hierarchical workspaces. | Not implemented | —
+Portable workspace bundles. | In progress | —
+Missing-resource relinking. | Not implemented | —
+Backup and recovery. | Not implemented | —
+
+## J. File management and Spotlight (5) · `ui/browser.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Professional file browser. | In progress | —
+Grid and list views. | In progress | —
+Efficient directory virtualization. | In progress | —
+Quick Look. | Not implemented | —
+Folder breadcrumbs. | Not implemented | —
+Favorites. | Not implemented | —
+Multi-selection. | In progress | —
+Copy, move and rename. | Not implemented | —
+Bulk operations. | Not implemented | —
+Safe trash and restore. | Not implemented | —
+File properties. | Not implemented | —
+Drag-and-drop. | Not implemented | —
+Open With integration. | Not implemented | —
+Adjacent-file navigation. | In progress | —
+Archive support. | Not implemented | —
+Actual content indexing. | In progress | —
+Filename/path search. | In progress | —
+Current-document search. | In progress | —
+Spaces and notes search. | In progress | —
+Annotation search. | In progress | —
+Command palette. | Not implemented | —
+Search-result snippets. | In progress | —
+Direct result-location navigation. | In progress | —
+Incremental indexing and stale-result cleanup. | In progress | —
+
+## K. Project Fluid — exceptional UI (4) · `ui/style.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Coherent premium design system. | Not implemented | —
+Refined typography. | In progress | —
+Consistent iconography. | Not implemented | —
+Appropriate spacing and proportions. | In progress | —
+Compact title bar. | Not implemented | —
+Professional tabs. | Not implemented | —
+Maximum content viewport. | Not implemented | —
+Optional expanded/icon-only/hidden sidebar. | In progress | —
+Independent collapsible panels. | Not implemented | —
+Floating contextual controls. | Not implemented | —
+Premium dialogs and menus. | In progress | —
+Professional loading states. | Not implemented | —
+Useful error states. | Not implemented | —
+Accessible empty states. | Not implemented | —
+Appearance Studio. | In progress | —
+Light, dark and system appearance. | In progress | —
+Burgundy Noir. | Not implemented | —
+Smoky purple. | Not implemented | —
+Espresso brown. | Not implemented | —
+Graphite. | Not implemented | —
+Frosted ivory. | Not implemented | —
+Adjustable tint and transparency. | Not implemented | —
+Native compositor blur where supported. | Not implemented | —
+Efficient simulated materials elsewhere. | In progress | —
+High contrast and reduced motion. | In progress | —
+Responsive small-screen layouts. | Not implemented | —
+Consistent desktop/mobile visual identity. | Not implemented | —
+
+## L. Motion engineering (3) · `ui/motion_math.h`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Reusable motion system. | In progress | —
+Elastic navigation with independently moving edges. | In progress | —
+Smooth spring settling. | Not implemented | —
+Interruptible animations. | Not implemented | —
+Rapid-click retargeting. | Not implemented | —
+No duplicate selection backgrounds. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
+Elastic Android navigation. | In progress | —
+Sidebar expansion and collapse. | In progress | —
+Tab transitions. | Not implemented | —
+Segmented controls. | Not implemented | —
+Popover transitions. | Not implemented | —
+Contextual toolbar motion. | In progress | —
+Dialog transitions. | Not implemented | —
+Pure Mode transitions. | In progress | —
+Responsive canvas interaction. | In progress | —
+Frame-clock-based updates. | Not implemented | —
+Reduced-motion support. | In progress | —
+Actual rendered-motion verification. | In progress | —
+
+## M. PRISM Pocket — Android (8) · `apps`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Complete touch-first redesign. | Not implemented | —
+Edge-to-edge interface. | Not implemented | —
+Premium bottom navigation. | In progress | —
+Proper native sheets and dialogs. | In progress | —
+Consistent PRISM branding. | In progress | —
+Native storage access. | In progress | —
+File browsing. | Not implemented | —
+Open With and share integration. | Not implemented | —
+Professional PDF reader. | Not implemented | —
+Physical pinch and pan. | Blocked | Requires actual two-finger input
+Pure Mode. | In progress | —
+Annotations. | Not implemented | —
+Image viewing and editing. | In progress | —
+Media playback. | In progress | —
+Supported Office viewing. | Not implemented | —
+Document scanning. | Not implemented | —
+PDF creation and utilities. | Not implemented | —
+Notes and drawing. | In progress | —
+Spaces. | Not implemented | —
+Practical native authoring. | Not implemented | —
+Device pairing. | In progress | —
+File transfers. | In progress | —
+Offline functionality. | Not implemented | —
+Rotation and responsive layouts. | In progress | —
+Accessibility. | Not implemented | —
+Efficient Compose state management. | In progress | —
+Physical-device verification. | Not implemented | —
+
+## N. Connect and Continuity (6) · `src/connect.rs`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Authenticated QR pairing. | In progress | —
+Trusted-device management. | Not implemented | —
+Device revocation. | Not implemented | —
+Local network discovery. | In progress | —
+Manual connection fallback. | In progress | —
+Bidirectional transfers. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
+Multi-file transfers. | In progress | —
+Folder transfers. | In progress | —
+Streaming large files. | Not implemented | —
+Transfer cancellation. | In progress | —
+Resume after interruption. | Not implemented | —
+Integrity verification. | In progress | —
+Safe receive destinations. | Not implemented | —
+Transfer history. | In progress | —
+Duplicate handling. | In progress | —
+Different-network connectivity. | Not implemented | —
+Authenticated internet P2P. | Not implemented | —
+NAT traversal. | Not implemented | —
+Encrypted relay fallback where configured. | Not implemented | —
+Network-change recovery. | Not implemented | —
+Direct-to-Space sharing. | Not implemented | —
+Explicit clipboard sharing. | In progress | —
+Reading-position handoff. | Not implemented | —
+Annotation handoff. | Not implemented | —
+Selective workspace synchronization. | Not implemented | —
+Stable revisions and conflict preservation. | Not implemented | —
+
+## O. Cross-platform architecture (3) · `src/platform`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+OS-independent core engines. | Not implemented | —
+Portable storage paths. | In progress | —
+Portable file-format schemas. | In progress | —
+Platform-specific sandbox adapters. | In progress | —
+Dynamic executable discovery. | In progress | —
+Platform-specific filesystem services. | In progress | —
+Portable networking protocols. | In progress | —
+Portable design tokens and motion models. | In progress | —
+Conditional platform capabilities. | Not implemented | —
+Separated compilation and packaging. | Not implemented | —
+Extensible Windows integration. | Not implemented | —
+Extensible macOS integration. | Not implemented | —
+Extensible Linux distribution packaging. | Not implemented | —
+Accurate PORTABILITY.md. | Not implemented | —
+
+## P. Performance and system efficiency (3) · `tests/bench.py`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Responsive startup. | In progress | —
+No recurring UI-thread stalls. | Not implemented | —
+Efficient visible-page rendering. | In progress | —
+Smooth scrolling. | In progress | —
+Smooth gesture handling. | Not implemented | —
+Priority-based background operations. | In progress | —
+Cancellation of obsolete requests. | Not implemented | —
+Memory-budgeted caches. | In progress | —
+Efficient image storage. | In progress | —
+Efficient document serialization. | In progress | —
+Large-document handling. | Not implemented | —
+Responsive large canvases. | In progress | —
+Efficient tab lifecycle. | In progress | —
+Controlled idle CPU usage. | In progress | —
+Controlled memory growth. | Not implemented | —
+Efficient Android rendering. | In progress | —
+Measured transfer throughput. | In progress | —
+Representative performance benchmarks. | Not implemented | —
+
+## Q. Security and reliability (2) · `SECURITY.md`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Untrusted file parsing protections. | In progress | —
+Archive traversal protections. | Not implemented | —
+Bounded decompression. | Not implemented | —
+External-content protections. | Not implemented | —
+No automatic execution of Office macros. | Not implemented | —
+Safe temporary files. | Not implemented | —
+Atomic saves. | Not implemented | —
+Appropriate file overwrite protections. | Not implemented | —
+Database recovery. | Not implemented | —
+Scoped permissions. | In progress | —
+Secure credential handling. | Not implemented | —
+Sandboxed compatibility engines. | In progress | —
+Safe network authorization. | Not implemented | —
+Resource exhaustion protections. | Not implemented | —
+Android permission handling. | In progress | —
+Useful diagnostics. | In progress | —
+Accessible recovery behavior. | Not implemented | —
+
+## R. Professional open-source release (2) · `scripts/package-deb`
+
+Requirement | Status | Evidence and remaining work
+---|---|---
+Existing Git history retained. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
+Meaningful Conventional Commits. | Not implemented | —
+Accurate README. | In progress | —
+Actual product screenshots. | Not implemented | —
+Demo recordings where appropriate. | Not implemented | —
+Contribution guide. | In progress | —
+Architecture documentation. | In progress | —
+Security policy. | Not implemented | —
+Code of conduct. | Not implemented | —
+Issue and PR templates. | In progress | —
+Accurate compatibility matrix. | Not implemented | —
+Roadmap. | Not implemented | —
+Changelog. | Not implemented | —
+Reproducible builds. | In progress | —
+Clean dependency resolution. | Not implemented | —
+License attribution. | In progress | —
+SBOM. | Not implemented | —
+Effective CI. | In progress | —
+Verified release artifacts. | Not implemented | —
+SHA256 checksums. | In progress | —
+Semantic versions and tags. | In progress | —
+GitHub Releases. | Not implemented | —
+Beginner-friendly contribution opportunities. | Not implemented | —
