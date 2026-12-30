@@ -1,6 +1,7 @@
 #include "render.h"
 #include "sheet.h"
 #include "recovery.h"
+#include "history.h"
 static Studio *studio_of(Doc *d) { return d ? g_object_get_data(G_OBJECT(d->root), "studio") : NULL; }
 static void studio_load(Studio *s);
 // Update only the exact revision opened by this editor, including across processes.
@@ -28,7 +29,8 @@ static void studio_save(Studio *s) {
         msg(s->d->s, "Project could not be saved • check size and available space");
         return;
     }
-    const char *data = encode(s->root);
+    remember_state(s);
+    const char *data = s->revision;
     if (!EQ(data, s->saved)) {
         if (!commit_project(s->d->path, data, s->saved)) {
             s->d->dirty = TRUE;
@@ -59,36 +61,15 @@ static void studio_free(void *x) {
     Studio *s = x;
     if (s->timer) g_source_remove(s->timer);
     g_free(s->saved);
+    g_free(s->revision);
     json_object_put(s->root);
     g_queue_clear_full(&s->undo, g_free);
     g_queue_clear_full(&s->redo, g_free);
     g_free(s);
 }
-static void studio_push_history(GQueue *q, const char *value) {
-    gsize bytes=strlen(value)+1;
-    if (bytes>PROJECT_LIMIT) { g_queue_clear_full(q,g_free); return; }
-    g_queue_push_head(q,g_strdup(value));
-    gsize total=0;
-    for (GList *l=q->head;l;l=l->next) total+=strlen(l->data)+1;
-    while (q->length>16 || total>PROJECT_LIMIT) {
-        S(old)=g_queue_pop_tail(q); total-=strlen(old)+1;
-    }
-}
-static void remember_state(Studio *s) {
-    studio_push_history(&s->undo,encode(s->root));
-    g_queue_clear_full(&s->redo,g_free);
-}
 static void studio_history(W *w, Studio *s) {
-    gboolean undo = EQ(gtk_widget_get_tooltip_text(w), "Undo layout");
-    GQueue *q = undo ? &s->undo : &s->redo;
-    S(data) = g_queue_pop_head(q);
-    if (!data)
-        return;
-    studio_push_history(undo ? &s->redo : &s->undo,encode(s->root));
-    json_object_put(s->root);
-    s->root = json_tokener_parse(data);
-    s->pages = field(s->root, "pages");
-    studio_load(s);
+    if (replay_edit(s, EQ(gtk_widget_get_tooltip_text(w), "Undo")))
+        studio_load(s);
 }
 static char *body_text(W *w) {
     GtkTextBuffer *b = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w));
@@ -486,8 +467,8 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     btn(r, "go-up-symbolic", "Move earlier", page_command, s);
     btn(r, "go-down-symbolic", "Move later", page_command, s);
     APP(r, wide(label("")));
-    btn(r, "edit-undo-symbolic", "Undo layout", studio_history, s);
-    btn(r, "edit-redo-symbolic", "Redo layout", studio_history, s);
+    btn(r, "edit-undo-symbolic", "Undo", studio_history, s);
+    btn(r, "edit-redo-symbolic", "Redo", studio_history, s);
     if (s->kind != SHEET)
         btn(r, "view-fullscreen-symbolic", "Present", toggle_present, s);
     btn(r, "document-revert-symbolic", "Open previous save as a new project", recover_project, s);

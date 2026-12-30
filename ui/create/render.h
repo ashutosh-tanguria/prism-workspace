@@ -11,7 +11,8 @@ typedef struct {
     double scale, x0, y0, ox, oy;
     guint timer;
     GQueue undo, redo;
-    char *saved;
+    char *saved, *revision;
+    int revision_page;
 } Studio;
 static void color(cairo_t *c, const char *hex) {
     GdkRGBA rgba;
