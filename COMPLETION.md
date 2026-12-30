@@ -16,7 +16,7 @@ Bounded background workers. | In progress | —
 Priority scheduling and cancellation. | In progress | —
 Safe C/Rust ownership boundaries. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
 Transactional storage. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
-Asset deduplication and compression. | Not implemented | —
+Asset deduplication and compression. | In progress | tests/native_office.py · PPTX shares identical PNGs. Native project asset store pending.
 Incremental autosave. | In progress | —
 Command-based undo/redo. | In progress | —
 Crash recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
@@ -66,7 +66,7 @@ Native DOCX import. | In progress | tests/native_office.py · text and small gri
 Native PPTX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Native XLSX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Styles and themes. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
-Embedded images and resources. | In progress | —
+Embedded images and resources. | In progress | src/office/pictures.rs · slide PNG round trip passed. Add DOCX drawings, crop and grouped transforms.
 Text layout and typography. | In progress | —
 Tables and charts. | Not implemented | —
 Formula parsing and evaluation. | In progress | tests/genesis.c · A1:H20 dependency walk, changed inputs, cycle and divide errors. Larger grids pending
@@ -109,7 +109,7 @@ Slide thumbnails and reordering. | In progress | —
 Slide duplication. | In progress | ui/create · test representative multi-page projects and exports
 Templates and master layouts. | In progress | —
 Text boxes and typography. | In progress | —
-Image and shape editing. | In progress | —
+Image and shape editing. | In progress | ui/create/pictures.h · PPTX position and rotation round trip. Shape import pending.
 Tables, charts and equations. | Not implemented | —
 Custom backgrounds. | In progress | —
 Object layers and grouping. | In progress | —

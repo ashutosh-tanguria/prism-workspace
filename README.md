@@ -47,7 +47,7 @@ Genesis saves local projects under Spaces. Export .prism for editable interchang
 |.prism|Documents, presentations, sheets and artboards|[Version 1](schemas/project-v1.md), source and preview, partial editing|
 |Spaces|File cards, notes, drawings and connectors|Local references. Moving a file may break its link|
 |Connect|Foreground, single-file authenticated transfer|[PR1](docs/CONNECT_PROTOCOL.md), no discovery, resumable transfer or synchronization|
-|Pocket|Compose file viewer, PDF/image Pure, notes, sharing and transfer code|Evaluation APK only, Android 9+, device testing pending|
+|Pocket|Compose file viewer, PDF/image Pure, notes, sharing and transfer code|Evaluation APK only, Android 9+, selected physical workflows verified|
 
 Indexing is opt-in per selected folder, nonrecursive and local. Settings lists engine availability. Missing tools leave dependent operations unavailable. No browser runtime or desktop blur service is required.
 
@@ -62,7 +62,7 @@ Open a DOCX, PPTX or XLSX and choose **Edit copy**. Export a fresh file from Cre
 | Format | Editable subset | Limits |
 |---|---|---|
 | DOCX | Paragraphs, two heading levels, basic emphasis, explicit page breaks | 64 KiB per explicit page. One inline style per run. No automatic source pagination |
-| PPTX | Slide text in presentation order, speaker notes | Export creates one text box per slide, no master layouts |
+| PPTX | Slide text in presentation order, speaker notes, embedded PNG and JPEG layers | Export creates one text box per slide, no master layouts. Images fit within 1024 pixels. Cropping, source transforms and groups are omitted |
 | XLSX | Sheet titles, A1:H20 values, local arithmetic and basic range formulas | No typed dates or number formats. Numeric-looking text can become numbers. Out-of-grid cells and shared formulas reject import |
 
-Up to 100 slides or sheets. Complex formatting, images, charts, links, macros and unsupported objects do not transfer. PRISM markup can change text appearance. Keep the source for fidelity and use the sandboxed preview for visual comparison. Test with `python tests/native_office.py target/release/prism` using python-docx, python-pptx and openpyxl.
+Up to 100 slides or sheets. Complex formatting, non-slide pictures, charts, links, macros and unsupported objects do not transfer. PRISM markup can change text appearance. Keep the source for fidelity and use the sandboxed preview for visual comparison. Test with `python tests/native_office.py target/release/prism` using python-docx, python-pptx and openpyxl.

@@ -265,7 +265,7 @@ static void studio_export(W *w, Studio *s) {
                              "Text  ·  Speaker notes only",
                              s->kind == SHEET ? "CSV  ·  Current sheet values" :
                              s->kind == DOCUMENT ? "DOCX  ·  Text, headings and emphasis" :
-                             s->kind == SLIDES ? "PPTX  ·  Slide text and speaker notes" : NULL,
+                             s->kind == SLIDES ? "PPTX  ·  Text, images and speaker notes" : NULL,
                              s->kind == SHEET ? "XLSX  ·  Cells and local formulas" : NULL,
                              NULL};
     APP(b, gtk_drop_down_new_from_strings(formats));

@@ -60,3 +60,10 @@ Extended DOCX to two heading levels, one of bold, italic, underline or strikethr
 ### Zenith · incremental Spotlight
 
 Replaced repeated FTS path scans with one folder-scoped pass and rowid deletion. Unchanged records no longer consume the 400-change batch. Pinned regular file descriptors across plain text, PDF and ZIP readers. Limited Office XML scanning to 16 MiB. tests/index.py passed 400 → 399 → 799 → 809 → 808 documents, including symlink replacement. Separate synthetic DOCX and PDF both matched Quarterly. Debug FTS first query 1.277 ms, warm median 0.521 ms, excluding UI. Refresh remains opt-in, nonrecursive and mtime based. Repeated unreadable inputs can still consume batch slots.
+
+### Zenith · editable slide pictures
+
+- Installed optimized worker and GTK editor verified with an embedded JPEG. Drag changed its saved x coordinate from 144 to 204.76 points and the imported notes appeared in the editor. See docs/screenshots/zenith-slides.png. The bars in the example are a picture, not editable chart data.
+- Native fixture verified premultiplied alpha, rotated PNG dimensions, changed position, deduplicated media and independent PPTX reopening. Portable library tests and collected Linux dependency notices passed. Rebuilt DEB, refreshed local executable, launcher and checksum pair. Both GitHub workflows passed through 3bd942a.
+- Acceptance coverage is conservative. See COMPLETION.md and scripts/coverage.py. The native path covers a limited subset of three formats. Exact preview remains optional and sandboxed. Public Android distribution needs transitive licensing and source review. Physical pinch, desktop touchpad, broader fidelity, production security and sustained performance remain open.
+- Next implementation action is to retain ordered DOCX inline picture anchors and drawing relationships in the portable page model, then verify a mixed paragraph/image export with independent readers. Continue with typed cells, slide layouts, command history and shared assets before broader release qualification.

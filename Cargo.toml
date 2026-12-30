@@ -19,6 +19,8 @@ openssl={version="0.10", optional=true}
 qrcodegen={version="1", optional=true}
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 roxmltree = "0.21"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+base64 = "0.22"
 [profile.release]
 lto="thin"
 strip=true

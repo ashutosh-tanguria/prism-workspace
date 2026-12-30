@@ -422,7 +422,7 @@ static void picture(Doc *d) {
         if (g_str_has_suffix(lower, ".docx") || g_str_has_suffix(lower, ".pptx") ||
             g_str_has_suffix(lower, ".xlsx")) {
             W *edit = btn(b, NULL, "Edit copy", native_edit, d);
-            gtk_widget_set_tooltip_text(edit, "Import text, speaker notes or A1:H20 cells. Pictures, charts and complex styles are omitted.");
+            gtk_widget_set_tooltip_text(edit, "Import text, speaker notes or A1:H20 cells. Only simple slide pictures transfer. Charts and complex styles are omitted.");
         }
         W *notice = d->engine_error = cl(pad(box(1, 8), 12), "glass");
         gtk_box_insert_child_after(BOX(d->root), notice, d->bar);

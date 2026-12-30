@@ -42,3 +42,5 @@ The Rust worker launches Bubblewrap under a 90 second coreutils foreground timeo
 ## Zenith native Office path
 
 The portable Rust Office reader follows internal OPC relationships in document order from the root, workbook or presentation. ZIP input and total XML reads are bounded to 32 MiB, individual XML reads to 8 MiB and trees to 150,000 nodes. There is no external entity, network, macro or filesystem extraction step. The worker publishes a new v1 project for the GTK editor. The writer creates fresh relationships and parts with no opaque source objects. The sandbox remains the separate visual preview path. The editor still takes full snapshots.
+
+The presentation importer resolves embedded picture IDs through slide-local relationships. PNG and JPEG decoders have a 4096-pixel side limit, a 96 MiB decoder allocation limit and a 64-megapixel cumulative admission budget. Normalized images are at most 1024 pixels per side, premultiplied BGRA for Create. Export flattens image rotation, flip and fade into PNGs and reuses identical PNG parts. This deduplication covers exported decks only. Project JSON and undo snapshots still repeat pixel data.

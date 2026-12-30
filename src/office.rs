@@ -12,6 +12,7 @@ use zip::ZipArchive;
 struct Package {
     zip: ZipArchive<File>,
     left: u64,
+    pixels_left: u64,
 }
 fn xml(s: &str) -> Result<Document<'_>> {
     Ok(Document::parse_with_options(
@@ -173,6 +174,7 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     let mut pkg = Package {
         zip: ZipArchive::new(file)?,
         left: 32 << 20,
+        pixels_left: 64 << 20,
     };
     if pkg.zip.len() > 4096 {
         return Err("Too many package parts".into());
@@ -234,9 +236,14 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
                 let p = if slides {
                     let mut p = page(&paragraphs(part.root_element(), 65536)?);
                     let (dir, f) = path.rsplit_once('/').unwrap_or(("", path));
-                    if seen.contains(&format!("{dir}/_rels/{f}.rels"))
-                        && let Some(notes) = related(&pkg.links(path)?, "notesSlide")
-                    {
+                    let rels = if seen.contains(&format!("{dir}/_rels/{f}.rels")) {
+                        pkg.links(path)?
+                    } else {
+                        Links::new()
+                    };
+                    p["layers"] =
+                        pictures::read(&mut pkg, node, part.root_element(), &rels, budget)?;
+                    if let Some(notes) = related(&rels, "notesSlide") {
                         let data = pkg.part(notes)?;
                         let notes = xml(&data)?;
                         let body = notes.descendants().find(|s| {
@@ -274,6 +281,7 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     File::create(output)?.write_all(&serde_json::to_vec(&project)?)?;
     Ok(())
 }
+mod pictures;
 mod word;
 mod write;
 pub use write::export;

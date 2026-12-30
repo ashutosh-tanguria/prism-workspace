@@ -107,18 +107,92 @@ fn notes(w: &mut PackageWriter, i: usize, raw: &str) -> Result<()> {
         paras += &format!("<a:p><a:r><a:t>{line}</a:t></a:r></a:p>")
     }
     w.links(
-        &format!("ppt/slides/_rels/slide{i}.xml.rels"),
-        &link(
-            1,
-            "notesSlide",
-            &format!("../notesSlides/notesSlide{i}.xml"),
-        ),
-    )?;
-    w.links(
         &format!("ppt/notesSlides/_rels/notesSlide{i}.xml.rels"),
         &link(1, "slide", &format!("../slides/slide{i}.xml")),
     )?;
     w.part(&format!("ppt/notesSlides/notesSlide{i}.xml"),"presentationml.notesSlide",&format!(r#"<p:notes xmlns:p="{NS}/presentationml/2006/main" xmlns:a="{NS}/drawingml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>{paras}</p:txBody></p:sp></p:spTree></p:cSld></p:notes>"#))
+}
+fn slide_media(
+    w: &mut PackageWriter,
+    i: usize,
+    p: &Value,
+    media: &mut HashMap<Vec<u8>, usize>,
+    layout: usize,
+) -> Result<String> {
+    let mut rels = String::new();
+    let mut pictures = String::new();
+    if !p["notes"].as_str().unwrap_or("").is_empty() {
+        rels += &link(
+            1,
+            "notesSlide",
+            &format!("../notesSlides/notesSlide{i}.xml"),
+        )
+    }
+    let &(width, height) = [
+        (595., 842.),
+        (612., 792.),
+        (960., 540.),
+        (800., 600.),
+        (800., 800.),
+        (842., 1191.),
+        (420., 595.),
+        (612., 1008.),
+    ]
+    .get(layout)
+    .ok_or("Invalid layout")?;
+    for (j, l) in p["layers"]
+        .as_array()
+        .ok_or("Missing layers")?
+        .iter()
+        .enumerate()
+    {
+        if l["type"].as_f64() != Some(4.) {
+            continue;
+        }
+        if j >= 64 {
+            return Err("Too many layers".into());
+        }
+        let bytes = pictures::png(l)?;
+        let id = if let Some(id) = media.get(&bytes) {
+            *id
+        } else {
+            let id = media.len() + 1;
+            w.zip.start_file(
+                format!("ppt/media/image{id}.png"),
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+            )?;
+            w.zip.write_all(&bytes)?;
+            media.insert(bytes, id);
+            id
+        };
+        let rid = j + 2;
+        let shape = j + 3;
+        rels += &link(rid, "image", &format!("../media/image{id}.png"));
+        let emu = |k: &str, scale: f64| -> Result<i64> {
+            Ok((l[k]
+                .as_f64()
+                .filter(|v| v.abs() <= 1600.)
+                .ok_or("Invalid picture geometry")?
+                * scale)
+                .round() as i64)
+        };
+        let (x, y, cx, cy) = (
+            emu("x", 12192000. / width)?,
+            emu("y", 6858000. / height)?,
+            emu("w", 12192000. / width)?,
+            emu("h", 6858000. / height)?,
+        );
+        if cx <= 0 || cy <= 0 {
+            return Err("Invalid picture size".into());
+        }
+        pictures += &format!(
+            r#"<p:pic><p:nvPicPr><p:cNvPr id="{shape}" name="Picture {shape}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip xmlns:r="{REL}" r:embed="rId{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
+        )
+    }
+    if !rels.is_empty() {
+        w.links(&format!("ppt/slides/_rels/slide{i}.xml.rels"), &rels)?
+    }
+    Ok(pictures)
 }
 pub fn export(input: &Path, output: &Path) -> Result<()> {
     if input.metadata()?.len() > 32 << 20 {
@@ -132,11 +206,12 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     let mut w = PackageWriter {
         zip: ZipWriter::new(File::create(output)?),
         types: format!(
-            r#"<Types xmlns="{NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>"#
+            r#"<Types xmlns="{NS}/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>"#
         ),
     };
     let mut body = String::new();
     let mut links = String::new();
+    let mut media = HashMap::new();
     let mut names = HashSet::new();
     let kind = root["kind"].as_u64().ok_or("Missing kind")?;
     for (index, p) in pages.iter().enumerate() {
@@ -162,10 +237,17 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                         &format!(r#"<a:p><a:r><a:rPr sz="2400"/><a:t>{line}</a:t></a:r></a:p>"#)
                 }
                 notes(&mut w, i, p["notes"].as_str().unwrap_or(""))?;
+                let images = slide_media(
+                    &mut w,
+                    i,
+                    p,
+                    &mut media,
+                    root["layout"].as_f64().unwrap_or(2.) as usize,
+                )?;
                 let path = format!("slides/slide{i}.xml");
                 links += &link(i, "slide", &path);
                 body += &format!(r#"<p:sldId id="{}" r:id="rId{i}"/>"#, 255 + i);
-                w.part(&format!("ppt/{path}"),"presentationml.slide",&format!(r#"<p:sld xmlns:p="{NS}/presentationml/2006/main" xmlns:a="{NS}/drawingml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Body"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="500000" y="500000"/><a:ext cx="11192000" cy="5858000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#))?;
+                w.part(&format!("ppt/{path}"),"presentationml.slide",&format!(r#"<p:sld xmlns:p="{NS}/presentationml/2006/main" xmlns:a="{NS}/drawingml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Body"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="500000" y="500000"/><a:ext cx="11192000" cy="5858000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>{images}</p:spTree></p:cSld></p:sld>"#))?;
             }
             3 => {
                 let name = if raw.is_empty() {

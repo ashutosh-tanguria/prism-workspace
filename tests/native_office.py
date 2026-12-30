@@ -1,5 +1,7 @@
 """Independent producers and readers. Run with python-docx, python-pptx and openpyxl."""
+import base64
 import json
+from PIL import Image
 import subprocess
 import sys
 from pathlib import Path
@@ -23,10 +25,13 @@ with TemporaryDirectory() as tmp:
     doc.add_heading("Results", 1)
     doc.add_paragraph().add_run("Important").bold = True
     doc.save(root / "in.docx")
+    image = root / "badge.png"
+    Image.new("RGBA", (40, 20), (255, 0, 0, 128)).save(image)
     deck = Presentation()
     for title in ("Second", "First"):
         slide = deck.slides.add_slide(deck.slide_layouts[0])
         slide.shapes.title.text = title
+        slide.shapes.add_picture(str(image), 914400, 914400, 1828800, 914400)
         slide.notes_slide.notes_text_frame.text = "Notes " + title
     deck.save(root / "in.pptx")
     book = Workbook()
@@ -48,6 +53,12 @@ with TemporaryDirectory() as tmp:
             assert [p["body"].rstrip() for p in pages] == ["Second", "First"]
             assert pages[0]["notes"] == "Notes Second"
             pages[1]["notes"] = "Revised notes & π"
+            for p in pages:
+                picture = p["layers"][0]
+                assert (picture["pw"], picture["ph"]) == (40, 20)
+                assert base64.b64decode(picture["pixels"])[:4] == bytes([0, 0, 128, 128])
+                picture["x"] = 225
+                picture["rotation"] = 1
             pages.reverse()
             for p in pages:
                 p["body"] = p["body"].rstrip()
@@ -66,6 +77,12 @@ with TemporaryDirectory() as tmp:
         if ext == "docx":
             assert Document(dest).paragraphs[0].text == pages[0]["body"]
         if ext == "pptx":
+            with ZipFile(dest) as package:
+                assert len([n for n in package.namelist() if n.startswith("ppt/media/")]) == 1
+            picture = copy[0]["layers"][0]
+            assert (picture["pw"], picture["ph"]) == (20, 40)
+            assert abs(picture["x"] - 225) < .01
+            assert Presentation(dest).slides[0].shapes[1].image.size == (20, 40)
             assert copy[0]["notes"] == "Revised notes & π"
             assert Presentation(dest).slides[0].notes_slide.notes_text_frame.text == "Revised notes & π"
             assert Presentation(dest).slides[0].shapes[0].text == "First & edited"

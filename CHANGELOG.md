@@ -2,7 +2,7 @@
 
 ## Unreleased • Zenith
 
-- Import editable DOCX headings and emphasis, slide text and notes, and small XLSX workbooks. Export new OOXML packages with a limited feature set.
+- Import editable DOCX headings and emphasis, slide text, pictures and notes, and small XLSX workbooks. Export new OOXML packages with a limited feature set.
 - Recalculate chained formulas and open the previous saved project as a copy.
 - Search, archive, restore and export local Pocket notes.
 
