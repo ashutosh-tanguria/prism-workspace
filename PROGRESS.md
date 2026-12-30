@@ -41,8 +41,8 @@
 - Important constraints: local only, no package installation or push
 
 ## Platform status
-- Desktop Core — native header compilation verified
-- Desktop Canvas — pending
+- Desktop Core — native modules compile individually, integration pending
+- Desktop Canvas — JSON Canvas subset chosen after Rnote review
 - PDF and Conversion Studio — CLI worker under test. qpdf silently emits zero bytes to dot paths on this host, changed temp prefix and reject empty PDFs
 - PRISM Connect — LocalSend review started, disabled by default
 - PRISM Pocket — API 35 SDK and Gradle cache available, adb lists no devices

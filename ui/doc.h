@@ -1,0 +1,120 @@
+static GtkTextBuffer*buffer(Doc*d){return gtk_text_view_get_buffer(GTK_TEXT_VIEW(d->view));}
+static char*content(Doc*d){GtkTextIter a,b;gtk_text_buffer_get_bounds(buffer(d),&a,&b);return gtk_text_buffer_get_text(buffer(d),&a,&b,FALSE);}
+static char*etag(const char*path){g_autoptr(GFile)f=g_file_new_for_path(path);g_autoptr(GFileInfo)i=g_file_query_info(f,G_FILE_ATTRIBUTE_ETAG_VALUE,0,NULL,NULL);return i?g_strdup(g_file_info_get_etag(i)):NULL;}
+static void changed(GtkTextBuffer*b,Doc*d){d->dirty=TRUE;cl(d->title,"dirty");}
+static void save(Doc*d){
+ if(!d||!d->view||!d->dirty)return;
+ S(text)=content(d);
+ if(EQ(d->kind,"Note"))put(d->path,text);
+ else{
+ GStatBuf st;S(now)=etag(d->path);
+ if(g_lstat(d->path,&st)||!S_ISREG(st.st_mode)||st.st_nlink!=1||!d->stamp||!EQ(now,d->stamp)){msg(d->s,"File moved, linked or changed externally • Save blocked");return;}
+ g_autoptr(GFile)f=g_file_new_for_path(d->path);GError*e=NULL;char*next=NULL;
+ if(!g_file_replace_contents(f,text,strlen(text),d->stamp,FALSE,G_FILE_CREATE_NONE,&next,NULL,&e)){msg(d->s,e->message);g_error_free(e);return;}
+ g_free(d->stamp);d->stamp=next;}
+ d->dirty=FALSE;gtk_widget_remove_css_class(d->title,"dirty");msg(d->s,"Saved locally");}
+static void free_doc(void*x){Doc*d=x;g_free(d->path);g_free(d->kind);g_free(d->pdf);g_free(d->stamp);g_free(d);}
+static void close_doc(W*w,Doc*d){
+ if(d->pin){msg(d->s,"Unpin this tab first");return;}
+ if(d->dirty){msg(d->s,"Save changes with Ctrl+S or choose Discard changes in Ctrl+K");return;}
+ cancel(d->s,d);put("closed",d->path);
+ GtkNotebook*n=GTK_NOTEBOOK(d->s->tabs);gtk_notebook_remove_page(n,gtk_notebook_page_num(n,d->root));}
+static Doc*tab(Shell*s,const char*path,const char*kind){
+ Doc*d=g_new0(Doc,1);d->s=s;d->path=g_strdup(path);d->kind=g_strdup(kind);d->serial=++sequence;d->number=1;d->zoom=1;
+ d->root=box(1,0);g_object_set_data_full(G_OBJECT(d->root),"doc",d,free_doc);
+ d->bar=cl(box(0,4),"bar");APP(d->root,d->bar);
+ W*b=box(0,6);S(name)=g_path_get_basename(path);d->title=label(name);gtk_label_set_max_width_chars(GTK_LABEL(d->title),23);APP(b,d->title);
+ btn(b,"window-close-symbolic","Close",close_doc,d);
+ GtkNotebook*n=GTK_NOTEBOOK(s->tabs);int i=gtk_notebook_append_page(n,d->root,b);
+ gtk_notebook_set_tab_reorderable(n,d->root,TRUE);gtk_notebook_set_current_page(n,i);
+ if(pref("history",1)){S(k)=F("recent:%s",path);put(k,path);recent(s);}
+ inspect(s);return d;}
+static void replace_all(W*w,Doc*d){
+ W*find=CHILD(d->extra),*rep=NEXT(find),*regex=NEXT(rep);
+ if(!*TXT(find))return;
+ g_autoptr(GtkSourceSearchSettings)set=gtk_source_search_settings_new();
+ gtk_source_search_settings_set_search_text(set,TXT(find));gtk_source_search_settings_set_wrap_around(set,TRUE);
+ gtk_source_search_settings_set_regex_enabled(set,gtk_check_button_get_active(GTK_CHECK_BUTTON(regex)));
+ g_autoptr(GtkSourceSearchContext)c=gtk_source_search_context_new(GTK_SOURCE_BUFFER(buffer(d)),set);
+ GtkTextIter a,b,end;gtk_text_buffer_get_iter_at_mark(buffer(d),&end,gtk_text_buffer_get_insert(buffer(d)));
+ if(w==find||EQ(gtk_widget_get_tooltip_text(w),"Next match")){
+ if(gtk_source_search_context_forward(c,&end,&a,&b,NULL)){gtk_text_buffer_select_range(buffer(d),&b,&a);gtk_text_view_scroll_to_iter(GTK_TEXT_VIEW(d->view),&a,.1,FALSE,0,0);}
+ else msg(d->s,"No match or invalid expression");
+ }else if(!gtk_source_search_context_replace_all(c,TXT(rep),-1,NULL))msg(d->s,"No replacement made");}
+static void search_toggle(W*w,Doc*d){gtk_widget_set_visible(d->extra,!gtk_widget_get_visible(d->extra));gtk_widget_grab_focus(CHILD(d->extra));}
+static void wrap(W*w,Doc*d){GtkTextView*t=GTK_TEXT_VIEW(d->view);gtk_text_view_set_wrap_mode(t,gtk_text_view_get_wrap_mode(t)?GTK_WRAP_NONE:GTK_WRAP_WORD_CHAR);}
+static void editor(Doc*d,const char*text,gboolean editable){
+ W*v=d->view=gtk_source_view_new();GtkSourceView*sv=GTK_SOURCE_VIEW(v);
+ gtk_source_view_set_show_line_numbers(sv,TRUE);gtk_source_view_set_auto_indent(sv,TRUE);gtk_source_view_set_tab_width(sv,4);
+ gtk_text_view_set_monospace(GTK_TEXT_VIEW(v),TRUE);gtk_text_view_set_left_margin(GTK_TEXT_VIEW(v),15);gtk_text_view_set_top_margin(GTK_TEXT_VIEW(v),14);gtk_text_view_set_editable(GTK_TEXT_VIEW(v),editable);
+ GtkSourceLanguage*l=gtk_source_language_manager_guess_language(gtk_source_language_manager_get_default(),EQ(d->kind,"Note")?"note.md":d->path,NULL);
+ GtkSourceBuffer*b=GTK_SOURCE_BUFFER(buffer(d));if(l)gtk_source_buffer_set_language(b,l);
+ gboolean dark=FALSE;g_object_get(gtk_settings_get_default(),"gtk-application-prefer-dark-theme",&dark,NULL);
+ gtk_source_buffer_set_style_scheme(b,gtk_source_style_scheme_manager_get_scheme(gtk_source_style_scheme_manager_get_default(),dark?"Adwaita-dark":"Adwaita"));
+ gtk_text_buffer_set_text(buffer(d),text,-1);
+ if(editable){ON(buffer(d),"changed",changed,d);cmd(d->bar,d->s,"document-save-symbolic","Save   Ctrl+S","Save");}
+ btn(d->bar,"edit-find-symbolic","Find   Ctrl+F",search_toggle,d);btn(d->bar,"format-justify-left-symbolic","Wrap",wrap,d);
+ APP(d->bar,wide(label(l?gtk_source_language_get_name(l):d->kind)));
+ APP(d->bar,cl(label(editable?"UTF-8":"Read only"),"dim-label"));
+ W*f=d->extra=pad(box(0,5),6);APP(d->root,f);W*e=entry("Find");APP(f,wide(e));ON(e,"activate",replace_all,d);
+ APP(f,entry("Replacement"));APP(f,gtk_check_button_new_with_label("Regex"));btn(f,"go-down-symbolic","Next match",replace_all,d);
+ if(editable)btn(f,NULL,"Replace all",replace_all,d);gtk_widget_hide(f);APP(d->root,scroll(v));}
+static void read_editor(Doc*d,const char*path){
+ g_autoptr(GFile)file=g_file_new_for_path(path);g_autoptr(GFileInputStream)in=g_file_read(file,NULL,NULL);
+ if(!in){msg(d->s,"Unable to read file");return;}
+ g_autofree char*t=g_malloc0(2097154);gsize n=0;
+ if(!g_input_stream_read_all(G_INPUT_STREAM(in),t,2097153,&n,NULL,NULL)){msg(d->s,"Read failed");return;}
+ gboolean valid=g_utf8_validate(t,n,NULL);S(clean)=g_utf8_make_valid(t,n);d->stamp=etag(path);
+ editor(d,clean,valid&&n<=2097152&&EQ(d->kind,"Text"));
+ if(n>2097152)msg(d->s,"Large file • first 2 MiB only");if(!valid)msg(d->s,"Invalid UTF-8 • read-only preview");}
+static void zoom(W*w,Doc*d){int k=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"dir"));d->zoom=k?CLAMP(d->zoom+k*.25,1,5):1;gtk_widget_set_size_request(d->pic,k&&d->zoom>1?800*d->zoom:-1,k&&d->zoom>1?550*d->zoom:-1);}
+static void show_pic(Doc*d,const char*path){
+ gtk_picture_set_filename(GTK_PICTURE(d->pic),path);
+ if(d->pdf){S(t)=F("%d",d->number);gtk_label_set_text(GTK_LABEL(d->page),t);}}
+static void render(Doc*d){
+ cancel(d->s,d);d->serial=++sequence;
+ S(out)=scratch("png");S(n)=F("%d",d->number);
+ job(d->s,d,"render",out,(char*[]){d->pdf,n,NULL},show_pic);}
+static void office_ready(Doc*d,const char*path){d->pdf=g_strdup(path);render(d);}
+static void page(W*w,Doc*d){int n=d->number+(EQ(gtk_widget_get_tooltip_text(w),"Previous")?-1:1);if(d->pdf&&n>=1){d->number=n;render(d);}}
+static void picture(Doc*d){
+ W*b=d->bar;gboolean pdf=!EQ(d->kind,"Image");
+ if(pdf){btn(b,"go-previous-symbolic","Previous",page,d);d->page=label("1");APP(b,d->page);btn(b,"go-next-symbolic","Next",page,d);}
+ APP(b,wide(label("")));
+ for(int i=-1;i<2;i++){W*z=btn(b,i==0?"zoom-fit-best-symbolic":i>0?"zoom-in-symbolic":"zoom-out-symbolic",i==0?"Fit":"Zoom",zoom,d);g_object_set_data(G_OBJECT(z),"dir",GINT_TO_POINTER(i));}
+ APP(b,wide(label("")));cmd(b,d->s,NULL,pdf?"PDF Studio":"Convert","Convert");
+ d->pic=gtk_picture_new();gtk_picture_set_content_fit(GTK_PICTURE(d->pic),GTK_CONTENT_FIT_CONTAIN);d->scroll=cl(scroll(pad(d->pic,22)),"paper");APP(d->root,d->scroll);
+ if(EQ(d->kind,"Office")){S(out)=scratch("pdf");job(d->s,d,"office",out,(char*[]){d->path,NULL},office_ready);}
+ else if(pdf){d->pdf=g_strdup(d->path);render(d);}
+ else{S(out)=scratch("png");job(d->s,d,"png",out,(char*[]){d->path,"3200",NULL},show_pic);}}
+static const char*detect(const char*p,guchar*h,int n){
+ gboolean uncertain;S(m)=g_content_type_guess(p,h,n,&uncertain);S(low)=g_ascii_strdown(p,-1);
+ if(n>=5&&!memcmp(h,"%PDF-",5))return "PDF";
+ if(g_regex_match_simple("\\.(docx?|pptx?|xlsx?|od[pts]|rtf)$",low,0,0))return "Office";
+ if(g_str_has_prefix(m,"image/"))return "Image";
+ if(g_str_has_prefix(m,"audio/")||g_str_has_prefix(m,"video/"))return "Media";
+ if(g_regex_match_simple("\\.(zip|tar|gz|xz|bz2|7z|tgz)$",low,0,0)||EQ(m,"application/zip"))return "Archive";
+ if(!memchr(h,0,n)&&(g_utf8_validate((char*)h,n,NULL)||g_str_has_prefix(m,"text/")))return "Text";
+ return "Binary";
+}
+static void media_error(GtkMediaStream*m,GParamSpec*p,Doc*d){const GError*e=gtk_media_stream_get_error(m);if(e)msg(d->s,e->message);}
+static void open_path(Shell*s,const char*path){
+ if(!path||!*path)return;
+ if(g_str_has_prefix(path,"Space:")){board_open(s,path);return;}
+ if(g_str_has_prefix(path,"Note:")){Doc*d=tab(s,path,"Note");S(t)=get(path,"");editor(d,t,TRUE);return;}
+ S(p)=g_canonicalize_filename(path,NULL);
+ if(g_file_test(p,G_FILE_TEST_IS_DIR)){folder(s,p);return;}
+ if(!g_file_test(p,G_FILE_TEST_IS_REGULAR)){msg(s,"Unavailable file or unsupported special device");return;}
+ FILE*f=fopen(p,"rb");if(!f){msg(s,g_strerror(errno));return;}
+ guchar h[4096];int n=fread(h,1,sizeof h,f);fclose(f);
+ const char*k=detect(p,h,n);Doc*d=tab(s,p,k);
+ if(EQ(k,"Text"))read_editor(d,p);
+ else if(EQ(k,"Media")){
+ W*v=gtk_video_new_for_filename(p);gtk_video_set_autoplay(GTK_VIDEO(v),FALSE);d->media=v;APP(d->root,grow(v));ON(gtk_video_get_media_stream(GTK_VIDEO(v)),"notify::error",media_error,d);APP(d->bar,label("Media  •  GStreamer"));}
+ else if(EQ(k,"Archive")){S(out)=scratch("txt");job(s,d,"list",out,(char*[]){p,NULL},read_editor);}
+ else if(EQ(k,"Binary")){
+ GString*a=g_string_new("Unsupported format   /   Hex preview\n");
+ for(int i=0;i<n;i++){if(i%16==0)g_string_append_printf(a,"\n%06x    ",i);g_string_append_printf(a,"%02x ",h[i]);}
+ editor(d,a->str,FALSE);g_string_free(a,TRUE);}
+ else picture(d);
+}

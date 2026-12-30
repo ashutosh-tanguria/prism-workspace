@@ -24,6 +24,7 @@ fn main() {
         "pangocairo-1.0.so.0",
         "pango-1.0.so.0",
         "archive.so.13",
+        "json-c.so.5",
         "m.so.6",
     ] {
         println!("cargo:rustc-link-arg=-l:lib{lib}");

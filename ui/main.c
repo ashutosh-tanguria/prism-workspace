@@ -104,3 +104,6 @@ static void job(Shell*s,Doc*d,const char*op,const char*out,char**inputs,void(*fn
  j->argv=g_new0(char*,5+g_strv_length(inputs));j->argv[0]=g_strdup(exe);j->argv[1]=g_strdup("convert");j->argv[2]=g_strdup(op);j->argv[3]=g_strdup(out);
  for(int i=0;inputs[i];i++)j->argv[i+4]=g_strdup(inputs[i]);
  msg(s,"Processing…   •   Ctrl+Escape to cancel");g_queue_push_tail(&jobs,j);pump();}
+#include "doc.h"
+#include "browser.h"
+#include "studio.h"
