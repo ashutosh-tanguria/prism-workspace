@@ -129,7 +129,7 @@ fn worker(a: &[String]) -> Result<()> {
         }
         return Ok(());
     }
-    let tmp = tempfile::Builder::new().prefix("prism-").tempfile_in(dest.parent().unwrap())?;
+    let tmp = tempfile::Builder::new().prefix("prism-").suffix(".pdf").tempfile_in(dest.parent().unwrap())?;
     let out = tmp.path().to_str().unwrap();
     let arg = a.get(3).map(String::as_str).unwrap_or("1");
     match op {

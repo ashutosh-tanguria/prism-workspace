@@ -107,3 +107,7 @@ static void job(Shell*s,Doc*d,const char*op,const char*out,char**inputs,void(*fn
 #include "doc.h"
 #include "browser.h"
 #include "studio.h"
+#include "canvas.h"
+#include "style.h"
+#include "shell.h"
+static void connect_panel(Shell*s){msg(s,"Offline");}

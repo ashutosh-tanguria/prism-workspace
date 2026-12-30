@@ -48,3 +48,9 @@
 - PRISM Pocket — API 35 SDK and Gradle cache available, adb lists no devices
 - Cross-device synchronization — pending
 - Packaging and release readiness — pending
+
+### Integration checkpoint
+- Release executable built. Verified CLI images → two-page PDF, CSV → JSON, safe nested extraction, traversal rejection, merge → five pages. Ubuntu qpdf requires a PDF suffix for redirected output here. Guard retained.
+- Authenticated Xvfb rendered Studio. First inspection found clipped tab titles and expanding sidebar, changes awaiting second inspection.
+- Source samples documented in COMPETITIVE_ANALYSIS.md. No rival performance assumptions.
+- Next: Connect TLS and Pocket, integrated UI and package tests.

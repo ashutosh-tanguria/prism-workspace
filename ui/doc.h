@@ -23,7 +23,7 @@ static Doc*tab(Shell*s,const char*path,const char*kind){
  Doc*d=g_new0(Doc,1);d->s=s;d->path=g_strdup(path);d->kind=g_strdup(kind);d->serial=++sequence;d->number=1;d->zoom=1;
  d->root=box(1,0);g_object_set_data_full(G_OBJECT(d->root),"doc",d,free_doc);
  d->bar=cl(box(0,4),"bar");APP(d->root,d->bar);
- W*b=box(0,6);S(name)=g_path_get_basename(path);d->title=label(name);gtk_label_set_max_width_chars(GTK_LABEL(d->title),23);APP(b,d->title);
+ W*b=box(0,6);S(name)=g_path_get_basename(path);d->title=label(name);gtk_label_set_width_chars(GTK_LABEL(d->title),MIN(16,g_utf8_strlen(name,-1)));gtk_label_set_max_width_chars(GTK_LABEL(d->title),23);APP(b,d->title);
  btn(b,"window-close-symbolic","Close",close_doc,d);
  GtkNotebook*n=GTK_NOTEBOOK(s->tabs);int i=gtk_notebook_append_page(n,d->root,b);
  gtk_notebook_set_tab_reorderable(n,d->root,TRUE);gtk_notebook_set_current_page(n,i);
