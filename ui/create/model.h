@@ -92,7 +92,7 @@ static gboolean valid_project(J *root) {
     }
     return strlen(encode(root)) <= PROJECT_LIMIT;
 }
-static J *parse_project(const char *data, gsize size) {
+static J *decode_project(const char *data, gsize size, gboolean (*expand)(J *)) {
     if (!data || size > PROJECT_LIMIT || memchr(data, 0, size))
         return NULL;
     // json-c 0.18 strict mode rejects literal multibyte characters after escapes.
@@ -126,7 +126,7 @@ static J *parse_project(const char *data, gsize size) {
     gboolean ok =
         json_tokener_get_error(t) == json_tokener_success && json_tokener_get_parse_end(t) == size;
     json_tokener_free(t);
-    if (!ok || !valid_project(root))
+    if (!ok || (expand && !expand(root)) || !valid_project(root))
         goto fail;
     J *pages = field(root, "pages");
     for (size_t i = 0; i < len(pages); i++) {
@@ -151,6 +151,9 @@ static J *parse_project(const char *data, gsize size) {
 fail:
     json_object_put(root);
     return NULL;
+}
+static J *parse_project(const char *data, gsize size) {
+    return decode_project(data, size, NULL);
 }
 static const char *templates[] = {
     "Blank",    "Report",     "Research paper", "Assignment", "Résumé",  "Technical guide",

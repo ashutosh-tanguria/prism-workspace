@@ -19,6 +19,7 @@ static gboolean commit_project(const char *key, const char *data, const char *pr
     sqlite3_finalize(q);
     return ok;
 }
+#include "assets.h"
 static void studio_save(Studio *s) {
     if (s->timer) { g_source_remove(s->timer); s->timer = 0; }
     if (s->loading)
@@ -30,16 +31,11 @@ static void studio_save(Studio *s) {
         return;
     }
     remember_state(s);
-    const char *data = s->revision;
-    if (!EQ(data, s->saved)) {
-        if (!commit_project(s->d->path, data, s->saved)) {
-            s->d->dirty = TRUE;
-            msg(s->d->s,
-                "Changed elsewhere or storage unavailable • export a PRISM copy before closing");
-            return;
-        }
-        g_free(s->saved);
-        s->saved = g_strdup(data);
+    if (!save_manifest(s->d->path, s->root, &s->saved)) {
+        s->d->dirty = TRUE;
+        msg(s->d->s,
+            "Changed elsewhere or storage unavailable • export a PRISM copy before closing");
+        return;
     }
     s->d->dirty = FALSE;
     gtk_widget_remove_css_class(s->d->title, "dirty");
@@ -476,7 +472,7 @@ static void recover_project(W *w, Studio *s) {
         return;
     }
     S(key) = F("%s · Recovered %lld", s->d->path, (long long)g_get_real_time());
-    studio_open(s->d->s, key, parse_project(data, strlen(data)), NULL);
+    studio_open(s->d->s, key, decode_project(data, strlen(data), expand_assets), NULL);
 }
 static void studio_open(Shell *shell, const char *k, J *root, const char *saved) {
     if (!root || !valid_project(root)) {
@@ -657,7 +653,7 @@ static void create_menu(Shell *shell) {
 static void project_open(Shell *s, const char *p, const char *source) {
     if (g_str_has_prefix(p, "Project:")) {
         S(data) = get(p, "");
-        studio_open(s, p, parse_project(data, strlen(data)), data);
+        studio_open(s, p, decode_project(data, strlen(data), expand_assets), data);
         return;
     }
     GStatBuf st;
