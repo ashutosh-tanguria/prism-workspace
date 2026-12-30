@@ -44,7 +44,9 @@ Description: Native local file workspace and viewer (experimental)
  GTK desktop viewer, editor, canvas and conversion tools.
 END
 dpkg-deb --root-owner-group -Zxz --build "$stage" "release/prism_${version}_amd64.deb"
-cp target/release/prism release/
+binary=$(mktemp release/.prism.XXXXXXXX)
+install -m755 target/release/prism "$binary"
+mv -fT "$binary" release/prism
 cp "$docs/cargo-sbom.txt" release/
 (
  cd release
