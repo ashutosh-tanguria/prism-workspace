@@ -11,10 +11,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -150,7 +146,6 @@ class Pocket:ComponentActivity(){
         var search by remember{mutableStateOf("")}
         var pure by remember(uri) { mutableStateOf(false) }
         if (pure) {
-            BackHandler { pure = false }
             DisposableEffect(Unit) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 val previous = controller.systemBarsBehavior
@@ -161,43 +156,8 @@ class Pocket:ComponentActivity(){
                     controller.systemBarsBehavior = previous
                 }
             }
-            var controls by remember { mutableStateOf(false) }
-            var zoom by remember(page) { mutableFloatStateOf(1f) }
-            var offset by remember(page) { mutableStateOf(Offset.Zero) }
-            Box(Modifier.fillMaxSize().background(colors.surface)) {
-                bitmap?.let { image ->
-                    Image(image.asImageBitmap(), filename,
-                        Modifier.fillMaxSize().pointerInput(page) {
-                            detectTransformGestures { _, pan, scale, _ ->
-                                zoom = (zoom * scale).coerceIn(1f, 5f)
-                                val limitX = size.width * (zoom - 1) / 2
-                                val limitY = size.height * (zoom - 1) / 2
-                                offset = Offset((offset.x + pan.x).coerceIn(-limitX, limitX),
-                                    (offset.y + pan.y).coerceIn(-limitY, limitY))
-                            }
-                        }.clickable(onClickLabel = "Toggle reading controls") { controls = !controls }
-                        .graphicsLayer {
-                            scaleX = zoom
-                            scaleY = zoom
-                            translationX = offset.x
-                            translationY = offset.y
-                        })
-                }
-                if (controls || bitmap == null) {
-                    Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
-                        shape = RoundedCornerShape(24.dp), color = colors.surfaceVariant) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (pages > 0) {
-                                TextButton(enabled = page > 0, onClick = { page-- }) { Text("Prev") }
-                                Text("${page + 1} / $pages")
-                                TextButton(enabled = page + 1 < pages, onClick = { page++ }) { Text("Next") }
-                            }
-                            TextButton(onClick = { zoom = 1f; offset = Offset.Zero }) { Text("Fit") }
-                            TextButton(onClick = { pure = false }) { Text("Exit") }
-                        }
-                    }
-                }
-            }
+            PureReader(uri.toString(), filename, bitmap, page, pages, prefs,
+                turn = { page = it }, exit = { pure = false })
             return
         }
         Scaffold(bottomBar={
@@ -288,7 +248,7 @@ class Pocket:ComponentActivity(){
                         }
                     }
                     2->{Sketch(prefs);Text("Local notebook");OutlinedTextField(note,{note=it;prefs.edit().putString("note",it).apply()},modifier=Modifier.fillMaxWidth(),minLines=10);Text("Autosaved on this device")}
-                    3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text("Export ${images.size} pages")}}
+                    3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text(if (images.size == 1) "Export 1 page" else "Export ${images.size} pages")}}
                     4->{
                         Text("One transfer over your local network. Compare the six digits before approving on desktop.")
                         OutlinedTextField(invitation,{invitation=it.take(300)},label={Text("Desktop invitation")},
