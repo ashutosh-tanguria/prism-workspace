@@ -1,0 +1,102 @@
+#include "model.h"
+typedef struct {
+ Doc*d;J*root,*pages,*p;
+ int kind,index,selected,part,parts;
+ W*area,*editor,*body,*notes,*page,*paper,*face,*layout,*cells,*input,*formula,*tools,*grid,*preview,*layers;
+ gboolean loading,present,overflow;
+ double scale,x0,y0,ox,oy;guint timer;
+ GQueue undo,redo;
+} Studio;
+static void color(cairo_t*c,const char*hex){GdkRGBA rgba;gdk_rgba_parse(&rgba,hex);gdk_cairo_set_source_rgba(c,&rgba);}
+static void font(PangoLayout*l,int face,double size,gboolean heavy){
+ PangoFontDescription*f=pango_font_description_new();pango_font_description_set_family(f,fonts[face]);pango_font_description_set_absolute_size(f,size*PANGO_SCALE);
+ pango_font_description_set_weight(f,heavy?PANGO_WEIGHT_BOLD:PANGO_WEIGHT_NORMAL);pango_layout_set_font_description(l,f);pango_font_description_free(f);}
+static void typeset(cairo_t*c,const char*s,int face,double size,double x,double y,double width,gboolean bold){
+ g_autoptr(PangoLayout)l=pango_cairo_create_layout(c);font(l,face,size,bold);pango_layout_set_width(l,width*PANGO_SCALE);pango_layout_set_ellipsize(l,PANGO_ELLIPSIZE_END);pango_layout_set_text(l,s,-1);cairo_move_to(c,x,y);pango_cairo_show_layout(c,l);}
+static char*rich(const char*s){
+ // Escape first. Only our delimiters can create Pango tags.
+ S(raw)=g_markup_escape_text(s,-1);GString*out=g_string_new(NULL);const char*p=raw;
+ while(*p){
+ const char*codes[]={"**","//","__","~~",NULL};const char*tags[]={"b","i","u","s"};gboolean hit=FALSE;
+ for(int j=0;codes[j];j++)if(g_str_has_prefix(p,codes[j])){const char*end=strstr(p+2,codes[j]);if(!end)break;
+ g_string_append_printf(out,"<%s>",tags[j]);g_string_append_len(out,p+2,end-p-2);g_string_append_printf(out,"</%s>",tags[j]);p=end+2;hit=TRUE;break;}
+ if(!hit)g_string_append_c(out,*p++);}
+ return g_string_free(out,FALSE);}
+static void sheet_draw(cairo_t*,J*,int,int,int);
+static void paint_layers(cairo_t*c,J*p,int paper,int selected){
+ J*layers=field(p,"layers");
+ for(size_t i=0;i<len(layers);i++){
+ J*l=at(layers,i);double x=val(l,"x"),y=val(l,"y"),w=val(l,"w"),h=val(l,"h");
+ cairo_save(c);color(c,tones[paper]);
+ switch(integer(l,"type")){
+ case 0:cairo_rectangle(c,x,y,w,h);cairo_fill(c);break;
+ case 1:cairo_translate(c,x+w/2,y+h/2);cairo_scale(c,w/2,h/2);cairo_arc(c,0,0,1,0,2*G_PI);cairo_fill(c);break;
+ case 2:color(c,inks[paper]);typeset(c,str(l,"text"),integer(p,"font"),MIN(h*.62,80),x,y,w,TRUE);break;
+ case 3:color(c,inks[paper]);typeset(c,str(l,"text"),1,MIN(h*.59,70),x,y,w,FALSE);cairo_set_line_width(c,1);cairo_move_to(c,x,y+h);cairo_line_to(c,x+w,y+h);cairo_stroke(c);break;
+ }cairo_restore(c);
+ if((int)i==selected){cairo_save(c);cairo_rectangle(c,x-3,y-3,w+6,h+6);cairo_set_source_rgb(c,.26,.56,.98);cairo_set_line_width(c,2);cairo_stroke(c);cairo_rectangle(c,x+w-3,y+h-3,10,10);cairo_fill(c);cairo_restore(c);}
+ }}
+// Count physical pages and draw only the requested page. Explicit breaks are separate model pages.
+static int draw_page(cairo_t*c,J*root,int index,int target,int selected){
+ J*p=at(field(root,"pages"),index);int paper=integer(p,"paper"),face=integer(p,"font"),kind=integer(root,"kind"),layout=integer(root,"layout");
+ int w=sizes[layout][0],h=sizes[layout][1];double m=MIN(w,h)*.085;
+ cairo_save(c);cairo_rectangle(c,0,0,w,h);cairo_clip(c);color(c,fills[paper]);cairo_paint(c);
+ if(paper>=5){cairo_set_source_rgba(c,.23,.34,.52,.16);cairo_set_line_width(c,.65);for(double y=m;y<h-m;y+=22){
+ if(paper==5){cairo_move_to(c,m,y);cairo_line_to(c,w-m,y);cairo_stroke(c);}else for(double x=m;x<w-m;x+=22)cairo_rectangle(c,x,y,1.5,1.5);}cairo_fill(c);}
+ if(kind==SHEET){sheet_draw(c,p,w,h,paper);cairo_restore(c);return 1;}
+ color(c,tones[paper]);cairo_rectangle(c,m,m*.55,MIN(w,h)*.085,4);cairo_fill(c);
+ double y=m;int part=0;gboolean poster=kind==SLIDES||kind==ART;
+ g_auto(GStrv)lines=g_strsplit(str(p,"body"),"\n",-1);
+ g_autoptr(PangoLayout)l=pango_cairo_create_layout(c);
+ cairo_font_options_t*options=cairo_font_options_create();cairo_font_options_set_hint_metrics(options,CAIRO_HINT_METRICS_OFF);pango_cairo_context_set_font_options(pango_layout_get_context(l),options);cairo_font_options_destroy(options);
+ pango_layout_set_width(l,(w-2*m)*PANGO_SCALE);pango_layout_set_wrap(l,PANGO_WRAP_WORD_CHAR);
+ for(char**row=lines;*row;row++){
+ const char*text=*row;int level=g_str_has_prefix(text,"# ")?1:g_str_has_prefix(text,"## ")?2:0;
+ if(level)text+=level+1;
+ S(item)=g_str_has_prefix(text,"- ")?F("•   %s",text+2):g_strdup(text);
+ S(markup)=rich(item);
+ double size=poster?(level==1?MIN(w,h)*.083:level==2?18:21):(level==1?31:level==2?17:12.5);
+ font(l,face,size,level!=0);pango_layout_set_markup(l,markup,-1);
+ color(c,level==2?tones[paper]:inks[paper]);
+ for(GSList*it=pango_layout_get_lines_readonly(l);it;it=it->next){
+ PangoLayoutLine*line=it->data;PangoRectangle logical;
+ pango_layout_line_get_extents(line,NULL,&logical);double step=logical.height/(double)PANGO_SCALE+size*.25;
+ if(y+step>h-m){part++;y=m;}
+ if(part==target){cairo_move_to(c,m,y-logical.y/(double)PANGO_SCALE);pango_cairo_show_layout_line(c,line);}
+ y+=step;
+ }
+ y+=level?7:1;
+ }
+ if(target==0)paint_layers(c,p,paper,selected);
+ if(kind!=ART){S(num)=part?F("%d · %d",index+1,target+1):F("%02d",index+1);color(c,tones[paper]);typeset(c,num,0,10,w-m-23,h-m*.62,62,TRUE);}
+ cairo_restore(c);return part+1;}
+static void preview_draw(GtkDrawingArea*a,cairo_t*c,int width,int height,void*data){
+ Studio*s=data;int layout=integer(s->root,"layout");double w=sizes[layout][0],h=sizes[layout][1];
+ double margin=s->present?0:26;s->scale=MAX(.01,MIN((width-margin)/w,(height-margin)/h));
+ s->x0=(width-w*s->scale)/2;s->y0=(height-h*s->scale)/2;
+ cairo_translate(c,s->x0,s->y0);cairo_scale(c,s->scale,s->scale);
+ s->parts=draw_page(c,s->root,s->index,s->part,s->present?-1:s->selected);
+ if(s->part>=s->parts){s->part=s->parts-1;draw_page(c,s->root,s->index,s->part,-1);}
+}
+typedef struct {GOutputStream*out;} Sink;
+static cairo_status_t send_bytes(void*data,const unsigned char*p,unsigned int n){
+ Sink*s=data;return g_output_stream_write_all(s->out,p,n,NULL,NULL,NULL)?CAIRO_STATUS_SUCCESS:CAIRO_STATUS_WRITE_ERROR;}
+static gboolean author_export(J*root,int index,int type,const char*path){
+ g_autoptr(GFile)f=g_file_new_for_path(path);
+ g_autoptr(GFileOutputStream)o=g_file_create(f,G_FILE_CREATE_PRIVATE,NULL,NULL);if(!o)return FALSE;
+ Sink sink={G_OUTPUT_STREAM(o)};int l=integer(root,"layout"),w=sizes[l][0],h=sizes[l][1];gboolean ok=TRUE;
+ if(type<=1){
+ cairo_surface_t*surface=type?cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w*2,h*2):cairo_pdf_surface_create_for_stream(send_bytes,&sink,w,h);
+ cairo_t*c=cairo_create(surface);
+ if(type){cairo_scale(c,2,2);draw_page(c,root,index,0,-1);ok=cairo_surface_write_to_png_stream(surface,send_bytes,&sink)==CAIRO_STATUS_SUCCESS;}
+ else for(size_t i=0;i<len(field(root,"pages"))&&ok;i++){
+ int count=1;for(int part=0;part<count;part++){
+ count=draw_page(c,root,i,part,-1);cairo_show_page(c);
+ if(count>128||cairo_status(c)!=CAIRO_STATUS_SUCCESS){ok=FALSE;break;}}}
+ cairo_destroy(c);cairo_surface_finish(surface);ok=ok&&cairo_surface_status(surface)==CAIRO_STATUS_SUCCESS;cairo_surface_destroy(surface);
+ }else{
+ GString*t=g_string_new(NULL);
+ if(type==2)g_string_append(t,encode(root));
+ else for(size_t i=0;i<len(field(root,"pages"));i++){J*p=at(field(root,"pages"),i);if(i)g_string_append(t,"\n\n---\n\n");g_string_append(t,str(p,type==3?"body":"notes"));}
+ ok=send_bytes(&sink,(const unsigned char*)t->str,t->len)==CAIRO_STATUS_SUCCESS;g_string_free(t,TRUE);}
+ ok=g_output_stream_close(sink.out,NULL,NULL)&&ok;if(!ok)g_file_delete(f,NULL,NULL);return ok;}
