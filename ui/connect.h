@@ -4,7 +4,7 @@ typedef struct {
     GSubprocess *p;
     GDataInputStream *lines;
     GWeakRef owner;
-    W *result, *code, *qr, *approve, *ip, *send, *start, *join;
+    W *directory, *stop, *result, *code, *qr, *approve, *ip, *send, *start, *join;
     char *file, *image;
     gboolean done;
 } Link;
@@ -31,6 +31,7 @@ static void read_link_line(GObject *in, GAsyncResult *r, void *data) {
         if (w) {
             Link *l = g_object_get_data(w, "link");
             l->done = TRUE;
+            gtk_widget_hide(l->stop);
             gtk_widget_hide(l->approve);
             gtk_widget_hide(l->qr);
             gtk_editable_set_text(GTK_EDITABLE(l->code), "");
@@ -63,7 +64,14 @@ static void approve_peer(W *w, Link *l) {
 }
 static void start_peer(W *w, Link *l) {
     gboolean send = gtk_check_button_get_active(GTK_CHECK_BUTTON(l->send)), host = w == l->start;
-    S(dir) = g_build_filename(g_get_home_dir(), "Downloads", "PRISM Incoming", NULL);
+    const char *dir = TXT(l->directory);
+    if (!send && (!g_path_is_absolute(dir) ||
+                  (g_file_test(dir, G_FILE_TEST_EXISTS) && !g_file_test(dir, G_FILE_TEST_IS_DIR)))) {
+        gtk_label_set_text(GTK_LABEL(l->result), "Enter a full receive directory path");
+        return;
+    }
+    if (!send)
+        put("receive-dir", dir);
     if (!host && (!g_str_has_prefix(TXT(l->code), "PR1|") || strlen(TXT(l->code)) > 300)) {
         gtk_label_set_text(GTK_LABEL(l->result), "Paste a valid PRISM invitation");
         return;
@@ -80,6 +88,8 @@ static void start_peer(W *w, Link *l) {
     }
     gtk_widget_set_sensitive(l->start, FALSE);
     gtk_widget_set_sensitive(l->join, FALSE);
+    gtk_widget_set_sensitive(l->directory, FALSE);
+    gtk_widget_show(l->stop);
     gtk_widget_set_sensitive(l->send, FALSE);
     gtk_editable_set_editable(GTK_EDITABLE(l->code), FALSE);
     l->lines = g_data_input_stream_new(g_subprocess_get_stdout_pipe(l->p));
@@ -94,6 +104,14 @@ static void link_closed(GtkPopover *pop, Shell *s) {
         g_object_set_data(G_OBJECT(b), "link", NULL);
     gtk_popover_set_child(pop, NULL);
     gtk_widget_set_tooltip_text(s->link, "Connect • offline");
+}
+static void stop_peer(W *w, Link *l) {
+    if (!l->p || l->done)
+        return;
+    g_subprocess_force_exit(l->p);
+    gtk_widget_hide(w);
+    gtk_widget_hide(l->approve);
+    gtk_label_set_text(GTK_LABEL(l->result), "Stopped • close to start another transfer");
 }
 static void connect_panel(Shell *s) {
     W *b = pad(box(1, 12), 12);
@@ -137,7 +155,14 @@ static void connect_panel(Shell *s) {
         APP(b, l->send);
         gtk_widget_hide(l->send);
     }
-    APP(b, title("Receive into Downloads / PRISM Incoming", "muted"));
+    const char *downloads = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
+    S(default_dir) = g_build_filename(downloads ?: g_get_home_dir(), "PRISM Incoming", NULL);
+    S(directory) = get("receive-dir", default_dir);
+    APP(b, title("Receive directory", "muted"));
+    APP(b, l->directory = entry("Full directory path"));
+    gtk_editable_set_text(GTK_EDITABLE(l->directory), directory);
+    l->stop = btn(b, NULL, "Cancel transfer", stop_peer, l);
+    gtk_widget_hide(l->stop);
     l->start = btn(b, NULL, "Create private invitation", start_peer, l);
     gtk_widget_remove_css_class(l->start, "flat");
     cl(l->start, "primary");
