@@ -65,6 +65,34 @@ fn stream(ctx: &SslContext, t: TcpStream, host: bool) -> Result<SslStream<TcpStr
     }
     Ok(s)
 }
+// An approval belongs to exactly one live peer. Observe TCP close even when
+// the user has not answered the host prompt. The session alarm still applies.
+fn await_approval(stream: &SslStream<TcpStream>) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let mut watched = [
+        libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: stream.get_ref().as_raw_fd(),
+            events: libc::POLLRDHUP,
+            revents: 0,
+        },
+    ];
+    // SAFETY: watched is an initialized, writable array for the whole synchronous call.
+    if unsafe { libc::poll(watched.as_mut_ptr(), watched.len() as _, -1) } < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if watched[1].revents != 0 {
+        return Err("Peer disconnected before approval".into());
+    }
+    if watched[0].revents & libc::POLLIN == 0 || line()? != "yes" {
+        return Err("Declined".into());
+    }
+    Ok(())
+}
 fn transfer(mut s: SslStream<TcpStream>, send: bool, path: &Path) -> Result<()> {
     unsafe {
         libc::alarm(7200);
@@ -217,9 +245,7 @@ pub fn start(a: &[String]) -> Result<()> {
         rand_bytes(&mut rnd)?;
         s.write_all(&rnd)?;
         println!("Approve {:06}", u32::from_be_bytes(rnd) % 1000000);
-        if line()? != "yes" {
-            return Err("Declined".into());
-        }
+        await_approval(&s)?;
         s.write_all(b"Y")?;
         s
     } else {

@@ -26,3 +26,12 @@ with tempfile.TemporaryDirectory() as tmp:
   assert src.read_bytes()==(dst/src.name).read_bytes()
   replay=peer('join',op,b);write(replay,invitation)
   assert replay.wait(timeout=5)!=0
+ # A joiner that leaves while approval is pending must not leave the host listening.
+ h=peer('host','send',src,'127.0.0.1',root/'disconnect.pgm')
+ invitation=h.stdout.readline()[7:].strip()
+ j=peer('join','receive',root/'cancelled')
+ write(j,invitation)
+ assert h.stdout.readline().startswith('Approve ') and j.stdout.readline().startswith('Compare ')
+ j.terminate()
+ j.wait(timeout=5)
+ assert h.wait(timeout=5)!=0 and not (root/'cancelled').exists()
