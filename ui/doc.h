@@ -17,7 +17,7 @@ static void free_doc(void*x){Doc*d=x;g_free(d->path);g_free(d->kind);g_free(d->p
 static void close_doc(W*w,Doc*d){
  if(d->pin){msg(d->s,"Unpin this tab first");return;}
  if(d->dirty){msg(d->s,"Save changes with Ctrl+S or choose Discard changes in Ctrl+K");return;}
- cancel(d->s,d);put("closed",d->path);
+ if(d->s->quick==d)d->s->quick=NULL;cancel(d->s,d);put("closed",d->path);
  GtkNotebook*n=GTK_NOTEBOOK(d->s->tabs);gtk_notebook_remove_page(n,gtk_notebook_page_num(n,d->root));}
 static Doc*tab(Shell*s,const char*path,const char*kind){
  Doc*d=g_new0(Doc,1);d->s=s;d->path=g_strdup(path);d->kind=g_strdup(kind);d->serial=++sequence;d->number=1;d->zoom=1;

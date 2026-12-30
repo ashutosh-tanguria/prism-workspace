@@ -27,7 +27,8 @@ fn tls(server: bool) -> Result<(SslContext, String)> {
     b.set_min_proto_version(Some(SslVersion::TLS1_3))?;
     let mut pin = String::new();
     if server {
-        let group = openssl::ec::EcGroup::from_curve_name(openssl::nid::Nid::X9_62_PRIME256V1)?; let key = PKey::from_ec_key(openssl::ec::EcKey::generate(&group)?)?;
+        let group = openssl::ec::EcGroup::from_curve_name(openssl::nid::Nid::X9_62_PRIME256V1)?;
+        let key = PKey::from_ec_key(openssl::ec::EcKey::generate(&group)?)?;
         let mut n = X509Name::builder()?;
         n.append_entry_by_text("CN", "PRISM temporary session")?;
         let n = n.build();

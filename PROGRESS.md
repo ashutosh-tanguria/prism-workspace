@@ -57,3 +57,5 @@
 - Connect: Rust TLS host/join loopback tested 32 MiB both directions, pin mismatch, replay refusal, approval gate. GTK wiring and Kotlin client need interoperability tests. Migrated ephemeral key to P-256 for Android compatibility.
 - Pocket: API 35 Compose build in progress. No physical device attached.
 - UI: second inspection confirmed tab widths. Found GdkPixbuf replacing output inode, corrected validation to read final path, PNG conversion retested.
+- Pocket: debug APK assembled from full Compose sources. Direct client exercised against Rust on JDK 21 loopback, not on Android hardware.
+- Desktop: async monitored GtkDirectoryList + virtualized GtkListView replaced initial capped listing. Xvfb confirmed light/dark, PDF and image preview, palette theme change, shelf → board, sticky note, saved Markdown edit. Panel keys exercised.

@@ -76,11 +76,21 @@ static void action(Shell*s,const char*a){
  else {const char*keys[]={"Sidebar","Inspector","Status bar","Toolbar","Tab bar","File browser",NULL};for(int i=0;keys[i];i++)if(EQ(a,keys[i])){s->panels^=1<<i;panels(s);return;}msg(s,"Select a compatible item first");}}
 static gboolean keys(GtkEventControllerKey*c,guint k,guint code,GdkModifierType m,Shell*s){
  const char*a=NULL;
+ if(s->quick&&(k==GDK_KEY_Escape||k==GDK_KEY_Right||k==GDK_KEY_Left)){
+ Doc*d=s->quick;
+ if(d->dirty){s->quick=NULL;s->zen=FALSE;panels(s);return TRUE;}
+ int next=(int)gtk_single_selection_get_selected(s->selection)+(k==GDK_KEY_Right?1:-1);
+ close_doc(NULL,d);s->quick=NULL;
+ if(k!=GDK_KEY_Escape&&next>=0&&next<(int)g_list_model_get_n_items(G_LIST_MODEL(s->selection))){
+ gtk_single_selection_set_selected(s->selection,next);Doc*before=current(s);open_path(s,selected(s));if(before!=current(s))s->quick=current(s);}
+ s->zen=s->quick!=NULL;panels(s);if(!s->zen)gtk_widget_grab_focus(s->files);return TRUE;}
+
  if(m&GDK_CONTROL_MASK){switch(gdk_keyval_to_lower(k)){
  case GDK_KEY_k:a="Commands";break;case GDK_KEY_j:a="Collect";break;case GDK_KEY_s:a="Save";break;case GDK_KEY_o:a="Open files";break;case GDK_KEY_w:a="Close";break;case GDK_KEY_n:a="New window";break;case GDK_KEY_f:a="Find";break;case GDK_KEY_comma:a="Settings";break;case GDK_KEY_e:if(m&GDK_SHIFT_MASK)a="Convert";break;case GDK_KEY_Escape:a="Cancel jobs";break;}}
  else switch(k){
  case GDK_KEY_F2:a="Status bar";break;case GDK_KEY_F3:a="Toolbar";break;case GDK_KEY_F4:a="Tab bar";break;case GDK_KEY_F6:a="Sidebar";break;case GDK_KEY_F7:a="File browser";break;case GDK_KEY_F8:a="Inspector";break;case GDK_KEY_F9:a="Zen";break;case GDK_KEY_F11:a="Fullscreen";break;case GDK_KEY_Escape:a="Escape";break;
- case GDK_KEY_space:if(selected(s)&&gtk_widget_is_ancestor(gtk_window_get_focus(GTK_WINDOW(s->win)),s->files)){open_path(s,selected(s));s->zen=TRUE;panels(s);return TRUE;}}
+ case GDK_KEY_space:{W*focus=gtk_window_get_focus(GTK_WINDOW(s->win));if(focus&&gtk_widget_is_ancestor(focus,s->files)&&selected(s)){
+ Doc*before=current(s);open_path(s,selected(s));if(before!=current(s)){s->quick=current(s);s->zen=TRUE;panels(s);}return TRUE;}break;}}
  if(a){action(s,a);return TRUE;}return FALSE;}
 static gboolean closing(W*w,Shell*s){
  GtkNotebook*n=GTK_NOTEBOOK(s->tabs);for(int i=0;i<gtk_notebook_get_n_pages(n);i++){Doc*d=g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(n,i)),"doc");if(d->dirty){gtk_notebook_set_current_page(n,i);msg(s,"Unsaved changes • Ctrl+S to save or Ctrl+K → Discard changes");return TRUE;}}
@@ -102,7 +112,7 @@ static Shell*window(void){
  W*t=s->tools=box(1,6);APP(side,grow(t));W*row=box(0,1);APP(t,row);APP(row,wide(cl(label("FILES"),"section")));cmd(row,s,"go-previous-symbolic","Back","Back");cmd(row,s,"go-up-symbolic","Parent","Up");cmd(row,s,"user-home-symbolic","Home","Home");
  s->address=entry("Location");APP(t,s->address);ON(s->address,"activate",address,s);
  s->filter=gtk_search_entry_new();APP(t,s->filter);ON(s->filter,"search-changed",filter_change,s);
- s->files=gtk_list_box_new();gtk_list_box_set_activate_on_single_click(GTK_LIST_BOX(s->files),FALSE);ON(s->files,"row-activated",activate_file,s);gtk_list_box_set_filter_func(GTK_LIST_BOX(s->files),filter_row,s,NULL);
+ make_browser(s);
  APP(t,scroll(s->files));
  s->tabs=gtk_notebook_new();gtk_notebook_set_scrollable(GTK_NOTEBOOK(s->tabs),TRUE);APP(r,wide(s->tabs));
  s->info=pad(box(1,10),14);gtk_widget_set_hexpand(s->info,FALSE);gtk_widget_set_size_request(s->info,175,-1);APP(r,s->info);

@@ -17,7 +17,7 @@
 #define NEXT(w) gtk_widget_get_next_sibling(w)
 typedef struct Shell Shell;
 typedef struct {Shell*s; W*root,*view,*pic,*bar,*title,*page,*media,*extra,*scroll;char*path,*kind,*pdf,*stamp;int number,serial;gboolean dirty,pin;double zoom;gpointer board;} Doc;
-struct Shell{W*win,*tabs,*side,*tools,*status,*files,*address,*filter,*info,*split,*recent,*head;char*folder,*previous,*clipboard;gboolean cut,hidden,zen;int panels;};
+struct Shell{GtkDirectoryList*dir;GtkSingleSelection*selection;GtkFilter*filefilter;Doc*quick;W*win,*tabs,*side,*tools,*status,*files,*address,*filter,*info,*split,*recent,*head;char*folder,*previous,*clipboard;gboolean cut,hidden,zen;int panels;};
 static sqlite3*db;
 static GtkApplication*app;
 static GtkCssProvider*css;

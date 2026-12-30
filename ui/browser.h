@@ -1,29 +1,39 @@
-static char*selected(Shell*s){GtkListBoxRow*r=gtk_list_box_get_selected_row(GTK_LIST_BOX(s->files));return r?g_object_get_data(G_OBJECT(r),"path"):NULL;}
-static void activate_file(GtkListBox*b,GtkListBoxRow*r,Shell*s){open_path(s,g_object_get_data(G_OBJECT(r),"path"));}
-static gboolean filter_row(GtkListBoxRow*r,void*x){Shell*s=x;S(p)=g_path_get_basename(g_object_get_data(G_OBJECT(r),"path"));return g_str_match_string(TXT(s->filter),p,TRUE);}
-static void filter_change(W*w,Shell*s){gtk_list_box_invalidate_filter(GTK_LIST_BOX(s->files));}
-static int compare_files(gconstpointer x,gconstpointer y){return g_ascii_strcasecmp(*(char**)x,*(char**)y);}
+static char*selected(Shell*s){
+ GFileInfo*i=gtk_single_selection_get_selected_item(s->selection);
+ if(!i)return NULL;
+ if(!g_object_get_data(G_OBJECT(i),"path"))g_object_set_data_full(G_OBJECT(i),"path",g_build_filename(s->folder,g_file_info_get_name(i),NULL),g_free);
+ return g_object_get_data(G_OBJECT(i),"path");}
+static void activate_file(GtkListView*b,guint index,Shell*s){
+ gtk_single_selection_set_selected(s->selection,index);S(p)=g_strdup(selected(s));open_path(s,p);}
+static gboolean filter_row(void*item,void*x){Shell*s=x;GFileInfo*i=item;
+ return (s->hidden||!g_file_info_get_is_hidden(i))&&(!*TXT(s->filter)||g_str_match_string(TXT(s->filter),g_file_info_get_display_name(i),TRUE));}
+static void filter_change(W*w,Shell*s){gtk_filter_changed(s->filefilter,GTK_FILTER_CHANGE_DIFFERENT);}
+static void row_setup(GtkSignalListItemFactory*f,GtkListItem*r,Shell*s){
+ W*b=pad(box(0,9),5);APP(b,gtk_image_new());APP(b,wide(label("")));gtk_list_item_set_child(r,b);}
+static void row_bind(GtkSignalListItemFactory*f,GtkListItem*r,Shell*s){
+ GFileInfo*i=gtk_list_item_get_item(r);W*image=CHILD(gtk_list_item_get_child(r));GIcon*icon=g_file_info_get_symbolic_icon(i);
+ if(icon)gtk_image_set_from_gicon(GTK_IMAGE(image),icon);else gtk_image_set_from_icon_name(GTK_IMAGE(image),"text-x-generic-symbolic");
+ if(g_file_info_get_file_type(i)==G_FILE_TYPE_DIRECTORY)cl(image,"accent");else gtk_widget_remove_css_class(image,"accent");
+ gtk_label_set_text(GTK_LABEL(NEXT(image)),g_file_info_get_display_name(i));}
+static int compare_files(gconstpointer x,gconstpointer y,gpointer data){
+ GFileInfo*a=(void*)x,*b=(void*)y;
+ int dir=(g_file_info_get_file_type(b)==G_FILE_TYPE_DIRECTORY)-(g_file_info_get_file_type(a)==G_FILE_TYPE_DIRECTORY);
+ return dir?dir:g_ascii_strcasecmp(g_file_info_get_display_name(a),g_file_info_get_display_name(b));}
+static void load_error(GtkDirectoryList*l,GParamSpec*p,Shell*s){const GError*e=gtk_directory_list_get_error(l);if(e)msg(s,e->message);}
+static void make_browser(Shell*s){
+ s->dir=gtk_directory_list_new("standard::name,standard::display-name,standard::type,standard::is-hidden,standard::symbolic-icon",NULL);
+ ON(s->dir,"notify::error",load_error,s);
+ s->filefilter=GTK_FILTER(gtk_custom_filter_new(filter_row,s,NULL));
+ GtkFilterListModel*filtered=gtk_filter_list_model_new(G_LIST_MODEL(s->dir),s->filefilter);
+ GtkSortListModel*sorted=gtk_sort_list_model_new(G_LIST_MODEL(filtered),GTK_SORTER(gtk_custom_sorter_new(compare_files,NULL,NULL)));
+ gtk_sort_list_model_set_incremental(sorted,TRUE);s->selection=gtk_single_selection_new(G_LIST_MODEL(sorted));gtk_single_selection_set_autoselect(s->selection,FALSE);
+ GtkListItemFactory*f=gtk_signal_list_item_factory_new();ON(f,"setup",row_setup,s);ON(f,"bind",row_bind,s);
+ s->files=gtk_list_view_new(GTK_SELECTION_MODEL(s->selection),f);ON(s->files,"activate",activate_file,s);}
 static void folder(Shell*s,const char*path){
- if(!path)return;
- S(p)=g_canonicalize_filename(path,NULL);g_autoptr(GDir)d=g_dir_open(p,0,NULL);
- if(!d){msg(s,"Directory unavailable");return;}
+ if(!path)return;S(p)=g_canonicalize_filename(path,NULL);
  if(!EQ(p,s->folder)){g_free(s->previous);s->previous=s->folder;s->folder=g_strdup(p);}
- gtk_editable_set_text(GTK_EDITABLE(s->address),p);
- gtk_list_box_remove_all(GTK_LIST_BOX(s->files));
- g_autoptr(GPtrArray)names=g_ptr_array_new_with_free_func(g_free);const char*n;
- while((n=g_dir_read_name(d))&&names->len<1500)if((*n!='.'||s->hidden)&&g_utf8_validate(n,-1,NULL))g_ptr_array_add(names,g_strdup(n));
- g_ptr_array_sort(names,compare_files);
- for(guint i=0;i<names->len;i++){
- char*name=names->pdata[i],*full=g_build_filename(p,name,NULL);
- W*r=gtk_list_box_row_new(),*b=pad(box(0,9),5);
- gboolean dir=g_file_test(full,G_FILE_TEST_IS_DIR);
- S(m)=g_content_type_guess(name,NULL,0,NULL);g_autoptr(GIcon)ic=g_content_type_get_symbolic_icon(m);
- W*img=dir?cl(gtk_image_new_from_icon_name("folder-symbolic"),"accent"):gtk_image_new_from_gicon(ic);
- APP(b,img);APP(b,wide(label(name)));if(dir)APP(b,gtk_image_new_from_icon_name("go-next-symbolic"));
- gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(r),b);
- g_object_set_data_full(G_OBJECT(r),"path",full,g_free);gtk_list_box_append(GTK_LIST_BOX(s->files),r);
- }
- S(t)=F("%u items%s",names->len,names->len==1500?" shown • list capped":"");msg(s,t);}
+ gtk_editable_set_text(GTK_EDITABLE(s->address),p);gtk_editable_set_position(GTK_EDITABLE(s->address),-1);
+ g_autoptr(GFile)f=g_file_new_for_path(p);gtk_directory_list_set_file(s->dir,f);filter_change(NULL,s);}
 static void address(W*w,Shell*s){folder(s,TXT(w));}
 static void recent(Shell*s){
  clear(s->recent);if(!pref("history",1))return;

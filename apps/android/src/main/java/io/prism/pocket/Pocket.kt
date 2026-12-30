@@ -1,0 +1,191 @@
+package io.prism.pocket
+
+import android.content.*
+import android.graphics.*
+import android.graphics.pdf.*
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.widget.*
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.*
+import java.io.*
+import com.google.zxing.*
+import com.google.zxing.common.HybridBinarizer
+
+class Pocket:ComponentActivity(){
+    private val prefs by lazy { getSharedPreferences("local",0) }
+    private val incoming by lazy { File(filesDir,"Incoming") }
+    private val cr get()=contentResolver
+    private fun info(u:Uri):Pair<String,Long>{
+        if(u.scheme=="file")return File(u.path!!).let{it.name to it.length()}
+        return cr.query(u,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),null,null,null)?.use {
+            if(it.moveToFirst()) (it.getString(0)?:"File") to (if(it.isNull(1))-1 else it.getLong(1)) else null
+        }?:"File" to -1L
+    }
+    private fun image(u:Uri)=ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr,u)){decoder,i,_->
+        decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.setTargetSampleSize(((maxOf(i.size.width,i.size.height)+1799)/1800).coerceAtLeast(1))
+    }
+    private fun render(u:Uri,page:Int)=PdfRenderer(cr.openFileDescriptor(u,"r")!!).use{doc->
+        doc.openPage(page).use{p->
+            val scale=1700f/maxOf(p.width,p.height)
+            val b=Bitmap.createBitmap((p.width*scale).toInt(),(p.height*scale).toInt(),Bitmap.Config.ARGB_8888)
+            b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            b to doc.pageCount
+        }
+    }
+    private fun makePdf(out:Uri,images:List<Uri>){
+        val doc=PdfDocument();try{
+            images.forEachIndexed{i,u->
+                val im=image(u)
+                val p=doc.startPage(PdfDocument.PageInfo.Builder(im.width,im.height,i+1).create())
+                p.canvas.drawBitmap(im,0f,0f,null);doc.finishPage(p)
+            }
+            cr.openOutputStream(out)!!.use{doc.writeTo(it)}
+        }finally{doc.close()}
+    }
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
+        val launch=(intent.data?:intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.takeIf{it.scheme=="content"}
+        setContent{
+            val system=isSystemInDarkTheme()
+            var dark by remember{mutableStateOf(prefs.getBoolean("dark",system))}
+            MaterialTheme(colorScheme=if(dark)darkColorScheme()else lightColorScheme(primary=androidx.compose.ui.graphics.Color(0xff465dd3))){
+                Interface(launch){dark=!dark;prefs.edit().putBoolean("dark",dark).apply()}
+            }
+        }
+    }
+    @Composable fun Interface(start:Uri?,theme:()->Unit){
+        val scope=rememberCoroutineScope()
+        var uri by remember{mutableStateOf(start)}
+        var tab by remember{mutableIntStateOf(if(start==null)0 else 1)}
+        var note by remember{mutableStateOf(prefs.getString("note","")!!)}
+        var status by remember{mutableStateOf("")}
+        var images by remember{mutableStateOf(listOf<Uri>())}
+        var invitation by remember{mutableStateOf("")}
+        var active by remember{mutableStateOf<Direct?>(null)}
+        var items by remember{mutableStateOf(incoming.listFiles()?.filter{!it.name.endsWith(".part")}.orEmpty())}
+        var filename by remember{mutableStateOf("")}
+        var mime by remember{mutableStateOf("")}
+        var body by remember{mutableStateOf("")}
+        var bitmap by remember{mutableStateOf<Bitmap?>(null)}
+        var page by remember(uri){mutableIntStateOf(0)}
+        var pages by remember(uri){mutableIntStateOf(0)}
+        var edit by remember{mutableStateOf(false)}
+        fun work(task:suspend ()->Unit){
+            scope.launch{
+                try{withContext(Dispatchers.IO){task()}}
+                catch(e:Exception){status=e.message?.take(110)?:"Cannot access this file"}
+            }
+        }
+        val pick=rememberLauncherForActivityResult(OpenDocument()){it?.let{uri=it;tab=1}}
+        val select=rememberLauncherForActivityResult(OpenMultipleDocuments()){images=it.take(24)}
+        val pdf=rememberLauncherForActivityResult(CreateDocument("application/pdf")){out->if(out!=null)work{makePdf(out,images);status="PDF exported"}}
+        val save=rememberLauncherForActivityResult(CreateDocument("text/plain")){out->if(out!=null)work{cr.openOutputStream(out)!!.bufferedWriter().use{it.write(body)};status="Copy saved"}}
+        val export=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")){out->if(out!=null)work{cr.openInputStream(uri!!)!!.use{src->cr.openOutputStream(out)!!.use{src.copyTo(it)}};status="Exported"}}
+        val scan=rememberLauncherForActivityResult(TakePicturePreview()){photo->if(photo!=null)work{
+            val pixels=IntArray(photo.width*photo.height)
+            photo.getPixels(pixels,0,photo.width,0,0,photo.width,photo.height)
+            invitation=MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(photo.width,photo.height,pixels)))).text
+        }}
+        LaunchedEffect(uri,page){
+            val u=uri?:return@LaunchedEffect
+            body="";bitmap=null;edit=false;mime=""
+            try{withContext(Dispatchers.IO){
+                val (n,size)=info(u);filename=n
+                val ext=n.substringAfterLast('.').lowercase()
+                mime=cr.getType(u)?:android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
+                when{
+                    mime=="application/pdf"||ext=="pdf"->{val (img,count)=render(u,page);bitmap=img;pages=count}
+                    mime.startsWith("image/")->bitmap=image(u)
+                    mime.startsWith("audio/")||mime.startsWith("video/")->Unit
+                    ext=="zip"->body=java.util.zip.ZipInputStream(cr.openInputStream(u)).use{it.nextEntry?.name?.let{n->"First entry • $n"}?:"Empty ZIP"}
+                    mime.startsWith("text/")||ext in listOf("json","md","xml","kt","rs","js","csv","yaml","py","txt","toml")->{
+                        val buf=ByteArray(524289);var count=0
+                        cr.openInputStream(u)!!.use { input->while(count<buf.size){val r=input.read(buf,count,buf.size-count);if(r<=0)break;count+=r} }
+                        body=String(buf,0,count,Charsets.UTF_8);edit=count<buf.size
+                        if(!edit)status="Preview limited to 512 KiB"
+                    }
+                    else->body="No native preview • $size bytes"
+                }
+            }}catch(e:Exception){status="Cannot preview • check format and access"}
+        }
+        DisposableEffect(Unit){onDispose{active?.cancel()}}
+        val sections=listOf("Home","Files","Spaces","Tools","Connect")
+        Scaffold(bottomBar={
+            Surface(shape=RoundedCornerShape(28.dp),tonalElevation=6.dp,modifier=Modifier.padding(8.dp).navigationBarsPadding()){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                    sections.forEachIndexed{i,t->Text(t,color=if(i==tab)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.clickable{tab=i}.padding(vertical=18.dp,horizontal=5.dp)) }
+                }
+            }
+        }){padding->
+            Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Text("PRISM   /   Pocket",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+                Text(sections[tab],style=MaterialTheme.typography.headlineLarge)
+                if(status.isNotEmpty())Text(status,style=MaterialTheme.typography.bodyMedium)
+                when(tab){
+                    0->{
+                        Button(onClick={pick.launch(arrayOf("*/*"))}){Text("Open document")}
+                        TextButton(onClick=theme){Text("Switch light / dark")}
+                        Text("Incoming",style=MaterialTheme.typography.titleMedium)
+                        if(items.isEmpty())Text("Files received over Connect appear here.")
+                        items.forEach{f->TextButton(onClick={uri=Uri.fromFile(f);tab=1}){Text(f.name)}}
+                    }
+                    1->{
+                        OutlinedButton(onClick={pick.launch(arrayOf("*/*"))}){Text("Choose file")}
+                        val u=uri
+                        if(u!=null){
+                            Text(filename,style=MaterialTheme.typography.titleMedium)
+                            if(pages>0)Row{TextButton(enabled=page>0,onClick={page--}){Text("Previous")};Text("${page+1} / $pages");TextButton(enabled=page+1<pages,onClick={page++}){Text("Next")}}
+                            bitmap?.let{Image(it.asImageBitmap(),filename,Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))}
+                            if(mime.startsWith("audio/")||mime.startsWith("video/"))key(u){
+                                AndroidView(factory={ctx->VideoView(ctx).apply{setVideoURI(u);setMediaController(MediaController(ctx));setOnPreparedListener{seekTo(1)}}},modifier=Modifier.fillMaxWidth().height(260.dp))
+                            }
+                            if(edit){OutlinedTextField(body,{body=it},modifier=Modifier.fillMaxWidth(),maxLines=18);Button(onClick={save.launch("copy-$filename")}){Text("Save text copy")}}else if(body.isNotEmpty())Text(body)
+                            OutlinedButton(onClick={export.launch(filename)}){Text("Export original")}
+                            if(u.scheme=="content")TextButton(onClick={
+                                val share=Intent(Intent.ACTION_SEND).apply{type=mime.ifBlank{"*/*"};putExtra(Intent.EXTRA_STREAM,u);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+                                startActivity(Intent.createChooser(share,"Share with"))
+                            }){Text("Share")}
+                        }
+                    }
+                    2->{Text("Local notebook");OutlinedTextField(note,{note=it;prefs.edit().putString("note",it).apply()},modifier=Modifier.fillMaxWidth(),minLines=10);Text("Autosaved on this device")}
+                    3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text("Export ${images.size} pages")}}
+                    4->{
+                        Text("One transfer over your local network. Compare the six digits before approving on desktop.")
+                        OutlinedTextField(invitation,{invitation=it},label={Text("Desktop invitation")})
+                        OutlinedButton(onClick={runCatching{scan.launch(null)}.onFailure{status="Camera unavailable"}}){Text("Scan QR with camera")}
+                        if(active!=null)Button(onClick={active?.cancel()}){Text("Cancel")}
+                        else for(send in listOf(false,true)){
+                            val u=uri
+                            Button(enabled=!send||u!=null,onClick={
+                                val link=Direct();active=link;status="Connecting…"
+                                work{
+                                    try{
+                                        val (n,size)=if(send)info(u!!)else "" to 0L
+                                        link.join(invitation,incoming,send,n,size,{cr.openInputStream(u!!)!!}){status=it}
+                                        items=incoming.listFiles()?.filter{!it.name.endsWith(".part")}.orEmpty()
+                                        status="Transfer verified";invitation=""
+                                    }finally{active=null}
+                                }
+                            }){Text(if(send)"Send $filename" else "Receive one file")}
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

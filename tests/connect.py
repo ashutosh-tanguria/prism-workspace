@@ -1,7 +1,7 @@
 import subprocess as sp, tempfile, pathlib, time, sys, hashlib
 exe=sys.argv[1]
 def peer(*args):
- return sp.Popen([exe,'connect',*args],stdin=sp.PIPE,stdout=sp.PIPE,text=True)
+ return sp.Popen([sys.argv[2] if len(sys.argv)>2 and args[0]=='join' else exe,'connect',*args],stdin=sp.PIPE,stdout=sp.PIPE,text=True)
 def write(p,t):
  p.stdin.write(t+'\n');p.stdin.flush()
 with tempfile.TemporaryDirectory() as tmp:
