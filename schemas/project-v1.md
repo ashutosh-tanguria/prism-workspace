@@ -8,7 +8,8 @@ Both the input and compact serialization must fit 32 MiB. The parser uses a dept
 |---|---|
 |Root|prism = 1, kind 0–3 (document, slides, artboard, sheet), layout 0–7, pages array of 1–100 pages|
 |Page|body ≤65536, notes ≤16384, paper 0–6, font 0–2, layers array of 0–64 objects in paint order, cells object|
-|Cells|Optional uppercase A1 through H20 keys with string values ≤1024 each. Leading equals denotes a formula. Editor permits up to 1024 characters, autosave enforces the UTF-8 byte limit.|
+|Cells|Up to 200,000 uppercase A1 through XFD1048576 keys per sheet with string values ≤1024 UTF-8 bytes each. Missing keys denote empty cells.|
+|cellTypes|Optional parallel object keyed by existing cell addresses. Values are text, number, boolean, formula, date, error or blank.|
 |Layer|type 0–4 (box, ellipse, text, visual signature, image), text ≤4096, x and y −1200 through 1200, w and h 1 through 1600 in points|
 |Image additions|pw and ph integer 1–1024, pixels canonical base64 of exactly pw × ph × 4 premultiplied BGRA bytes, row major. Optional rotation 0–3 clockwise quarter turns, flip and fade 0 or 1, all default zero. Bounds describe the displayed rectangle.|
 
@@ -19,3 +20,9 @@ Layout order is A4, Letter, Widescreen, Standard 4:3, Square, A3, A5, Legal. Pap
 ```
 
 Document pages may include header and footer strings up to 512 bytes each, and margin 0 (standard), 1 (narrow) or 2 (wide). The editor limits new header and footer fields to 80 characters.
+
+## Sheets
+
+Each page is a worksheet. Its body is the tab name. In cells without a type, leading equals denotes a formula. An explicit text type preserves numeric strings and literal leading equals. Booleans use TRUE or FALSE, formulas include the initial equals sign and date cells retain the ISO text from XLSX. Number-format codes and styled numeric dates are outside this subset. A leading apostrophe in the editor forces literal text and is removed on storage.
+
+The address box jumps directly to any valid cell. Shift plus arrows or Shift-click expands a selection. Ctrl+C copies displayed single-line values. Ctrl+V accepts plain tab-separated values and treats incoming formulas as text. Clipboard operations support 8192 fields and 1 MiB. CSV export bounds the rectangular output at two million cells and 32 MiB. PDF export tiles worksheets into 8-column by 20-row pages with a 128-page limit per sheet. Large sparse sheets should use XLSX or PRISM export.
