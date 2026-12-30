@@ -701,7 +701,7 @@ static int launch(GApplication *a, GApplicationCommandLine *cmdline, gpointer da
 }
 int desktop(int argc, char **argv) {
     umask(0077);
-    exe = g_file_read_link("/proc/self/exe", NULL);
+    exe = g_strdup(argv[0]);
     temp = g_dir_make_tmp("prism-XXXXXX", NULL);
     S(dir) = g_build_filename(g_get_user_data_dir(), "prism", NULL);
     S(path) = g_build_filename(dir, "workspace.sqlite", NULL);

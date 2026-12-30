@@ -340,7 +340,7 @@ static gboolean flow_load(gpointer data) {
         l->pending = scratch("png");
         if (!f->fallback) {
             if (!f->worker) f->worker = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE,
-                NULL,"/proc/self/exe","--pdf-worker",f->d->pdf,NULL);
+                NULL,exe,"--pdf-worker",f->d->pdf,NULL);
             if (f->worker) { leaf_ready(f->d,l->pending); break; }
             f->fallback = TRUE;
         }

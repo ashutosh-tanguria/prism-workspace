@@ -1,4 +1,12 @@
 fn main() {
+    if std::env::var_os("CARGO_FEATURE_DESKTOP").is_none() {
+        return;
+    }
+    assert_eq!(
+        std::env::var("CARGO_CFG_TARGET_OS").unwrap(),
+        "linux",
+        "The GTK host requires Linux. Use --no-default-features --lib for the portable core."
+    );
     println!("cargo:rerun-if-changed=ui");
     println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=scripts/native");

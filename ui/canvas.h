@@ -1,3 +1,4 @@
+extern int prism_office_available(void);
 #include <json-c/json.h>
 typedef struct json_object J;
 #define field json_object_object_get
@@ -179,9 +180,7 @@ static gboolean board_preview_load(gpointer data) {
         S(ext)=g_ascii_strdown(strrchr(path,'.')?:"",-1);
         gboolean office=EQ(ext,".ppt")||EQ(ext,".pptx")||EQ(ext,".odp")||EQ(ext,".doc")||
             EQ(ext,".docx")||EQ(ext,".odt")||EQ(ext,".xls")||EQ(ext,".xlsx")||EQ(ext,".ods");
-        if (office && (!g_file_test("/usr/bin/bwrap",G_FILE_TEST_IS_EXECUTABLE) ||
-            (!g_file_test("/usr/bin/libreoffice",G_FILE_TEST_IS_EXECUTABLE) &&
-             !g_file_test("/usr/bin/soffice",G_FILE_TEST_IS_EXECUTABLE)))) continue;
+        if (office && !prism_office_available()) continue;
         if (!pdf && !office && !g_str_has_prefix(mime,"image/")) continue;
         GStatBuf st;
         if (g_stat(path,&st) || !S_ISREG(st.st_mode)) continue;

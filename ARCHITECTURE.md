@@ -1,4 +1,6 @@
 # Architecture
+See [portability boundaries](PORTABILITY.md) and the [PR1 transfer contract](docs/PR1.md). The portable Rust library builds independently from the desktop feature. Continuous PDF sessions reuse a resource-limited Poppler child and retire after 45 seconds of inactivity.
+
 
 One Cargo package owns argument routing, file transformations and output publication. build.rs links a GTK4 translation unit split by feature. The installed runtime already includes GSK and GStreamer. C avoids compiling a large binding crate on this memory-constrained host but increases lifetime review requirements. Qt is viable, switching would discard GtkSourceView and current work. No comparative toolkit benchmarks.
 

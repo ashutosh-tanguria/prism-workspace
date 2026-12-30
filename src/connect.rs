@@ -13,7 +13,6 @@ use qrcodegen::{QrCode, QrCodeEcc};
 use std::{
     io::{self, Read},
     net::{IpAddr, SocketAddr, TcpListener, TcpStream},
-    os::unix::fs::OpenOptionsExt,
     time::{Duration, Instant},
 };
 fn hex(x: &[u8]) -> String {
@@ -65,38 +64,8 @@ fn stream(ctx: &SslContext, t: TcpStream, host: bool) -> Result<SslStream<TcpStr
     }
     Ok(s)
 }
-// An approval belongs to exactly one live peer. Observe TCP close even when
-// the user has not answered the host prompt. The session alarm still applies.
-fn await_approval(stream: &SslStream<TcpStream>) -> Result<()> {
-    use std::os::fd::AsRawFd;
-    let mut watched = [
-        libc::pollfd {
-            fd: libc::STDIN_FILENO,
-            events: libc::POLLIN,
-            revents: 0,
-        },
-        libc::pollfd {
-            fd: stream.get_ref().as_raw_fd(),
-            events: libc::POLLRDHUP,
-            revents: 0,
-        },
-    ];
-    // SAFETY: watched is an initialized, writable array for the whole synchronous call.
-    if unsafe { libc::poll(watched.as_mut_ptr(), watched.len() as _, -1) } < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    if watched[1].revents != 0 {
-        return Err("Peer disconnected before approval".into());
-    }
-    if watched[0].revents & libc::POLLIN == 0 || line()? != "yes" {
-        return Err("Declined".into());
-    }
-    Ok(())
-}
 fn transfer(mut s: SslStream<TcpStream>, send: bool, path: &Path) -> Result<()> {
-    unsafe {
-        libc::alarm(7200);
-    }
+    platform::deadline(7200);
     let mut hash = Sha256::new();
     let mut buf = [0u8; 65536];
     let mut ack = [0u8];
@@ -104,18 +73,17 @@ fn transfer(mut s: SslStream<TcpStream>, send: bool, path: &Path) -> Result<()> 
     let mut output = None;
     let mut name = String::new();
     let size = if send {
-        let f = File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)?;
+        let f = platform::open_source(path)?;
         if !f.metadata()?.is_file() {
             return Err("Select a regular file".into());
         }
         let n = f.metadata()?.len();
-        let file = path.file_name().unwrap().as_encoded_bytes();
-        if file.len() > 255 {
-            return Err("Long file name".into());
-        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("Expected UTF-8 name")?;
+        prism::validate_transfer(name, n)?;
+        let file = name.as_bytes();
         s.write_all(&n.to_be_bytes())?;
         s.write_all(&[file.len() as u8])?;
         s.write_all(file)?;
@@ -128,17 +96,8 @@ fn transfer(mut s: SslStream<TcpStream>, send: bool, path: &Path) -> Result<()> 
         let mut v = vec![0; ack[0] as usize];
         s.read_exact(&mut v)?;
         name = String::from_utf8(v)?;
-        if name.is_empty()
-            || name.starts_with('.')
-            || name.contains(['/', '\\'])
-            || name.chars().any(char::is_control)
-        {
-            return Err("Invalid name".into());
-        }
         let n = u64::from_be_bytes(n);
-        if n > 16 << 30 {
-            return Err("16 GiB limit".into());
-        }
+        prism::validate_transfer(&name, n)?;
         fs::create_dir_all(path)?;
         output = Some(tempfile::NamedTempFile::new_in(path)?);
         n
@@ -185,9 +144,7 @@ fn transfer(mut s: SslStream<TcpStream>, send: bool, path: &Path) -> Result<()> 
     Ok(())
 }
 pub fn start(a: &[String]) -> Result<()> {
-    unsafe {
-        libc::alarm(120);
-    }
+    platform::deadline(120);
     let host = a[0] == "host";
     let send = a[1] == "send";
     let path = Path::new(&a[2]);
@@ -245,7 +202,10 @@ pub fn start(a: &[String]) -> Result<()> {
         rand_bytes(&mut rnd)?;
         s.write_all(&rnd)?;
         println!("Approve {:06}", u32::from_be_bytes(rnd) % 1000000);
-        await_approval(&s)?;
+        platform::wait_for_input(s.get_ref())?;
+        if line()? != "yes" {
+            return Err("Declined".into());
+        }
         s.write_all(b"Y")?;
         s
     } else {

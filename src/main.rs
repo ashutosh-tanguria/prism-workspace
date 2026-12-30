@@ -1,5 +1,8 @@
 mod connect;
-use serde_json::Value;
+#[cfg(target_os = "linux")]
+#[path = "platform/linux.rs"]
+mod platform;
+use platform::{limit, publish};
 use std::{
     env,
     ffi::{CString, c_char},
@@ -22,108 +25,22 @@ fn native(a: &[String], gui: bool) -> i32 {
     p.push(std::ptr::null_mut());
     unsafe {
         if gui {
+            let Ok(path) = env::current_exe() else {
+                return 1;
+            };
+            let Ok(path) = CString::new(path.as_os_str().as_encoded_bytes()) else {
+                return 1;
+            };
+            p[0] = path.as_ptr().cast_mut();
             desktop(a.len() as _, p.as_mut_ptr())
         } else {
             codec(a.len() as _, p.as_mut_ptr())
         }
     }
 }
-fn limit() {
-    unsafe {
-        for (kind, n) in [
-            (libc::RLIMIT_AS, 1536 << 20),
-            (libc::RLIMIT_FSIZE, 512 << 20),
-            (libc::RLIMIT_CPU, 60),
-        ] {
-            let l = libc::rlimit {
-                rlim_cur: n,
-                rlim_max: n,
-            };
-            if libc::setrlimit(kind, &l) != 0 {
-                std::process::exit(2)
-            }
-        }
-        libc::alarm(120);
-    }
-}
-fn data(op: &str, file: &str, out: &str) -> Result<()> {
-    if fs::metadata(file)?.len() > 32 << 20 {
-        return Err("32 MiB data limit".into());
-    }
-    let mut f = File::create(out)?;
-    if op == "csv-json" {
-        let mut r = csv::Reader::from_path(file)?;
-        let h = r.headers()?.clone();
-        if h.iter().collect::<std::collections::HashSet<_>>().len() != h.len() {
-            return Err("Repeated column name".into());
-        }
-        write!(f, "[")?;
-        for (i, row) in r.records().enumerate() {
-            if i > 0 {
-                writeln!(f, ",")?
-            }
-            let map: serde_json::Map<_, _> = h
-                .iter()
-                .zip(row?.iter())
-                .map(|(k, v)| (k.into(), Value::from(v)))
-                .collect();
-            serde_json::to_writer(&f, &map)?;
-        }
-        write!(f, "]")?;
-    } else {
-        let json: Value = serde_json::from_reader(File::open(file)?)?;
-        if op == "format-json" {
-            serde_json::to_writer_pretty(&f, &json)?;
-        } else {
-            let rows = json.as_array().ok_or("Expected array")?;
-            let keys: Vec<_> = rows
-                .first()
-                .and_then(Value::as_object)
-                .ok_or("Expected records")?
-                .keys()
-                .collect();
-            let mut w = csv::Writer::from_writer(f);
-            w.write_record(&keys)?;
-            for row in rows {
-                if row
-                    .as_object()
-                    .is_none_or(|m| m.keys().ne(keys.iter().copied()))
-                {
-                    return Err("Inconsistent fields".into());
-                }
-                w.write_record(keys.iter().map(|k| {
-                    row[*k]
-                        .as_str()
-                        .map(String::from)
-                        .unwrap_or_else(|| row[*k].to_string())
-                }))?;
-            }
-            w.flush()?;
-        }
-    }
-    Ok(())
-}
 fn run(c: &mut Command) -> Result<()> {
     if !c.status()?.success() {
         return Err("Engine rejected input".into());
-    }
-    Ok(())
-}
-fn publish(staged: &Path, dest: &Path) -> Result<()> {
-    let from = CString::new(staged.as_os_str().as_encoded_bytes())?;
-    let to = CString::new(dest.as_os_str().as_encoded_bytes())?;
-    // The staging directory and final name live on the same mount.
-    if unsafe {
-        libc::renameat2(
-            libc::AT_FDCWD,
-            from.as_ptr(),
-            libc::AT_FDCWD,
-            to.as_ptr(),
-            libc::RENAME_NOREPLACE,
-        )
-    } != 0
-    {
-        return Err(std::io::Error::last_os_error().into());
     }
     Ok(())
 }
@@ -133,9 +50,7 @@ fn worker(a: &[String]) -> Result<()> {
     }
     limit();
     let op = a[0].as_str();
-    unsafe {
-        libc::umask(0o077);
-    }
+
     if op == "index" {
         if native(a, false) != 0 {
             return Err("Could not update local index".into());
@@ -176,7 +91,7 @@ fn worker(a: &[String]) -> Result<()> {
     let writer = || File::create(&staged);
     let arg = a.get(3).map(String::as_str).unwrap_or("1");
     match op {
-        "format-json" | "csv-json" | "json-csv" => data(op, src, out)?,
+        "format-json" | "csv-json" | "json-csv" => prism::data(op, &file, &staged)?,
         "merge" | "pages" | "rotate" | "compress" => {
             let mut c = Command::new("qpdf");
             match op {
@@ -207,33 +122,7 @@ fn worker(a: &[String]) -> Result<()> {
             }
             run(c.arg("-").stdout(writer()?))?;
         }
-        "csv-sheet" => {
-            if file.metadata()?.len() > 1024 * 1024 {
-                return Err("CSV exceeds 1 MiB".into());
-            }
-            let mut reader = csv::ReaderBuilder::new()
-                .has_headers(false)
-                .flexible(true)
-                .from_path(src)?;
-            let mut cells = serde_json::Map::new();
-            for (row, record) in reader.records().enumerate() {
-                let row_data = record?;
-                if row >= 20 || row_data.len() > 8 {
-                    return Err("Sheet limit is 8 columns by 20 rows".into());
-                }
-                for (col, value) in row_data.iter().enumerate() {
-                    if value.contains(['\0', '\n', '\r']) || value.chars().count() > 240 {
-                        return Err("Use single-line fields of at most 240 characters".into());
-                    }
-                    let key = format!("{}{}", (b'A' + col as u8) as char, row + 1);
-                    cells.insert(key, Value::String(value.to_owned()));
-                }
-            }
-            serde_json::to_writer(
-                writer()?,
-                &serde_json::json!({"prism":1,"kind":3,"layout":1,"pages":[{"body":"","notes":"","paper":0,"font":0,"layers":[],"cells":cells}]}),
-            )?;
-        }
+        "csv-sheet" => prism::csv_sheet(&file, &staged)?,
         "insert" | "replace" => {
             if a.len() != 5 {
                 return Err("Select base PDF, second PDF and page number".into());
@@ -431,81 +320,7 @@ fn worker(a: &[String]) -> Result<()> {
             if file.metadata()?.len() == 0 {
                 return Err("The selected Office file is empty.".into());
             }
-            // Never fall back to unsandboxed Office execution.
-            let engine = ["/usr/bin/libreoffice", "/usr/bin/soffice"]
-                .into_iter()
-                .find(|p| Path::new(p).is_file())
-                .ok_or("Office engine missing. Install libreoffice-writer, libreoffice-calc and libreoffice-impress using your package manager, then reopen the file.")?;
-            if !Path::new("/usr/bin/bwrap").is_file() {
-                return Err("Office sandbox missing. Install bubblewrap, then retry.".into());
-            }
-            let dir = tempfile::tempdir()?;
-            // Keep the worker process group intact for tab-close cancellation.
-            let status = Command::new("/usr/bin/timeout")
-                .args([
-                    "--foreground",
-                    "--kill-after=5s",
-                    "90s",
-                    "/usr/bin/bwrap",
-                    "--unshare-all",
-                    "--die-with-parent",
-                    "--clearenv",
-                    "--ro-bind",
-                    "/usr",
-                    "/usr",
-                    "--symlink",
-                    "usr/lib",
-                    "/lib",
-                    "--symlink",
-                    "usr/lib64",
-                    "/lib64",
-                    "--symlink",
-                    "usr/bin",
-                    "/bin",
-                    "--ro-bind",
-                    "/etc/fonts",
-                    "/etc/fonts",
-                    // Debian packages symlink main.xcd here from /usr.
-                    "--ro-bind-try",
-                    "/etc/libreoffice/registry",
-                    "/etc/libreoffice/registry",
-                    "--dev",
-                    "/dev",
-                    "--proc",
-                    "/proc",
-                    "--tmpfs",
-                    "/tmp",
-                    "--setenv",
-                    "HOME",
-                    "/tmp",
-                    "--setenv",
-                    "PATH",
-                    "/usr/bin",
-                    "--bind",
-                    dir.path().to_str().unwrap(),
-                    "/output",
-                    "--ro-bind",
-                    src,
-                    &format!("/input.{ext}"),
-                    engine,
-                    "-env:UserInstallation=file:///tmp/prism-profile",
-                    "--headless",
-                    "--convert-to",
-                    "pdf",
-                    "--outdir",
-                    "/output",
-                    &format!("/input.{ext}"),
-                ])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .map_err(|_| "Could not start the Office timeout supervisor (coreutils).")?;
-            match status.code() {
-                Some(0) => (),
-                Some(124 | 137) => return Err("Office conversion exceeded the 90 second limit.".into()),
-                Some(125..=127) => return Err("Could not launch the Office sandbox. Check Bubblewrap permissions.".into()),
-                _ => return Err("Office sandbox or engine failed. Check namespace permissions and LibreOffice configuration.".into()),
-            }
+            let dir = platform::office(src, &ext)?;
             let pdf = dir.path().join("input.pdf");
             if !pdf
                 .symlink_metadata()

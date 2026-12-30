@@ -1,0 +1,18 @@
+# PRISM portability
+
+| Target | Architecture | Compiled here | Runtime evidence | Official support |
+|---|---|---|---|---|
+| Ubuntu amd64 | GTK4 and Linux host | Yes | Selected desktop workflows | Experimental |
+| Android 15 | Kotlin and Compose | Yes | Connected LAVA device | Experimental |
+| Debian, Mint, Arch, Fedora | Linux adapter candidate | No | None | None |
+| Windows, macOS, iOS | Portable library candidate only | No | None | None |
+
+Run `cargo test --locked --no-default-features --lib` to exercise the Rust CSV, JSON, sheet and PR1 validation boundary without GTK, OpenSSL or a Linux SDK. This checks separation on the host only. Pocket implements the wire format independently. See [PR1](docs/PR1.md).
+
+The desktop feature selects the Linux host. Its adapter owns resource limits, secure file opening, no-replace publication, disconnect polling and sandboxed Office execution. It restricts Office discovery to trusted executables mounted inside the namespace. Missing sandbox capability fails closed. The shell obtains its executable from Rust and data and temporary directories from GLib.
+
+PDF work runs outside GTK in Poppler GLib workers. The continuous reader exchanges local native-endian Cairo pixels. This IPC is private to a single machine. GTK uses GSK, compositing checks and solid materials. Pure geometry and motion live in toolkit-free headers. Native Compose gestures and springs still have separate implementations.
+
+Remaining boundaries include POSIX C file access, GTK process groups, clipboard and launch integration, SQLite indexing, external converter discovery, shared design tokens, platform credential stores and graphics backends. Existing absolute file links are local references, unsuitable for portable bundles. Future hosts need equivalent sandboxing, private storage, atomic no-replace and disconnect handling before enabling those features.
+
+Compile with `cargo build --locked --release`. Package an existing matching binary with `bash scripts/package-deb target/release/prism` or use `bash scripts/package` for both. DEB dependencies and SDK names target the current Ubuntu ABI. Other installers and cross-target builds remain unverified.

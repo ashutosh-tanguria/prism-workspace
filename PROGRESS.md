@@ -26,3 +26,8 @@ Recovered main at 055b68c by importing the clone metadata and reading its index 
 - Native Poppler GLib geometry, initial raster and thumbnail conversion now precede the CLI fallback. Optimized converter workflow passed including mixed sizes, rotation and malformed files. Added floating bottom controls, Pure annotation entry and debounced fractional position for single-column flow. Installed checks pending.
 
 - Pocket continuous pages now support centroid zoom, double tap and bounded panning. Compose navigation uses independent spring edges. Offline release build and matching certificate verified. Updated BDNPHU25IB047518 in place, pulled APK identical to ~/Downloads/PRISM-Pocket-omni.apk, cold activity 1153 ms. Double-tap visibly enlarged the continuous test page. Real two-finger contact remains unverified.
+
+## Omni • 2026-12-31
+
+- Portable Rust library for CSV/JSON, sheet import and PR1 validation passes the locked no-default-features check. Linux adapter owns restricted Office discovery, process limits, approval poll, protected source opens and no-clobber publication. DEB packaging accepts a compiled binary. PORTABILITY.md and docs/PR1.md describe actual boundaries.
+- Ubuntu optimized build, concurrent PPTX and Spaces conversion, converter suite and 32 MiB loopback both directions passed. Extracted user-local binary matched the release executable. Xvfb reader restored the scrolled viewport after closing and reopening. Phone recording exposed a second rectangular touch indication behind the moving pill and page counter lag. Next verify the fixes on the signed update.

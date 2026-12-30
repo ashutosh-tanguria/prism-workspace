@@ -1,0 +1,58 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+cd "$(dirname "$0")/.."
+[[ $(dpkg --print-architecture) == amd64 ]] || { echo "This DEB targets amd64"; exit 1; }
+binary_input=$(realpath "${1:?Pass a compiled PRISM executable}")
+test -x "$binary_input"
+desktop-file-validate packaging/io.prism.Workspace.desktop
+mkdir -p release
+stage=$(mktemp -d)
+chmod 755 "$stage"
+trap 'rm -rf "$stage"' EXIT
+# Source archives do not contain Git metadata. Allow an explicit reproducibility epoch.
+if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
+    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || true)
+    [[ -n $SOURCE_DATE_EPOCH ]] || SOURCE_DATE_EPOCH=$(stat -c %Y Cargo.toml)
+fi
+export SOURCE_DATE_EPOCH
+version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+install -Dm755 "$binary_input" "$stage/usr/bin/prism"
+scripts/icons
+for size in 16 24 32 48 64 128 256 512; do
+ icon="${size}x${size}/apps/io.prism.Workspace.png"
+ install -Dm644 ".dev/icons/$icon" "$stage/usr/share/icons/hicolor/$icon"
+done
+install -Dm644 assets/prism-premium.svg "$stage/usr/share/icons/hicolor/scalable/apps/io.prism.Workspace.svg"
+install -Dm644 packaging/io.prism.Workspace.desktop "$stage/usr/share/applications/io.prism.Workspace.desktop"
+install -Dm644 packaging/io.prism.Workspace.xml "$stage/usr/share/mime/packages/io.prism.Workspace.xml"
+docs="$stage/usr/share/doc/prism"
+mkdir -p "$docs" "$stage/DEBIAN"
+cp LICENSE THIRD_PARTY_NOTICES.md "$docs"
+python3 scripts/notices.py "$docs"
+cat >"$stage/DEBIAN/control" <<END
+Package: prism
+Version: $version
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: PRISM contributors <prism@localhost.invalid>
+Installed-Size: $(du -sk "$stage/usr"|cut -f1)
+Depends: libpoppler-glib8t64, libgcc-s1, libgtk-4-1 (>= 4.14), libgtksourceview-5-0, libarchive13t64, libjson-c5, libsqlite3-0, libcairo2, libglib2.0-0t64, libssl3t64, libc6 (>= 2.42), libgdk-pixbuf-2.0-0, libpango-1.0-0, libpangocairo-1.0-0
+Recommends: poppler-utils, qpdf
+Suggests: libreoffice, bubblewrap, ffmpeg, tesseract-ocr
+Description: Native local file workspace and viewer (experimental)
+ GTK desktop viewer, editor, canvas and conversion tools.
+END
+dpkg-deb --root-owner-group -Zxz --build "$stage" "release/prism_${version}_amd64.deb"
+binary=$(mktemp release/.prism.XXXXXXXX)
+install -m755 "$binary_input" "$binary"
+mv -fT "$binary" release/prism
+cp "$docs/cargo-sbom.txt" release/
+(
+ cd release
+ files=(prism "prism_${version}_amd64.deb" cargo-sbom.txt)
+ # Android provenance is separate: never certify a pre-existing APK as part of this desktop build.
+ sha256sum "${files[@]}" >SHA256SUMS
+ sha256sum -c SHA256SUMS
+)
