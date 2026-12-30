@@ -9,3 +9,5 @@ Host GTK 4.22 renders semantic palette tokens and gradients via GSK. Soft Glass 
 
 ## Genesis
 Use a shared versioned JSON page model for documents, slides, artboards and sheets. Separate style tokens for exported content and application chrome. Cairo and Pango render visible pages and PDF surfaces. Project data lives under its own SQLite key. Import creates an independent editable copy. No scripting, linked content execution or executable template plugins.
+
+Genesis implementation lives in ui/create/. Model version 1 uses JSON pages with body, notes, cells, paper, font and layers. Embedded image layers contain bounded base64 premultiplied BGRA pixels. The design-copy action creates a separate raster artboard and includes visible ink. Document and app themes are independent. Formal schema, migration and malicious import tests remain open.
