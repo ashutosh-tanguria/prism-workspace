@@ -30,6 +30,13 @@ with TemporaryDirectory() as directory:
     text = run(["pdftotext", root / "deck.pdf", "-"], check=True, capture_output=True)
     assert all(title in text.stdout for title in (b"First slide", b"Second slide"))
     assert (root / "card.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    run([exe, "convert", "space-office", "second.png", deck, "2"], cwd=root,
+        check=True, timeout=110)
+    assert (root / "second.png").read_bytes() != (root / "card.png").read_bytes()
+    for page in ("1", "2"):
+        run([exe, "convert", "space-mini", f"pdf-{page}.png", "deck.pdf", page],
+            cwd=root, check=True, timeout=30)
+    assert (root / "pdf-1.png").read_bytes() != (root / "pdf-2.png").read_bytes()
     assert deck.read_bytes() == original
     saved = (root / "deck.pdf").read_bytes()
     assert preview("office", "deck.pdf").returncode != 0

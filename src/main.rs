@@ -337,6 +337,7 @@ fn worker(a: &[String]) -> Result<()> {
             }
             if op == "space-office" {
                 // Preview only, using the very same isolated Office conversion path.
+                let page = arg.parse::<u32>()?.clamp(1, 1_000_000).to_string();
                 run(Command::new("pdftocairo")
                     .args([
                         "-png",
@@ -344,9 +345,9 @@ fn worker(a: &[String]) -> Result<()> {
                         "-scale-to",
                         "320",
                         "-f",
-                        "1",
+                        &page,
                         "-l",
-                        "1",
+                        &page,
                     ])
                     .arg(&pdf)
                     .arg("-")
