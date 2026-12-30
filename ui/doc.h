@@ -87,7 +87,7 @@ static void office_ready(Doc*d,const char*path){d->pdf=g_strdup(path);render(d);
 static void page(W*w,Doc*d){int n=d->number+(EQ(gtk_widget_get_tooltip_text(w),"Previous")?-1:1);if(d->pdf&&n>=1&&(!d->count||n<=d->count)){d->number=n;render(d);}}
 static void picture(Doc*d){
  W*b=d->bar;gboolean pdf=!EQ(d->kind,"Image");
- if(pdf){btn(b,"view-list-symbolic","Pages",pages_toggle,d);btn(b,"go-previous-symbolic","Previous",page,d);d->page=label("1");APP(b,d->page);btn(b,"go-next-symbolic","Next",page,d);}
+ if(pdf){btn(b,"view-list-symbolic","Pages",pages_toggle,d);cmd(b,d->s,"edit-find-symbolic","Find PDF text","Find PDF");btn(b,"go-previous-symbolic","Previous",page,d);d->page=label("1");APP(b,d->page);btn(b,"go-next-symbolic","Next",page,d);}
  APP(b,wide(label("")));
  for(int i=-1;i<2;i++){W*z=btn(b,i==0?"zoom-fit-best-symbolic":i>0?"zoom-in-symbolic":"zoom-out-symbolic",i==0?"Fit":"Zoom",zoom,d);g_object_set_data(G_OBJECT(z),"dir",GINT_TO_POINTER(i));}
  APP(b,wide(label("")));cmd(b,d->s,NULL,pdf?"PDF Studio":"Convert","Convert");

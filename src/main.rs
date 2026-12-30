@@ -115,6 +115,7 @@ fn worker(a: &[String]) -> Result<()> {
     }
     limit();
     let op = a[0].as_str();
+    if op=="index"{ if native(a,true)!=0{return Err("Could not update local index".into())}return Ok(())}
     let dest = Path::new(&a[1]);
     if dest.try_exists()? {
         return Err("Destination already exists".into());

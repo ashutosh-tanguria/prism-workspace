@@ -62,3 +62,4 @@
 - PDF/ink checkpoint: Xvfb verified page thumbnails, arrow reorder, export, page-bound pen restoration. CLI workflow suite passed. Local release APK shrunk to 2,111,999 bytes, evaluation signature verified.
 - Latest direction: Project Liquid Glass supersedes earlier interface. Preserve core and test with .dev/prism-before. Rebuild title, sidebar, home, viewer controls, search and materials, then Pocket and package.
 - Liquid Glass first render inspected. New theme tokens, title bar, Home previews, three sidebar modes, Files workspace, light toggle. Fixed oversized controls observed at 800×600. Next Spotlight, contextual interactions, canvas and mobile polish.
+- Spotlight now supports six scopes with SQLite FTS5. Synthetic Plan.md body search found “diagrams” when absent from filename. Baseline logged in .dev/bench-baseline. Pocket Liquid Glass build running (.dev/pocket2).

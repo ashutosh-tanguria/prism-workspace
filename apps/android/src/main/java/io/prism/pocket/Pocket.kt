@@ -18,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.*
 import java.io.*
@@ -61,14 +63,13 @@ class Pocket:ComponentActivity(){
         @Suppress("DEPRECATION")
         val launch=(intent.data?:intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.takeIf{it.scheme=="content"}
         setContent{
-            val system=isSystemInDarkTheme()
-            var dark by remember{mutableStateOf(prefs.getBoolean("dark",system))}
-            MaterialTheme(colorScheme=if(dark)darkColorScheme()else lightColorScheme(primary=androidx.compose.ui.graphics.Color(0xff465dd3))){
-                Interface(launch){dark=!dark;prefs.edit().putBoolean("dark",dark).apply()}
+            var style by remember{mutableIntStateOf(prefs.getInt("theme",0))}
+            MaterialTheme(colorScheme=glass(style)){
+                Interface(launch,style){style=it;prefs.edit().putInt("theme",style).apply()}
             }
         }
     }
-    @Composable fun Interface(start:Uri?,theme:()->Unit){
+    @Composable fun Interface(start:Uri?,style:Int,theme:(Int)->Unit){
         val scope=rememberCoroutineScope()
         var uri by remember{mutableStateOf(start)}
         var tab by remember{mutableIntStateOf(if(start==null)0 else 1)}
@@ -125,24 +126,32 @@ class Pocket:ComponentActivity(){
         }
         DisposableEffect(Unit){onDispose{active?.cancel()}}
         val sections=listOf("Home","Files","Spaces","Tools","Connect")
+        val colors=MaterialTheme.colorScheme
+        var menu by remember{mutableStateOf(false)}
+        var search by remember{mutableStateOf("")}
         Scaffold(bottomBar={
-            Surface(shape=RoundedCornerShape(28.dp),tonalElevation=6.dp,modifier=Modifier.padding(8.dp).navigationBarsPadding()){
+            Surface(shape=RoundedCornerShape(28.dp),border=BorderStroke(1.dp,colors.outline.copy(alpha=.3f)),color=colors.surface.copy(alpha=.92f),modifier=Modifier.padding(8.dp).navigationBarsPadding()){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                    sections.forEachIndexed{i,t->Text(t,color=if(i==tab)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.clickable{tab=i}.padding(vertical=18.dp,horizontal=5.dp)) }
+                    sections.forEachIndexed{i,t->Text(t,color=if(i==tab)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.background(colors.primary.copy(alpha=if(i==tab).13f else 0f),RoundedCornerShape(24.dp)).clickable{tab=i}.padding(vertical=18.dp,horizontal=6.dp)) }
                 }
             }
         }){padding->
-            Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                Text("PRISM   /   Pocket",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+            Column(Modifier.padding(padding).fillMaxSize().background(Brush.linearGradient(listOf(colors.surface,colors.background,colors.background))).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    Text("PRISM   /   Pocket",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,color=colors.primary)
+                    TextButton(onClick={theme(if(style in 5..6)0 else 5)}){Text(if(style in 5..6)"Dark" else "Light")}
+                }
                 Text(sections[tab],style=MaterialTheme.typography.headlineLarge)
                 if(status.isNotEmpty())Text(status,style=MaterialTheme.typography.bodyMedium)
                 when(tab){
                     0->{
                         Button(onClick={pick.launch(arrayOf("*/*"))}){Text("Open document")}
-                        TextButton(onClick=theme){Text("Switch light / dark")}
+                        TextButton(onClick={menu=true}){Text(names[style])}
+                        DropdownMenu(menu,{menu=false}){names.forEachIndexed{i,n->DropdownMenuItem(text={Text(n)},onClick={theme(i);menu=false})}}
                         Text("Incoming",style=MaterialTheme.typography.titleMedium)
                         if(items.isEmpty())Text("Files received over Connect appear here.")
-                        items.forEach{f->TextButton(onClick={uri=Uri.fromFile(f);tab=1}){Text(f.name)}}
+                        if(items.isNotEmpty())OutlinedTextField(search,{search=it},label={Text("Search incoming files")})
+                        items.filter{it.name.contains(search,true)}.forEach{f->TextButton(onClick={uri=Uri.fromFile(f);tab=1}){Text(f.name)}}
                     }
                     1->{
                         OutlinedButton(onClick={pick.launch(arrayOf("*/*"))}){Text("Choose file")}
@@ -162,7 +171,7 @@ class Pocket:ComponentActivity(){
                             }){Text("Share")}
                         }
                     }
-                    2->{Text("Local notebook");OutlinedTextField(note,{note=it;prefs.edit().putString("note",it).apply()},modifier=Modifier.fillMaxWidth(),minLines=10);Text("Autosaved on this device")}
+                    2->{Sketch(prefs);Text("Local notebook");OutlinedTextField(note,{note=it;prefs.edit().putString("note",it).apply()},modifier=Modifier.fillMaxWidth(),minLines=10);Text("Autosaved on this device")}
                     3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text("Export ${images.size} pages")}}
                     4->{
                         Text("One transfer over your local network. Compare the six digits before approving on desktop.")

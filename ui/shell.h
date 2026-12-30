@@ -1,24 +1,8 @@
 static Shell*window(void);
 static void connect_panel(Shell*);
 #include "home.h"
-static void palette_run(W*w,Shell*s){S(a)=g_strdup(g_object_get_data(G_OBJECT(w),"act"));dismiss(w);action(s,a);}
-static void palette_filter(W*w,W*b){
- S(query)=g_utf8_casefold(TXT(w),-1);
- for(W*r=CHILD(b);r;r=NEXT(r)){
- S(name)=g_utf8_casefold(gtk_button_get_label(GTK_BUTTON(r)),-1);const char*q=query;
- for(char*p=name;*q&&*p;p++)if(*p==*q)q++;gtk_widget_set_visible(r,!*q);}}
-static void palette_enter(W*w,W*b){for(W*r=CHILD(b);r;r=NEXT(r))if(gtk_widget_get_visible(r)){gtk_widget_activate(r);break;}}
-static void palette_item(W*b,Shell*s,const char*display,const char*a){
- W*w=btn(b,NULL,display,palette_run,s);gtk_label_set_xalign(GTK_LABEL(CHILD(w)),0);gtk_label_set_ellipsize(GTK_LABEL(CHILD(w)),PANGO_ELLIPSIZE_MIDDLE);g_object_set_data_full(G_OBJECT(w),"act",g_strdup(a),g_free);}
-static void palette(Shell*s){
- W*b=dialog(s,"Commands",535,460),*e=entry("Search commands, tabs and spaces…"),*list=box(1,3);APP(b,e);APP(b,scroll(list));
- const char*items[]={"Open files     Ctrl+O","New space","New note","Convert     Ctrl+Shift+E","Collect     Ctrl+J","Shelf","Connect","Settings     Ctrl+,","Zen     F9","Fullscreen     F11","Sidebar     F6","File browser     F7","Inspector     F8","Tab bar     F4","Toolbar     F3","Status bar     F2","Save     Ctrl+S","Find     Ctrl+F","New window     Ctrl+N","Duplicate tab","Pin / unpin","Close     Ctrl+W","Reopen","Save workspace","Open workspace","Copy path","Reveal","External","New folder","Rename","Copy","Cut","Paste","Hidden files","Trash selected","Cancel jobs","Discard changes",NULL};
- for(int i=0;items[i];i++){S(a)=g_strdup(items[i]);char*space=strstr(a,"     ");if(space)*space=0;palette_item(list,s,items[i],a);}
- for(int i=0;i<gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs));i++){Doc*d=g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(GTK_NOTEBOOK(s->tabs),i)),"doc");S(a)=F("Tab:%d",i);S(name)=F("Switch   %s",d->path);palette_item(list,s,name,a);}
- for(int i=0;themes[i];i++){S(a)=F("Theme:%d",i);palette_item(list,s,themes[i],a);}
- sqlite3_stmt*q=NULL;sqlite3_prepare_v2(db,"SELECT k FROM state WHERE k LIKE 'Space:%' OR k LIKE 'Note:%' OR k LIKE 'workspace:%' OR k LIKE 'recent:%' ORDER BY rowid DESC LIMIT 150",-1,&q,NULL);
- while(sqlite3_step(q)==SQLITE_ROW){const char*k=(const char*)sqlite3_column_text(q,0);S(a)=g_str_has_prefix(k,"workspace:")?F("Workspace:%s",k+10):F("Open:%s",g_str_has_prefix(k,"recent:")?k+7:k);palette_item(list,s,k,a);}sqlite3_finalize(q);
- ON(e,"changed",palette_filter,list);ON(e,"activate",palette_enter,list);gtk_widget_grab_focus(e);}
+#include "index.h"
+#include "spotlight.h"
 static void panels(Shell*s){
  int mask=s->zen?127:s->panels;
  gtk_widget_set_visible(s->side,!s->zen&&s->mode!=2);gtk_widget_set_visible(s->info,!(mask&2));gtk_widget_set_visible(s->status,!(mask&4));
@@ -38,6 +22,9 @@ static void discard(W*w,Doc*d){dismiss(w);d->dirty=FALSE;d->pin=FALSE;close_doc(
 static void action(Shell*s,const char*a){
  Doc*d=current(s);const char*file=selected(s);
  if(EQ(a,"Commands"))palette(s);
+ else if(g_str_has_prefix(a,"Line:")&&d&&d->view){page_view(s,"Tabs");GtkTextIter t;gtk_text_buffer_get_iter_at_line(buffer(d),&t,atoi(a+5));gtk_text_buffer_place_cursor(buffer(d),&t);gtk_text_view_scroll_to_iter(GTK_TEXT_VIEW(d->view),&t,.15,FALSE,0,0);}
+ else if(d&&d->pdf&&(EQ(a,"Find PDF")||EQ(a,"Find"))){Doc*t=tab(s,"PDF text","Extracted");S(out)=scratch("txt");job(s,t,"text",out,(char*[]){d->pdf,NULL},read_editor);}
+
  else if(EQ(a,"Grid")){num("grid",!pref("grid",1));home_page(s,FALSE);}
  else if(EQ(a,"Home")||EQ(a,"Spaces"))page_view(s,a);
  else if(EQ(a,"Open folder"))choose_folder(s);
@@ -57,7 +44,7 @@ static void action(Shell*s,const char*a){
  else if(EQ(a,"New window"))window();
  else if(EQ(a,"Convert"))convert(s);
  else if(EQ(a,"New space")||EQ(a,"New note")||EQ(a,"Save workspace")||EQ(a,"Open workspace")||EQ(a,"Rename")||EQ(a,"New folder"))prompt(s,a);
- else if(g_str_has_prefix(a,"Tab:"))gtk_notebook_set_current_page(GTK_NOTEBOOK(s->tabs),atoi(a+4));
+ else if(g_str_has_prefix(a,"Tab:")){gtk_notebook_set_current_page(GTK_NOTEBOOK(s->tabs),atoi(a+4));page_view(s,"Tabs");}
  else if(g_str_has_prefix(a,"Theme:")){num("material-theme",atoi(a+6));style();}
  else if(g_str_has_prefix(a,"Store:"))store_tabs(s,a+6,FALSE);
  else if(g_str_has_prefix(a,"Workspace:")){S(k)=F("workspace:%s",a+10);load_tabs(s,k,FALSE);}
@@ -161,6 +148,7 @@ static int launch(GApplication*a,GApplicationCommandLine*cmdline,gpointer data){
  else if(!current(s)&&!EQ(gtk_stack_get_visible_child_name(GTK_STACK(s->stack)),"Files"))page_view(s,"Home");
  gtk_window_present(GTK_WINDOW(s->win));return 0;}
 int desktop(int argc,char**argv){
+ if(argc==3&&EQ(argv[0],"index")){umask(0077);temp=g_dir_make_tmp("prism-search-XXXXXX",NULL);if(!temp)return 1;int rc=build_index(argv[2]);g_rmdir(temp);return rc;}
  umask(0077);exe=g_file_read_link("/proc/self/exe",NULL);temp=g_dir_make_tmp("prism-XXXXXX",NULL);
  S(dir)=g_build_filename(g_get_user_data_dir(),"prism",NULL);S(path)=g_build_filename(dir,"workspace.sqlite",NULL);
  if(!temp||g_mkdir_with_parents(dir,0700)||sqlite3_open(path,&db)!=SQLITE_OK)return 1;
