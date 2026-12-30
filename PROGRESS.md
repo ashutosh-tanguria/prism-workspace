@@ -1,0 +1,41 @@
+# PRISM — Engineering Progress
+
+## Current Status
+- Current phase: local toolchain and isolated file engines
+- Current version: 0.1.0
+- Last verified commit: none
+- Last updated: 2026-12-30
+- Overall readiness: development
+## Architecture Decisions
+- Decision: Rust executable, GTK4 C frontend, constrained child processes.
+- Reason: limited build memory, installed native ABI, crash isolation.
+- Relevant implementation paths: src/, ui/, scripts/
+## Completed
+- [x] Ubuntu runtime inventory and bubblewrap namespace probe
+## In Progress
+- [ ] Build, engine registry and native shell
+## Remaining
+- [ ] Workspaces, Spaces, editing, studios, settings, packaging and QA
+## Blockers
+- Missing development headers and Xvfb. Extract locally under .dev.
+## Known Issues
+- LibreOffice and ffmpeg absent.
+## Verification
+- Tests executed: environment probes
+- Results: GTK4, GtkSourceView 5, qpdf and Poppler present
+- Build status: pending
+- UI verification: pending
+- Performance measurements: pending
+## Current Working Context
+- Active files: PROGRESS.md
+- Relevant modules: src/, ui/
+- Important commands: cargo build
+- Uncommitted changes: initial files
+## Next Actions
+1. Validate local SDK
+2. Build workflows
+3. Test on isolated display
+## Session Handoff
+- Exact continuation point: inspect .dev/log
+- What must not be repeated: environment discovery
+- Important constraints: local only, no package installation or push
