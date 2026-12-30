@@ -1,10 +1,10 @@
 # PRISM — Engineering Progress
 
 ## Current Status
-- Current phase: Ascension, Genesis persistence checkpoint. Next implement Pure and palette.
-- Current version: 0.1.0 experimental, Ubuntu 26.04 amd64. Last updated 2026-12-30 IST.
-- Last verified commit: f105a5e release tests before Genesis. 81b4b3b latest code checkpoint built in debug and visually smoke-tested only.
-- Overall readiness: partial. No final desktop installer or current release build. Android evaluation APK only.
+- Current phase: Ascension paused for handoff (new feature development stopped).
+- Current version: 0.1.0 experimental (not a stable production release), Ubuntu 26.04 amd64. Last updated 2026-12-30 IST.
+- Last verified baseline commit: `9d6dd63` on `main`; this handoff also commits reviewed Android `PureReader.kt` ink markup, `docs/VERIFICATION.md` + `docs/screenshots/ascension/`, `README.md` links, and the `scripts/package` directory-permission fix.
+- Overall readiness: partial. Optimized desktop release, DEB package, user-space desktop installation, launcher, desktop shortcut, and signed local evaluation Android APK are built and preserved. No stable production release published.
 
 ## Architecture Decisions
 - Single Rust executable and bounded subprocess jobs, native GTK4 C frontend linked by build.rs (memory constraints), GIO, GtkSourceView, SQLite. No browser runtime. Optional qpdf, Poppler CLI, isolated LibreOffice, GTK media. Liquid Glass uses semantic CSS tokens with soft/solid/native alpha, no claimed blur.
@@ -15,7 +15,8 @@
 - [x] Desktop Canvas: sticky and file cards, movement and connecting two cards verified. PDF stroke persisted on page return.
 - [x] PDF and Conversion Studio: CLI merge, reorder, compression, rotation, thumbnails, images to PDF, CSV/JSON, archive safety and no-clobber checks. Visual thumbnail reorder/export exercised.
 - [x] Connect: Rust↔Rust and Rust↔Kotlin/JDK loopback both directions, bad pin, replay and approval gating tested.
-- [x] Pocket: optimized local evaluation APK assembled and signature verified. No Android runtime verification.
+- [x] Pocket: optimized local evaluation APK assembled (including `PureReader.kt` local ink markup) and v3 signature verified (`release/PRISM-Pocket-0.1.0.apk`). Earlier branded build verified on Android 15; latest `PureReader.kt` build still needs device testing.
+- [x] Desktop packaging & install: fixed `scripts/package` (`umask 022`, `chmod 755 "$stage"`) so DEB root `./` is `0755` instead of `0700`. Built `release/prism_0.1.0_amd64.deb`, installed user-locally from exact DEB contents with launcher (`Name=PRISM`), desktop shortcut using official `prism-premium.svg`, MIME, and icons; launched cleanly on Wayland and smoke-tested `prism convert csv-json`.
 - [x] Genesis smoke tests: report heading edited, typed visual mark positioned, PDF text extraction confirmed. Duplicated/reordered two slides and verified PDF order, exported .prism and reopened it. SUM of 14 and 18 exported as 32 in CSV. Last smoke check copied rendered PDF page plus ink to artboard.
 
 ## In Progress
@@ -41,9 +42,34 @@
 - UI: docs/screenshots/ plus ignored .dev/field.pdf, slides.pdf, deck.prism, study.csv and .dev/Samples. Xvfb/X11 Cairo only. No physical mobile, Wayland, KDE, HiDPI or installation sign-off.
 
 ## Current Working Context
-- Branch main. Latest implementation 81b4b3b, clean after checkpoint. Following docs-only handoff commit is HEAD. No remote push.
-- Active: ui/create/{model,render,sheet,studio,pictures}.h, ui/{main.c,doc.h,shell.h,home.h,spotlight.h}, assets/material.css. Rust src/main.rs, src/connect.rs. apps/android, scripts/, tests/.
-- Commands from repo root: cargo build --offline, bash .dev/rebuild .dev/deck.prism .dev/Samples/Orbit.pdf (isolated display helper), bash .dev/shot PATH. .dev/env changes HOME, use in subshell only. .dev/android wraps cached Gradle and SDK. Local test helpers are ignored.
+- Branch `main` (personal repo `https://github.com/ashutosh-tanguria/prism-workspace.git`), history preserved with no force-push or rewrite.
+- Active: `ui/create/{model,render,sheet,studio,pictures}.h`, `ui/{main.c,doc.h,shell.h,home.h,spotlight.h}`, `assets/material.css`, Rust `src/main.rs`, `src/connect.rs`, `apps/android/src/main/java/io/prism/pocket/{Pocket,PureReader,Direct,Glass}.kt`, `scripts/`, `tests/`.
+- Ignored local root file `prism-premium.png` left untouched and uncommitted.
+- Commands from repo root: `cargo build --offline`, `bash scripts/package`, `bash .dev/android assembleRelease`, `scripts/sign-test`. `.dev/env` changes HOME, use in subshell only.
+
+## Installation Status & Artifacts (2026-12-30 IST)
+- System-wide `sudo dpkg -i release/prism_0.1.0_amd64.deb` was not run because `sudo` required interactive authentication. All 13 DEB `Depends` packages are already installed; no extra dependencies were installed.
+- Installed for current user directly from the built DEB (`dpkg-deb -x`):
+  - Binary: `~/.local/bin/prism` (SHA-256 `f7fa437cef64c5caef4706849c955141745b5bde43c14c95d61e43c11e50df52`, on `PATH`, `ldd` clean).
+  - Launcher: `~/.local/share/applications/io.prism.Workspace.desktop` (`Name=PRISM`, validated).
+  - Desktop shortcut: `~/Desktop/PRISM.desktop` (`Name=PRISM`, validated, trusted via `gio`, `Icon=~/.local/share/icons/hicolor/scalable/apps/io.prism.Workspace.svg`).
+  - Official SVG: `~/.local/share/icons/hicolor/scalable/apps/io.prism.Workspace.svg` (SHA-256 `d929aa89f44f3e14e72ba6ce82bd1b0d31bef3136b4eb1babc81d2cdb5621b64`, byte-identical to `assets/prism-premium.svg`).
+  - Raster icons, MIME XML, and docs/licenses installed under `~/.local/share/`; icon, desktop, and MIME caches refreshed.
+- Runtime check: `~/.local/bin/prism --new-window` launched cleanly on live Wayland (`wayland-0`, `ubuntu:GNOME`) with zero errors; `prism convert csv-json` smoke test returned `[{"a":"1","b":"2"}]`.
+- Preserved artifacts in ignored `release/` (all verified with `sha256sum -c release/SHA256SUMS`):
+  - `release/prism` (1.1M) — `f7fa437cef64c5caef4706849c955141745b5bde43c14c95d61e43c11e50df52`
+  - `release/prism_0.1.0_amd64.deb` (561K) — `ad5ec0bbe672cc3bcf453e9f4f13e7cfb0d48e5b7ba95399892a7d6b2d324660`
+  - `release/PRISM-Pocket-0.1.0.apk` (2.3M, local evaluation v3-signed) — `ee35dac2e30219ee089447cf5b22f3c3beb130748a1d316473a48a5e5a1ddce1`
+  - `release/PRISM-Pocket-0.1.0.apk.idsig` (26K)
+  - `release/cargo-sbom.txt` (2.3K) — `cf4119816047b42a82f19b67feea4de674eaa32f710d1dbe4e1e25ff8d6b09b8`
+  - `release/SHA256SUMS`
+- Security audit: checked tracked files and full Git history for secrets, signing keys, credentials, IPs, emails, personal files, and forbidden binaries — none tracked. Sanitized device model reference from `docs/VERIFICATION.md`.
+
+## Next-Session Handoff & Continuation Point
+1. Optional system-wide DEB install: `sudo dpkg -i release/prism_0.1.0_amd64.deb` (user-space install already works; do not install unrelated deps without asking).
+2. Test latest `release/PRISM-Pocket-0.1.0.apk` (`PureReader.kt` local pen/highlighter/undo/redo ink markup in Pure mode) on a physical Android device via ADB, plus remaining camera/in-flight cancellation checks.
+3. Capture/verify remaining desktop UI regressions on Wayland/live GNOME (Connect popover shadow, margin/header/footer controls, Spotlight result navigation, docking/inversion, HiDPI, accessibility).
+4. Continue remaining items in `Remaining` above (Genesis parity, Spaces, PDF/redaction/signing, Connect resumable/multi-file/LAN hardening, release CI/signing). Do not publish a stable release yet.
 
 ## Ascension checkpoints
 - Resumed from clean main at 5d20086. Isolated copy of Orbit artboard exercised on Xvfb. Resize, drag, flip, fade, rotate, raise/lower and autosave exercised. Fixed quarter-turn selection mismatch and clipping. Sheet B4 edited from SUM to =B2*B3, displayed 252 after blur and persisted formula.

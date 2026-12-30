@@ -1,6 +1,9 @@
 <img src="assets/prism-premium.svg" alt="PRISM" width="96" />
 
 # PRISM
+[View verified desktop and phone workflows](docs/VERIFICATION.md)
+
+![PRISM desktop reader](docs/screenshots/ascension/reader-dark.png)
 
 A native local workspace for Linux with an experimental Android companion. Version 0.1.0 is for evaluation. Keep independent copies of important files.
 
