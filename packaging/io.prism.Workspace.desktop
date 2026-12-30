@@ -7,4 +7,4 @@ Type=Application
 Icon=io.prism.Workspace
 Categories=Office;Viewer;
 StartupNotify=true
-MimeType=application/pdf;image/png;image/jpeg;image/webp;image/gif;image/bmp;image/tiff;text/plain;text/markdown;text/csv;application/json;application/zip;audio/mpeg;video/mp4;audio/x-wav;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;
+MimeType=application/x-prism-project;application/pdf;image/png;image/jpeg;image/webp;image/gif;image/bmp;image/tiff;text/plain;text/markdown;text/csv;application/json;application/zip;audio/mpeg;video/mp4;audio/x-wav;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;

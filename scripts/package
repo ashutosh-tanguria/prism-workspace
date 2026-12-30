@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[[ $(dpkg --print-architecture) == amd64 ]] || { echo "This DEB targets amd64"; exit 1; }
 cargo build --locked --release
+desktop-file-validate packaging/io.prism.Workspace.desktop
 mkdir -p release
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -9,10 +11,11 @@ export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 install -Dm755 target/release/prism "$stage/usr/bin/prism"
 install -Dm644 assets/io.prism.Workspace.svg "$stage/usr/share/icons/hicolor/scalable/apps/io.prism.Workspace.svg"
 install -Dm644 packaging/io.prism.Workspace.desktop "$stage/usr/share/applications/io.prism.Workspace.desktop"
+install -Dm644 packaging/io.prism.Workspace.xml "$stage/usr/share/mime/packages/io.prism.Workspace.xml"
 docs="$stage/usr/share/doc/prism"
 mkdir -p "$docs" "$stage/DEBIAN"
 cp LICENSE THIRD_PARTY_NOTICES.md "$docs"
-cargo metadata --locked --offline --format-version 1 | python3 -c 'import json,sys; print("\n".join(sorted("{} {} {} {}".format(p["name"],p["version"],p["license"],p["repository"]) for p in json.load(sys.stdin)["packages"])))' >"$docs/cargo-sbom.txt"
+python3 scripts/notices.py "$docs"
 cat >"$stage/DEBIAN/control" <<END
 Package: prism
 Version: 0.1.0
@@ -21,7 +24,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: PRISM contributors <prism@localhost.invalid>
 Installed-Size: $(du -sk "$stage/usr"|cut -f1)
-Depends: libgtk-4-1 (>= 4.14), libgtksourceview-5-0, libarchive13t64, libjson-c5, libsqlite3-0, libcairo2, libglib2.0-0t64, libssl3t64, libc6 (>= 2.42), libgdk-pixbuf-2.0-0, libpango-1.0-0, libpangocairo-1.0-0
+Depends: libgcc-s1, libgtk-4-1 (>= 4.14), libgtksourceview-5-0, libarchive13t64, libjson-c5, libsqlite3-0, libcairo2, libglib2.0-0t64, libssl3t64, libc6 (>= 2.42), libgdk-pixbuf-2.0-0, libpango-1.0-0, libpangocairo-1.0-0
 Recommends: poppler-utils, qpdf
 Suggests: libreoffice, bubblewrap, ffmpeg, tesseract-ocr
 Description: Native local file workspace and viewer (experimental)
@@ -30,4 +33,10 @@ END
 dpkg-deb --root-owner-group -Zxz --build "$stage" release/prism_0.1.0_amd64.deb
 cp target/release/prism release/
 cp "$docs/cargo-sbom.txt" release/
-(cd release; sha256sum prism *.deb *.apk >SHA256SUMS 2>/dev/null || sha256sum prism *.deb >SHA256SUMS)
+(
+ cd release
+ files=(prism prism_0.1.0_amd64.deb cargo-sbom.txt)
+ if [[ -f PRISM-Pocket-0.1.0.apk ]]; then files+=(PRISM-Pocket-0.1.0.apk); fi
+ sha256sum "${files[@]}" >SHA256SUMS
+ sha256sum -c SHA256SUMS
+)
