@@ -93,7 +93,7 @@ static gboolean search_refresh(void *x) {
                                "Shelf",
                                "Connect",
                                "Settings     Ctrl+,",
-                               "Zen     F9",
+                               "Pure     F9", "Focus", "Normal",
                                "Fullscreen     F11",
                                "Sidebar     F6",
                                "File browser     F7",

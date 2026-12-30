@@ -18,6 +18,7 @@
 typedef struct Shell Shell;
 typedef struct {
     Shell *s;
+    W *surface, *editor;
     W *root, *view, *pic, *bar, *title, *page, *media, *extra, *scroll;
     char *path, *kind, *pdf, *stamp, *draftkey;
     guint draft;
@@ -39,7 +40,9 @@ struct Shell {
     Doc *quick;
     W *win, *tabs, *side, *tools, *status, *files, *address, *filter, *info, *split, *recent, *head;
     char *folder, *previous, *clipboard;
-    gboolean cut, hidden, zen;
+    gboolean cut, hidden;
+    int zen, previous_mode;
+    W *island, *reader_pages, *reader_zoom, *reader_find, *folio;
     int panels;
 };
 static sqlite3 *db;

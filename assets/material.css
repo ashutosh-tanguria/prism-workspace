@@ -85,3 +85,6 @@ popover.network button.primary {background:linear-gradient(115deg,alpha(@accent,
 .prism button.flat.type-tool {padding:2px 4px;min-width:15px;font-weight:650;}
 .prism .compose textview,.prism .compose textview text {background:alpha(@base,.52);color:@ink;border-radius:9px;padding:8px;}
 .prism .compose dropdown button {padding:3px 5px;}
+.prism.immersive .paper {border-radius:0;background:#16181c;}
+.prism.immersive notebook>stack {border-radius:0;}
+.prism .float button {padding:3px 6px;min-height:24px;}

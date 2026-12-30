@@ -1,10 +1,13 @@
+static void panels(Shell *);
 static Shell *window(void);
 static void connect_panel(Shell *);
 static void link_closed(GtkPopover *, Shell *);
 #include "home.h"
 #include "index.h"
 #include "spotlight.h"
+#include "reader.h"
 static void panels(Shell *s) {
+    reader_panels(s);
     int mask = s->zen ? 127 : s->panels;
     gtk_widget_set_visible(s->side, !s->zen && s->mode != 2);
     gtk_widget_set_visible(
@@ -19,10 +22,11 @@ static void panels(Shell *s) {
         W *z = g_object_get_data(G_OBJECT(d->bar), "zoom");
         if (z)
             gtk_widget_set_visible(z, !(mask & 8));
-        if (d->strip && s->zen)
-            gtk_widget_hide(d->strip);
-        if (d->extra && s->zen)
-            gtk_widget_hide(d->extra);
+        reader_mask(d->strip,s->zen);
+        reader_mask(d->extra,s->zen);
+        reader_mask(d->editor,s->zen);
+        if(d->surface)pad(d->surface,s->zen?0:14);
+        if(d==current(s)&&d->pdf&&d->page)gtk_label_set_text(GTK_LABEL(s->folio),gtk_label_get_text(GTK_LABEL(d->page)));
     }
     num("panels", s->panels);
 }
@@ -207,13 +211,16 @@ static void action(Shell *s, const char *a) {
             gtk_window_unfullscreen(GTK_WINDOW(s->win));
         else
             gtk_window_fullscreen(GTK_WINDOW(s->win));
-    } else if (EQ(a, "Zen") || EQ(a, "Escape")) {
-        if (EQ(a, "Escape") && !s->zen) {
-            gtk_widget_hide(s->address);
-            return;
-        }
-        s->zen = !s->zen && !EQ(a, "Escape");
-        panels(s);
+    } else if(EQ(a,"Normal")||EQ(a,"Escape")){
+        gtk_widget_hide(s->address);view_mode(s,NORMAL);
+    } else if(EQ(a,"Zen")||EQ(a,"Pure")||EQ(a,"Focus")){
+        int mode=EQ(a,"Focus")?FOCUS:PURE;
+        view_mode(s,s->zen==mode?NORMAL:mode);
+    } else if(d&&d->pdf&&(EQ(a,"Previous page")||EQ(a,"Next page"))){
+        int n=d->number+(EQ(a,"Next page")?1:-1);
+        if(n>=1&&(!d->count||n<=d->count)){d->number=n;render(d);}
+    } else if(d&&d->pic&&(EQ(a,"Smaller")||EQ(a,"Larger")||EQ(a,"Fit page"))){
+        zoom_step(d,EQ(a,"Smaller")?-1:EQ(a,"Larger")?1:0);
     } else if (EQ(a, "Up")) {
         S(p) = g_path_get_dirname(s->folder);
         folder(s, p);
@@ -282,6 +289,7 @@ static void action(Shell *s, const char *a) {
 }
 static gboolean keys(GtkEventControllerKey *c, guint k, guint code, GdkModifierType m, Shell *s) {
     Studio*studio=studio_of(current(s));
+ if((!studio||!studio->present)&&reader_keys(s,k,m))return TRUE;
  if(studio&&EQ(gtk_stack_get_visible_child_name(GTK_STACK(s->stack)),"Tabs")){
  if(studio->present){
  if(k==GDK_KEY_Escape||k==GDK_KEY_F9)toggle_present(NULL,studio);
@@ -487,6 +495,8 @@ static Shell *window(void) {
     gtk_button_set_child(GTK_BUTTON(spot), q);
     gtk_widget_set_size_request(spot, 204, -1);
     gtk_header_bar_set_title_widget(GTK_HEADER_BAR(h), spot);
+    right(cmd(NULL,s,"view-reveal-symbolic","PRISM Pure • F9","Pure"));
+    right(cmd(NULL,s,"view-paged-symbolic","Focus mode","Focus"));
     right(cmd(NULL, s, "emblem-system-symbolic", "Settings", "Settings"));
     right(cmd(NULL, s, "display-brightness-symbolic", "Toggle light and dark", "Light / dark"));
     s->link = gtk_menu_button_new();
@@ -500,7 +510,7 @@ static Shell *window(void) {
     ON(s->pop, "closed", link_closed, s);
     ON(s->pop, "show", on_pop, s);
     W *b = box(1, 0);
-    gtk_window_set_child(GTK_WINDOW(w), b);
+    reader_controls(s,b);
     W *split = s->split = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     APP(b, grow(split));
     W *side = s->side = cl(box(1, 7), "side");

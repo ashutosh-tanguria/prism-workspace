@@ -211,6 +211,7 @@ static void home_page(Shell *s, gboolean spaces) {
 static void page_view(Shell *s, const char *id) {
     if (!s->stack)
         return;
+    if(s->zen&&!EQ(id,"Tabs")){s->zen=0;panels(s);}
     if (EQ(id, "Home") || EQ(id, "Spaces"))
         home_page(s, EQ(id, "Spaces"));
     gtk_stack_set_visible_child_name(GTK_STACK(s->stack), EQ(id, "Spaces") ? "Home" : id);
@@ -249,7 +250,7 @@ static void sidebar(Shell *s) {
 }
 static void set_width(W *w, GParamSpec *p, Shell *s) {
     int n = gtk_paned_get_position(GTK_PANED(w));
-    if (!s->mode && n >= 165 && n <= 450)
+    if (!s->zen && !s->mode && n >= 165 && n <= 450)
         num("width", n);
 }
 static void location_update(Shell *s) {

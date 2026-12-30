@@ -249,13 +249,13 @@ static void read_editor(Doc *d, const char *path) {
     if (!valid)
         msg(d->s, "Invalid UTF-8 • read-only preview");
 }
-static void zoom(W *w, Doc *d) {
-    int k = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "dir"));
+static void zoom_step(Doc *d, int k) {
     d->zoom = k ? CLAMP(d->zoom + k * .25, 1, 5) : 1;
     gtk_widget_set_size_request(d->pic,
                                 k && d->zoom > 1 ? gtk_widget_get_width(d->scroll) * d->zoom : -1,
                                 k && d->zoom > 1 ? gtk_widget_get_height(d->scroll) * d->zoom : -1);
 }
+static void zoom(W *w,Doc*d){zoom_step(d,GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"dir")));}
 static void show_pic(Doc *d, const char *path) {
     gtk_picture_set_filename(GTK_PICTURE(d->pic), path);
     ink_read(d);
@@ -266,7 +266,7 @@ static void show_pic(Doc *d, const char *path) {
     }
     if (d->pdf) {
         S(t) = d->count ? F("%d / %d", d->number, d->count) : F("%d", d->number);
-        gtk_label_set_text(GTK_LABEL(d->page), t);
+        gtk_label_set_text(GTK_LABEL(d->page), t);if(current(d->s)==d)gtk_label_set_text(GTK_LABEL(d->s->folio),t);
     }
 }
 static void delete_cache(void *data) {
@@ -323,7 +323,7 @@ static void picture(Doc *d) {
     btn(b,"document-new-symbolic","Design a raster copy with ink",design_copy,d);
     d->pic = gtk_picture_new();
     gtk_picture_set_content_fit(GTK_PICTURE(d->pic), GTK_CONTENT_FIT_CONTAIN);
-    d->scroll = cl(scroll(pad(ink_overlay(d), 22)), "paper");
+    d->scroll = cl(scroll(pad(d->surface=ink_overlay(d), d->s->zen?0:14)), "paper");
     W *r = box(0, 0);
     APP(d->root, grow(r));
     d->strip = pad(box(1, 6), 6);

@@ -227,7 +227,7 @@ static void studio_export(W *w, Studio *s) {
 static void toggle_present(W *w, Studio *s) {
     s->present = !s->present;
     gtk_widget_set_visible(s->editor, !s->present);
-    s->d->s->zen = s->present;
+    s->d->s->zen = s->present?PURE:NORMAL;
     panels(s->d->s);
     if (s->present)
         gtk_window_fullscreen(GTK_WINDOW(s->d->s->win));
@@ -433,7 +433,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     ON(g, "drag-end", end_layer, s);
     gtk_widget_add_controller(s->area, GTK_EVENT_CONTROLLER(g));
     W *sidebar = pad(box(1, 9), 10);
-    s->editor = cl(cl(scroll(sidebar), "glass"), "compose");
+    d->editor = s->editor = cl(cl(scroll(sidebar), "glass"), "compose");
     gtk_widget_set_hexpand(s->editor, FALSE);
     gtk_widget_set_size_request(s->editor, 305, -1);
     APP(main, wide(s->area));

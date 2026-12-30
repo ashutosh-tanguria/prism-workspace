@@ -201,13 +201,13 @@ static void preview_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, v
     Studio *s = data;
     int layout = integer(s->root, "layout");
     double w = sizes[layout][0], h = sizes[layout][1];
-    double margin = s->present ? 0 : 26;
+    double margin = s->present || s->d->s->zen ? 0 : 26;
     s->scale = MAX(.01, MIN((width - margin) / w, (height - margin) / h));
     s->x0 = (width - w * s->scale) / 2;
     s->y0 = (height - h * s->scale) / 2;
     cairo_translate(c, s->x0, s->y0);
     cairo_scale(c, s->scale, s->scale);
-    s->parts = draw_page(c, s->root, s->index, s->part, s->present ? -1 : s->selected);
+    s->parts = draw_page(c, s->root, s->index, s->part, s->present || s->d->s->zen ? -1 : s->selected);
     if (s->part >= s->parts) {
         s->part = s->parts - 1;
         draw_page(c, s->root, s->index, s->part, -1);

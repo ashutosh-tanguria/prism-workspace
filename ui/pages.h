@@ -85,7 +85,7 @@ static void page_count(Doc *d, const char *p) {
     if (g_file_get_contents(p, &n, NULL, NULL)) {
         d->count = atoi(n);
         S(t) = F("%d / %d", d->number, d->count);
-        gtk_label_set_text(GTK_LABEL(d->page), t);
+        gtk_label_set_text(GTK_LABEL(d->page), t);if(current(d->s)==d)gtk_label_set_text(GTK_LABEL(d->s->folio),t);
     }
     g_unlink(p);
 }

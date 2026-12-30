@@ -340,6 +340,7 @@ static void settings(Shell *s) {
     W *power = pad(box(1, 12), 12);
     gtk_notebook_append_page(GTK_NOTEBOOK(n), power, gtk_label_new("Power User"));
     setting(power, s, "Show technical metadata", "power", 0, 0, 0);
+    setting(power,s,"Ctrl+Shift+G / Y for Focus / Pure (default F / Z)","alternate-reader-keys",0,0,0);
     S(stats) = F("SQLite %s    •    %d active jobs", sqlite3_libversion(), g_slist_length(running));
     APP(power, label(stats));
     S(path) = g_build_filename(g_get_user_data_dir(), "prism", "search.sqlite", NULL);
