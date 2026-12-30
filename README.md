@@ -54,3 +54,15 @@ Indexing is opt-in per selected folder, nonrecursive and local. Settings lists e
 [Progress](PROGRESS.md) · [Architecture](ARCHITECTURE.md) · [Measurements](BENCHMARKS.md) · [Limitations](KNOWN_ISSUES.md) · [Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [Changes](CHANGELOG.md)
 
 GPL-3.0-or-later. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+### Experimental native Office editing
+
+Open a DOCX, PPTX or XLSX and choose **Edit copy**. Export a fresh file from Create. The original remains intact. For headless use, run `prism convert office-import copy.prism source.docx` then `prism convert office-export edited.docx copy.prism`. The project kind determines the output format. Both commands work without LibreOffice.
+
+| Format | Editable subset | Limits |
+|---|---|---|
+| DOCX | Paragraph text | Flattened into one body up to 64 KiB. No original pagination |
+| PPTX | Slide text in presentation order, body notes on import | Export creates one text box per slide, no speaker notes or master layouts |
+| XLSX | Sheet titles, A1:H20 values, local arithmetic and basic range formulas | No typed dates or number formats. Numeric-looking text can become numbers. Out-of-grid cells and shared formulas reject import |
+
+Up to 100 slides or sheets. Formatting, images, charts, links, macros and unsupported objects do not transfer. PRISM markup can change text appearance. Keep the source for fidelity and use the sandboxed preview for visual comparison. Test with `python tests/native_office.py target/release/prism` using python-docx, python-pptx and openpyxl.

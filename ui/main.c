@@ -257,6 +257,7 @@ static void complete(GObject *o, GAsyncResult *r, void *data) {
     }
     if (j->finish && !delivered && g_str_has_prefix(j->argv[3], temp) &&
         j->argv[3][strlen(temp)] == '/') g_unlink(j->argv[3]);
+    if (EQ(j->argv[2], "office-export")) g_unlink(j->argv[4]);
     running = g_slist_remove(running, j);
     g_object_unref(j->p);
     g_weak_ref_clear(&j->owner);
@@ -347,7 +348,7 @@ static void job(Shell *s, Doc *d, const char *op, const char *out, char **inputs
     j->s = s;
     j->finish = fn;
     j->priority = prism_job_priority(op);
-    j->notify_failure = EQ(op, "space-mini") || EQ(op, "space-thumb") || EQ(op,"space-office");
+    j->notify_failure = EQ(op, "office-import") || EQ(op, "space-mini") || EQ(op, "space-thumb") || EQ(op,"space-office");
     j->serial = d ? d->serial : 0;
     g_weak_ref_init(&j->owner, d ? d->root : s->win);
     j->argv = g_new0(char *, 5 + g_strv_length(inputs));

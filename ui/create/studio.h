@@ -233,6 +233,16 @@ static void export_click(W *w, Studio *s) {
         gtk_label_set_text(GTK_LABEL(NEXT(NEXT(CHILD(b)))), "Use a full destination path");
         return;
     }
+    if (type == (s->kind == SHEET ? 6 : 5)) {
+        S(snapshot) = scratch("prism");
+        if (!author_export(s->root, s->index, 2, snapshot)) {
+            msg(s->d->s, "Cannot prepare Office export");
+            return;
+        }
+        job(s->d->s, NULL, "office-export", p, (char *[]){snapshot, NULL}, NULL);
+        dismiss(w);
+        return;
+    }
     gboolean ok = type == 5 ? sheet_csv(s->p, p) : author_export(s->root, s->index, type, p);
     if (!ok) {
         gtk_label_set_text(GTK_LABEL(NEXT(NEXT(CHILD(b)))),
@@ -249,7 +259,10 @@ static void studio_export(W *w, Studio *s) {
                              "PRISM  ·  Editable JSON",
                              "Markdown  ·  Body text only",
                              "Text  ·  Speaker notes only",
-                             s->kind == SHEET ? "CSV  ·  Current sheet values" : NULL,
+                             s->kind == SHEET ? "CSV  ·  Current sheet values" :
+                             s->kind == DOCUMENT ? "DOCX  ·  Plain body text" :
+                             s->kind == SLIDES ? "PPTX  ·  Slide text only, no notes" : NULL,
+                             s->kind == SHEET ? "XLSX  ·  Cells and local formulas" : NULL,
                              NULL};
     APP(b, gtk_drop_down_new_from_strings(formats));
     APP(b, entry("Full output path including extension"));

@@ -17,6 +17,8 @@ tempfile={version="3", optional=true}
 libc={version="0.2", optional=true}
 openssl={version="0.10", optional=true}
 qrcodegen={version="1", optional=true}
+zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+roxmltree = "0.21"
 [profile.release]
 lto="thin"
 strip=true

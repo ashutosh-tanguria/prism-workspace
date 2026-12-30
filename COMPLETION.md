@@ -61,10 +61,10 @@ Requirement | Status | Evidence and remaining work
 Native document data model. | In progress | —
 Native presentation data model. | In progress | —
 Native spreadsheet data model. | In progress | —
-OOXML container and relationship handling. | Not implemented | —
-Native DOCX import. | Not implemented | —
-Native PPTX import. | Not implemented | —
-Native XLSX import. | Not implemented | —
+OOXML container and relationship handling. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
+Native DOCX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
+Native PPTX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
+Native XLSX import. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Styles and themes. | Not implemented | —
 Embedded images and resources. | In progress | —
 Text layout and typography. | In progress | —
@@ -72,8 +72,8 @@ Tables and charts. | Not implemented | —
 Formula parsing and evaluation. | In progress | —
 Native rendering of supported imported content. | In progress | —
 Native editing of supported imported content. | In progress | —
-Native export and round-trip verification. | In progress | —
-Explicit unsupported-feature reporting. | In progress | —
+Native export and round-trip verification. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
+Explicit unsupported-feature reporting. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Preservation of unsupported content where feasible. | Not implemented | —
 Optional legacy compatibility engines. | Not implemented | —
 Engine health and diagnostics. | In progress | —
@@ -98,7 +98,7 @@ Reliable undo/redo. | In progress | —
 Autosave and recovery. | In progress | —
 Print and export. | In progress | —
 Editable native storage. | In progress | —
-Supported DOCX interoperability. | Not implemented | —
+Supported DOCX interoperability. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 
 ## E. PRISM Slides (7) · `ui/create/studio.h`
 
@@ -121,7 +121,7 @@ Fullscreen presentation. | Not implemented | —
 Slide transitions. | Not implemented | —
 Object animations and timings. | Not implemented | —
 PDF and image export. | In progress | —
-Supported PPTX interoperability. | Not implemented | —
+Supported PPTX interoperability. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 
 ## F. PRISM Sheets (7) · `ui/create/sheet.h`
 
@@ -143,7 +143,7 @@ Freeze panes. | Not implemented | —
 Row and column operations. | Not implemented | —
 Charts. | Not implemented | —
 CSV interoperability. | In progress | —
-Supported XLSX interoperability. | Not implemented | —
+Supported XLSX interoperability. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Print and PDF export. | In progress | —
 
 ## G. Creative Studio and graphics (4) · `ui/create/pictures.h`
@@ -440,10 +440,10 @@ Meaningful Conventional Commits. | Not implemented | —
 Accurate README. | In progress | —
 Actual product screenshots. | Not implemented | —
 Demo recordings where appropriate. | Not implemented | —
-Contribution guide. | In progress | —
+Contribution guide. | Implemented but unverified | CONTRIBUTING.md · check clean onboarding
 Architecture documentation. | In progress | —
-Security policy. | Not implemented | —
-Code of conduct. | Not implemented | —
+Security policy. | Implemented but unverified | SECURITY.md · check reporting process
+Code of conduct. | Verified | CODE_OF_CONDUCT.md
 Issue and PR templates. | In progress | —
 Accurate compatibility matrix. | Not implemented | —
 Roadmap. | Not implemented | —

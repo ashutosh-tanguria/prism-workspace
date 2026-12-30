@@ -355,6 +355,23 @@ static void office_retry(W *w, Doc *d) {
     S(out) = scratch("pdf");
     job(d->s, d, "office", out, (char *[]){d->path, NULL}, office_ready);
 }
+static void native_ready(Doc *d, const char *path) {
+    if (g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+        project_open(d->s, path);
+        g_unlink(path);
+        msg(d->s, "Editable copy • Text and cells only • Original unchanged");
+    }
+    if (!d->pdf)
+        office_retry(NULL, d);
+}
+static void native_edit(W *w, Doc *d) {
+    if (!d->pdf) {
+        cancel(d->s, d);
+        d->serial = ++sequence;
+    }
+    S(path) = scratch("prism");
+    job(d->s, d, "office-import", path, (char *[]){d->path, NULL}, native_ready);
+}
 static void picture(Doc *d) {
     W *b = d->bar;
     gboolean pdf = !EQ(d->kind, "Image");
@@ -401,6 +418,12 @@ static void picture(Doc *d) {
     }
     gtk_widget_grab_focus(d->scroll);
     if (EQ(d->kind, "Office")) {
+        S(lower) = g_ascii_strdown(d->path, -1);
+        if (g_str_has_suffix(lower, ".docx") || g_str_has_suffix(lower, ".pptx") ||
+            g_str_has_suffix(lower, ".xlsx")) {
+            W *edit = btn(b, NULL, "Edit copy", native_edit, d);
+            gtk_widget_set_tooltip_text(edit, "Import text or A1:H20 cells. Layout, pictures, charts and styles are omitted.");
+        }
         W *notice = d->engine_error = cl(pad(box(1, 8), 12), "glass");
         gtk_box_insert_child_after(BOX(d->root), notice, d->bar);
         W *hint = label("Office preview unavailable. Your original file is unchanged.");

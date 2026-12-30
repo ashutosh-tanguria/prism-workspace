@@ -38,3 +38,7 @@ The existing C/Rust native boundary and project schema are preserved. `ui/schedu
 ## Apex Office boundary
 
 The Rust worker launches Bubblewrap under a 90 second coreutils foreground timeout in the existing cancellation group. The network remains unshared. Debian registry files are mounted read-only when present, alongside the existing system runtime and fonts. Each conversion uses a fresh tmpfs profile, a fixed input basename and a private output directory. Only a regular nonempty PDF with a matching header proceeds to staging or thumbnail rendering. There is no unsandboxed retry.
+
+## Zenith native Office path
+
+The portable Rust Office reader follows internal OPC relationships in package order from the root, workbook or presentation. ZIP input and total XML reads are bounded to 32 MiB, individual XML reads to 8 MiB and trees to 150,000 nodes. There is no external entity, network, macro or filesystem extraction step. The worker publishes a new v1 project for the GTK editor. The writer creates fresh relationships and parts with no opaque source objects. The sandbox remains the separate visual preview path. The editor still takes full snapshots.

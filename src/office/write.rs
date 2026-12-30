@@ -1,0 +1,205 @@
+//! Fresh, inert packages. Never copy untrusted relationships or macros.
+use super::*;
+use zip::{ZipWriter, write::SimpleFileOptions};
+const NS: &str = "http://schemas.openxmlformats.org";
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+fn escape(s: &str) -> Result<String> {
+    if s.chars().any(|c| {
+        (c < ' ' && !matches!(c, '\t' | '\n' | '\r')) || matches!(c, '\u{fffe}' | '\u{ffff}')
+    }) {
+        return Err("Invalid XML character".into());
+    }
+    Ok(s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\r', "&#13;"))
+}
+struct PackageWriter {
+    zip: ZipWriter<File>,
+    types: String,
+}
+impl PackageWriter {
+    fn part(&mut self, path: &str, ty: &str, body: &str) -> Result<()> {
+        self.zip.start_file(path, SimpleFileOptions::default())?;
+        self.zip.write_all(body.as_bytes())?;
+        if !ty.is_empty() {
+            self.types.push_str(&format!(r#"<Override PartName="/{path}" ContentType="application/vnd.openxmlformats-officedocument.{ty}+xml"/>"#))
+        }
+        Ok(())
+    }
+    fn links(&mut self, path: &str, links: &str) -> Result<()> {
+        self.part(
+            path,
+            "",
+            &format!(
+                r#"<Relationships xmlns="{NS}/package/2006/relationships">{links}</Relationships>"#
+            ),
+        )
+    }
+}
+fn link(i: usize, ty: &str, path: &str) -> String {
+    format!(r#"<Relationship Id="rId{i}" Type="{REL}/{ty}" Target="{path}"/>"#)
+}
+fn sheet(p: &Value) -> Result<String> {
+    let cells = p["cells"].as_object().ok_or("Expected cells")?;
+    if cells.keys().any(|k| !valid_address(k)) {
+        return Err("Cell outside supported grid".into());
+    }
+    let mut rows = String::new();
+    for y in 1..=20 {
+        let mut row = String::new();
+        for x in 'A'..='H' {
+            let key = format!("{x}{y}");
+            let Some(v) = cells.get(&key) else { continue };
+            let raw = v.as_str().ok_or("Invalid cell")?;
+            if raw.len() > 1024 {
+                return Err("Oversized cell".into());
+            }
+            let value = escape(raw)?;
+            if let Some(f) = value.strip_prefix('=') {
+                // Restrict output to arithmetic and known local range functions.
+                let upper = f.to_ascii_uppercase();
+                let tokens = upper
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .filter(|t| !t.is_empty());
+                if f.is_empty()
+                    || !f
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "+-*/():. $".contains(c))
+                    || tokens.into_iter().any(|t| {
+                        !valid_address(t)
+                            && !t.bytes().all(|b| b.is_ascii_digit())
+                            && !matches!(t, "SUM" | "MIN" | "MAX" | "AVERAGE" | "COUNT")
+                    })
+                {
+                    return Err("Only local arithmetic and range formulas can be exported".into());
+                }
+                row += &format!(r#"<c r="{key}"><f>{f}</f></c>"#);
+            } else if raw
+                .parse::<f64>()
+                .is_ok_and(|n| n.is_finite() && n.to_string() == raw)
+            {
+                row += &format!(r#"<c r="{key}"><v>{value}</v></c>"#);
+            } else {
+                row += &format!(
+                    r#"<c r="{key}" t="inlineStr"><is><t xml:space="preserve">{value}</t></is></c>"#
+                )
+            }
+        }
+        if !row.is_empty() {
+            rows += &format!(r#"<row r="{y}">{row}</row>"#)
+        }
+    }
+    Ok(format!(
+        r#"<worksheet xmlns="{NS}/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#
+    ))
+}
+pub fn export(input: &Path, output: &Path) -> Result<()> {
+    if input.metadata()?.len() > 32 << 20 {
+        return Err("Project too large".into());
+    }
+    let root: Value = serde_json::from_reader(File::open(input)?)?;
+    let pages = root["pages"].as_array().ok_or("Missing pages")?;
+    if root["prism"] != 1 || !(1..=100).contains(&pages.len()) {
+        return Err("Expected PRISM v1".into());
+    }
+    let mut w = PackageWriter {
+        zip: ZipWriter::new(File::create(output)?),
+        types: format!(
+            r#"<Types xmlns="{NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>"#
+        ),
+    };
+    let mut body = String::new();
+    let mut links = String::new();
+    let mut names = HashSet::new();
+    let kind = root["kind"].as_u64().ok_or("Missing kind")?;
+    for (index, p) in pages.iter().enumerate() {
+        let i = index + 1;
+        let raw = p["body"].as_str().ok_or("Expected body")?;
+        if raw.len() > 65536 {
+            return Err("Body too large".into());
+        }
+        let value = escape(raw)?;
+        match kind {
+            0 => {
+                if index > 0 {
+                    body += r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#
+                }
+                for line in value.split('\n') {
+                    body +=
+                        &format!(r#"<w:p><w:r><w:t xml:space="preserve">{line}</w:t></w:r></w:p>"#)
+                }
+            }
+            1 => {
+                let mut paragraphs = String::new();
+                for line in value.split('\n') {
+                    paragraphs +=
+                        &format!(r#"<a:p><a:r><a:rPr sz="2400"/><a:t>{line}</a:t></a:r></a:p>"#)
+                }
+                let path = format!("slides/slide{i}.xml");
+                links += &link(i, "slide", &path);
+                body += &format!(r#"<p:sldId id="{}" r:id="rId{i}"/>"#, 255 + i);
+                w.part(&format!("ppt/{path}"),"presentationml.slide",&format!(r#"<p:sld xmlns:p="{NS}/presentationml/2006/main" xmlns:a="{NS}/drawingml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Body"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="500000" y="500000"/><a:ext cx="11192000" cy="5858000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#))?;
+            }
+            3 => {
+                let name = if raw.is_empty() {
+                    format!("Sheet{i}")
+                } else {
+                    raw.into()
+                };
+                if name.encode_utf16().count() > 31
+                    || name.contains(['[', ']', '*', '?', ':', '/', '\\', '\n', '\t'])
+                    || name.starts_with('\'')
+                    || name.ends_with('\'')
+                    || !names.insert(name.to_lowercase())
+                {
+                    return Err("Use unique valid sheet titles up to 31 characters".into());
+                }
+                let path = format!("worksheets/sheet{i}.xml");
+                links += &link(i, "worksheet", &path);
+                body += &format!(
+                    r#"<sheet name="{}" sheetId="{i}" r:id="rId{i}"/>"#,
+                    escape(&name)?
+                );
+                w.part(&format!("xl/{path}"), "spreadsheetml.worksheet", &sheet(p)?)?;
+            }
+            _ => return Err("Unsupported project type".into()),
+        }
+    }
+    let (path, ty, data) = match kind {
+        0 => (
+            "word/document.xml",
+            "wordprocessingml.document.main",
+            format!(
+                r#"<w:document xmlns:w="{NS}/wordprocessingml/2006/main"><w:body>{body}<w:sectPr/></w:body></w:document>"#
+            ),
+        ),
+        1 => {
+            w.links("ppt/_rels/presentation.xml.rels", &links)?;
+            (
+                "ppt/presentation.xml",
+                "presentationml.presentation.main",
+                format!(
+                    r#"<p:presentation xmlns:p="{NS}/presentationml/2006/main" xmlns:r="{REL}"><p:sldIdLst>{body}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>"#
+                ),
+            )
+        }
+        _ => {
+            w.links("xl/_rels/workbook.xml.rels", &links)?;
+            (
+                "xl/workbook.xml",
+                "spreadsheetml.sheet.main",
+                format!(
+                    r#"<workbook xmlns="{NS}/spreadsheetml/2006/main" xmlns:r="{REL}"><sheets>{body}</sheets></workbook>"#
+                ),
+            )
+        }
+    };
+    w.part(path, ty, &data)?;
+    w.links("_rels/.rels", &link(1, "officeDocument", path))?;
+    let types = w.types.clone() + "</Types>";
+    w.part("[Content_Types].xml", "", &types)?;
+    w.zip.finish()?.sync_all()?;
+    Ok(())
+}

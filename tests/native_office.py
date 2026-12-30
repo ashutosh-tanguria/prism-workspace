@@ -1,0 +1,71 @@
+"""Independent producers and readers. Run with python-docx, python-pptx and openpyxl."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+from docx import Document
+from pptx import Presentation
+from openpyxl import Workbook, load_workbook
+
+exe = Path(sys.argv[1]).resolve()
+def convert(op, dest, src, success=True):
+    result = subprocess.run([exe, "convert", "office-" + op, dest, src],
+                            capture_output=True, timeout=10, env={"PATH": "/nonexistent"})
+    assert (result.returncode == 0) == success, result.stderr
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = Document()
+    doc.add_paragraph("Test π & <hello>")
+    doc.save(root / "in.docx")
+    deck = Presentation()
+    for title in ("Second", "First"):
+        slide = deck.slides.add_slide(deck.slide_layouts[0])
+        slide.shapes.title.text = title
+        slide.notes_slide.notes_text_frame.text = "Notes " + title
+    deck.save(root / "in.pptx")
+    book = Workbook()
+    book.active["A1"] = 7
+    book.active["B2"] = "=A1*2"
+    book.create_sheet("More")["A1"] = "π & <hello>"
+    book.save(root / "in.xlsx")
+    for ext in ("docx", "pptx", "xlsx"):
+        src = root / ("in." + ext)
+        project = root / (ext + ".prism")
+        dest = root / ("out." + ext)
+        convert("import", project, src)
+        data = json.loads(project.read_bytes())
+        pages = data["pages"]
+        if ext == "docx":
+            assert pages[0]["body"] == "Test π & <hello>"
+        if ext == "pptx":
+            assert [p["body"].rstrip() for p in pages] == ["Second", "First"]
+            assert pages[0]["notes"] == "Notes Second"
+            pages.reverse()
+            for p in pages:
+                p["body"] = p["body"].rstrip()
+        if ext == "xlsx":
+            assert pages[1]["cells"]["A1"] == "π & <hello>"
+            pages[0]["cells"]["A1"] = "8"
+        else:
+            pages[0]["body"] += " & edited"
+        project.write_text(json.dumps(data))
+        convert("export", dest, project)
+        convert("export", dest, project, False)
+        reopened = root / ("new-" + ext)
+        convert("import", reopened, dest)
+        copy = json.loads(reopened.read_bytes())["pages"]
+        assert [(p["body"], p["cells"]) for p in pages] == [(p["body"], p["cells"]) for p in copy]
+        if ext == "docx":
+            assert Document(dest).paragraphs[0].text == pages[0]["body"]
+        if ext == "pptx":
+            assert Presentation(dest).slides[0].shapes[0].text == "First & edited"
+        if ext == "xlsx":
+            sheet = load_workbook(dest).active
+            assert sheet["A1"].value == 8 and sheet["B2"].value == "=A1*2"
+    with ZipFile(root / "bad.zip", "w") as z:
+        z.writestr("../escape", "x")
+    convert("import", root / "bad", root / "bad.zip", False)
+    assert not (root / "bad").exists()

@@ -38,3 +38,7 @@ Recovered main at 055b68c by importing the clone metadata and reading its index 
 - Desktop page tracking uses visible area independently of the saved top row. Confirmed zero pixel vertical displacement after reopen. Seeded the initial cached surface from the existing texture to remove duplicate raster work. Final installed Xvfb session requested adjacent pages 3 and 5 around restored page 4. Verified Pure, toolbar, zoom and scrolling. Sampled redraw times include a 60 ms initial frame under build load. No continuous 60 fps guarantee.
 - Local outputs in ~/Downloads are prism_0.1.0-omni_amd64.deb and PRISM-Pocket-omni.apk with PRISM-omni.sha256. User-local executable, launcher and shortcut refreshed. Public APK redistribution and stable release remain gated.
 - Next action — test simultaneous two-finger contact on Pocket and a real laptop touchpad, then profile the initial decode and memory under long-document tab churn. Remaining Apex areas retain the partial or unimplemented status above. No non-Ubuntu desktop tested.
+
+## Zenith · native interchange
+
+Portable ZIP/XML import and fresh Office export now feed Create. Independent Python producers/readers passed all three synthetic round trips with PATH disabled, including Unicode, reordered slides, imported notes, local formulas, malformed package rejection and no overwrite. See README for material losses. Native compatibility remains partial. Full-fidelity preview still uses the sandbox.
