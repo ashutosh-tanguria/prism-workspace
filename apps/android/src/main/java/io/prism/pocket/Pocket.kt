@@ -11,6 +11,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -122,13 +129,65 @@ class Pocket:ComponentActivity(){
                     }
                     else->body="No native preview • $size bytes"
                 }
-            }}catch(e:Exception){status="Cannot preview • check format and access"}
+            }}catch(e:CancellationException){throw e}catch(e:Exception){status="Cannot preview • check format and access"}
         }
         DisposableEffect(Unit){onDispose{active?.cancel()}}
         val sections=listOf("Home","Files","Spaces","Tools","Connect")
         val colors=MaterialTheme.colorScheme
         var menu by remember{mutableStateOf(false)}
         var search by remember{mutableStateOf("")}
+        var pure by remember(uri) { mutableStateOf(false) }
+        if (pure) {
+            BackHandler { pure = false }
+            DisposableEffect(Unit) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                val previous = controller.systemBarsBehavior
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                onDispose {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                    controller.systemBarsBehavior = previous
+                }
+            }
+            var controls by remember { mutableStateOf(false) }
+            var zoom by remember(page) { mutableFloatStateOf(1f) }
+            var offset by remember(page) { mutableStateOf(Offset.Zero) }
+            Box(Modifier.fillMaxSize().background(colors.surface)) {
+                bitmap?.let { image ->
+                    Image(image.asImageBitmap(), filename,
+                        Modifier.fillMaxSize().pointerInput(page) {
+                            detectTransformGestures { _, pan, scale, _ ->
+                                zoom = (zoom * scale).coerceIn(1f, 5f)
+                                val limitX = size.width * (zoom - 1) / 2
+                                val limitY = size.height * (zoom - 1) / 2
+                                offset = Offset((offset.x + pan.x).coerceIn(-limitX, limitX),
+                                    (offset.y + pan.y).coerceIn(-limitY, limitY))
+                            }
+                        }.clickable(onClickLabel = "Toggle reading controls") { controls = !controls }
+                        .graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = offset.x
+                            translationY = offset.y
+                        })
+                }
+                if (controls || bitmap == null) {
+                    Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
+                        shape = RoundedCornerShape(24.dp), color = colors.surfaceVariant) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (pages > 0) {
+                                TextButton(enabled = page > 0, onClick = { page-- }) { Text("Prev") }
+                                Text("${page + 1} / $pages")
+                                TextButton(enabled = page + 1 < pages, onClick = { page++ }) { Text("Next") }
+                            }
+                            TextButton(onClick = { zoom = 1f; offset = Offset.Zero }) { Text("Fit") }
+                            TextButton(onClick = { pure = false }) { Text("Exit") }
+                        }
+                    }
+                }
+            }
+            return
+        }
         Scaffold(bottomBar={
             Surface(shape=RoundedCornerShape(28.dp),border=BorderStroke(1.dp,colors.outline.copy(alpha=.3f)),color=colors.surface.copy(alpha=.92f),modifier=Modifier.padding(8.dp).navigationBarsPadding()){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
@@ -159,6 +218,7 @@ class Pocket:ComponentActivity(){
                         if(u!=null){
                             Text(filename,style=MaterialTheme.typography.titleMedium)
                             if(pages>0)Row{TextButton(enabled=page>0,onClick={page--}){Text("Previous")};Text("${page+1} / $pages");TextButton(enabled=page+1<pages,onClick={page++}){Text("Next")}}
+                            if(bitmap!=null) TextButton(onClick={pure=true}){Text("Pure • tap for controls")}
                             bitmap?.let{Image(it.asImageBitmap(),filename,Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))}
                             if(mime.startsWith("audio/")||mime.startsWith("video/"))key(u){
                                 AndroidView(factory={ctx->VideoView(ctx).apply{setVideoURI(u);setMediaController(MediaController(ctx));setOnPreparedListener{seekTo(1)}}},modifier=Modifier.fillMaxWidth().height(260.dp))
