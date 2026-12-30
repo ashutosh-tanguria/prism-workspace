@@ -7,4 +7,5 @@ else
  flags=($(pkg-config --cflags gtk4 gtksourceview-5 sqlite3 libarchive))
 fi
 xxd -i -n prism_svg assets/io.prism.Workspace.svg >"$OUT_DIR/icon.c"
+xxd -i -n prism_css assets/material.css >>"$OUT_DIR/icon.c"
 gcc -fPIC -O2 -Wall -Werror=implicit-function-declaration -Wno-deprecated-declarations "${flags[@]}" -include "$OUT_DIR/icon.c" -c ui/main.c -o "$OUT_DIR/native.o"

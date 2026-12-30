@@ -22,7 +22,7 @@ static void pages_toggle(W*w,Doc*d){
  d->list=box(1,5);W*sc=scroll(d->list);gtk_widget_set_size_request(sc,224,-1);APP(d->strip,sc);
  for(int n=start;n<=end;n++){
  W*r=box(0,3);APP(d->list,r);S(text)=F("%d",n);W*check=gtk_check_button_new_with_label(text);gtk_check_button_set_active(GTK_CHECK_BUTTON(check),TRUE);APP(r,check);
- W*go=btn(r,NULL,"View",jump,d);W*pic=gtk_picture_new();gtk_widget_set_size_request(pic,78,90);gtk_button_set_child(GTK_BUTTON(go),pic);
+ W*go=btn(r,NULL,"View",jump,d);W*pic=gtk_picture_new();gtk_widget_set_size_request(pic,68,85);gtk_button_set_child(GTK_BUTTON(go),pic);
  g_object_set_data(G_OBJECT(go),"number",GINT_TO_POINTER(n));g_object_set_data(G_OBJECT(r),"number",GINT_TO_POINTER(n));btn(r,"go-up-symbolic","Move up",move_row,d);btn(r,"go-down-symbolic","Move down",move_row,d);
  S(out)=scratch("png");g_object_set_data_full(G_OBJECT(r),"key",g_strdup(strrchr(out,'/')),g_free);
  job(d->s,d,"mini",out,(char*[]){d->pdf,text,NULL},mini_ready);}

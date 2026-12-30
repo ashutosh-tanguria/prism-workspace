@@ -33,13 +33,8 @@ static void folder(Shell*s,const char*path){
  if(!path)return;S(p)=g_canonicalize_filename(path,NULL);
  if(!EQ(p,s->folder)){g_free(s->previous);s->previous=s->folder;s->folder=g_strdup(p);}
  gtk_editable_set_text(GTK_EDITABLE(s->address),p);gtk_editable_set_position(GTK_EDITABLE(s->address),-1);
- g_autoptr(GFile)f=g_file_new_for_path(p);gtk_directory_list_set_file(s->dir,f);filter_change(NULL,s);}
-static void address(W*w,Shell*s){folder(s,TXT(w));}
-static void recent(Shell*s){
- clear(s->recent);if(!pref("history",1))return;
- sqlite3_stmt*q=NULL;sqlite3_prepare_v2(db,"SELECT v FROM state WHERE k LIKE 'recent:%' ORDER BY rowid DESC LIMIT 4",-1,&q,NULL);
- while(sqlite3_step(q)==SQLITE_ROW){const char*v=(const char*)sqlite3_column_text(q,0);S(n)=g_path_get_basename(v);S(a)=F("Open:%s",v);W*w=cmd(s->recent,s,NULL,n,a);gtk_label_set_xalign(GTK_LABEL(CHILD(w)),0);gtk_label_set_ellipsize(GTK_LABEL(CHILD(w)),PANGO_ELLIPSIZE_MIDDLE);}
- sqlite3_finalize(q);}
+ g_autoptr(GFile)f=g_file_new_for_path(p);gtk_directory_list_set_file(s->dir,f);filter_change(NULL,s);location_update(s);}
+static void address(W*w,Shell*s){folder(s,TXT(w));gtk_widget_hide(w);}
 static void inspect(Shell*s){
  if(!s->info)return;
  clear(s->info);Doc*d=current(s);APP(s->info,cl(label("Inspector"),"section"));if(!d)return;

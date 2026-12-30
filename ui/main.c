@@ -17,7 +17,7 @@
 #define NEXT(w) gtk_widget_get_next_sibling(w)
 typedef struct Shell Shell;
 typedef struct {Shell*s; W*root,*view,*pic,*bar,*title,*page,*media,*extra,*scroll;char*path,*kind,*pdf,*stamp;int number,serial,count;W*strip,*list,*export;void*ink;GHashTable*cache;gboolean dirty,pin;double zoom;gpointer board;} Doc;
-struct Shell{GtkDirectoryList*dir;GtkSingleSelection*selection;GtkFilter*filefilter;Doc*quick;W*win,*tabs,*side,*tools,*status,*files,*address,*filter,*info,*split,*recent,*head;char*folder,*previous,*clipboard;gboolean cut,hidden,zen;int panels;};
+struct Shell{W*nav,*sections,*foot,*stack,*home,*crumb;int mode;char*forward;GtkDirectoryList*dir;GtkSingleSelection*selection;GtkFilter*filefilter;Doc*quick;W*win,*tabs,*side,*tools,*status,*files,*address,*filter,*info,*split,*recent,*head;char*folder,*previous,*clipboard;gboolean cut,hidden,zen;int panels;};
 static sqlite3*db;
 static GtkApplication*app;
 static GtkCssProvider*css;
@@ -30,7 +30,7 @@ static void inspect(Shell*);
 static void style(void);
 static void board_open(Shell*,const char*);
 static void add_card(Doc*,const char*,double,double);
-static void recent(Shell*);
+static void recent(Shell*);static void page_view(Shell*,const char*);static void location_update(Shell*);
 static void pages_toggle(W*,Doc*);
 static void page_count(Doc*,const char*);
 static void format_buffer(W*,Doc*);
@@ -61,7 +61,7 @@ static W*button(W*b,const char*icon,const char*t,GCallback f,void*d){
 #define btn(b,i,t,f,d) button(b,i,t,G_CALLBACK(f),d)
 static void clear(W*b){while(CHILD(b))gtk_box_remove(BOX(b),CHILD(b));}
 static W*dialog(Shell*s,const char*title,int x,int y){
- W*w=gtk_window_new();gtk_window_set_title(GTK_WINDOW(w),title);gtk_window_set_transient_for(GTK_WINDOW(w),GTK_WINDOW(s->win));gtk_window_set_modal(GTK_WINDOW(w),TRUE);gtk_window_set_destroy_with_parent(GTK_WINDOW(w),TRUE);gtk_window_set_default_size(GTK_WINDOW(w),x,y);
+ W*w=cl(gtk_window_new(),"sheet");gtk_window_set_title(GTK_WINDOW(w),title);gtk_window_set_transient_for(GTK_WINDOW(w),GTK_WINDOW(s->win));gtk_window_set_modal(GTK_WINDOW(w),TRUE);gtk_window_set_destroy_with_parent(GTK_WINDOW(w),TRUE);gtk_window_set_default_size(GTK_WINDOW(w),x,y);
  W*b=pad(box(1,10),16);gtk_window_set_child(GTK_WINDOW(w),b);gtk_window_present(GTK_WINDOW(w));return b;}
 static void dismiss(W*b){gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(b)));}
 static Doc*current(Shell*s){GtkNotebook*n=GTK_NOTEBOOK(s->tabs);W*w=gtk_notebook_get_nth_page(n,gtk_notebook_get_current_page(n));return w?g_object_get_data(G_OBJECT(w),"doc"):NULL;}
@@ -116,6 +116,7 @@ typedef struct json_object J;
 #define jd json_object_new_double
 #define encode(o) json_object_to_json_string_ext(o,JSON_C_TO_STRING_PLAIN)
 #include "ink.h"
+static const char*symbol(const char*);
 #include "doc.h"
 #include "pages.h"
 #include "browser.h"

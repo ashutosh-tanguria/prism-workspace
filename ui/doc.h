@@ -23,12 +23,12 @@ static Doc*tab(Shell*s,const char*path,const char*kind){
  Doc*d=g_new0(Doc,1);d->s=s;d->path=g_strdup(path);d->kind=g_strdup(kind);d->serial=++sequence;d->number=1;d->zoom=1;
  d->root=box(1,0);g_object_set_data_full(G_OBJECT(d->root),"doc",d,free_doc);
  d->bar=cl(box(0,4),"bar");APP(d->root,d->bar);
- W*b=box(0,6);S(name)=g_path_get_basename(path);d->title=label(name);gtk_label_set_width_chars(GTK_LABEL(d->title),MIN(16,g_utf8_strlen(name,-1)));gtk_label_set_max_width_chars(GTK_LABEL(d->title),23);APP(b,d->title);
+ W*b=box(0,6);S(name)=g_path_get_basename(path);d->title=label(name);gtk_label_set_width_chars(GTK_LABEL(d->title),MIN(16,g_utf8_strlen(name,-1)));gtk_label_set_max_width_chars(GTK_LABEL(d->title),23);APP(b,gtk_image_new_from_icon_name(symbol(path)));APP(b,d->title);
  btn(b,"window-close-symbolic","Close",close_doc,d);
  GtkNotebook*n=GTK_NOTEBOOK(s->tabs);int i=gtk_notebook_append_page(n,d->root,b);
  gtk_notebook_set_tab_reorderable(n,d->root,TRUE);gtk_notebook_set_current_page(n,i);
  if(pref("history",1)){S(k)=F("recent:%s",path);put(k,path);recent(s);}
- inspect(s);return d;}
+ page_view(s,"Tabs");inspect(s);return d;}
 static void replace_all(W*w,Doc*d){
  W*find=CHILD(d->extra),*rep=NEXT(find),*regex=NEXT(rep);
  if(!*TXT(find))return;
@@ -111,7 +111,7 @@ static void open_path(Shell*s,const char*path){
  if(g_str_has_prefix(path,"Space:")){board_open(s,path);return;}
  if(g_str_has_prefix(path,"Note:")){Doc*d=tab(s,path,"Note");S(t)=get(path,"");editor(d,t,TRUE);return;}
  S(p)=g_canonicalize_filename(path,NULL);
- if(g_file_test(p,G_FILE_TEST_IS_DIR)){folder(s,p);return;}
+ if(g_file_test(p,G_FILE_TEST_IS_DIR)){folder(s,p);page_view(s,"Files");return;}
  if(!g_file_test(p,G_FILE_TEST_IS_REGULAR)){msg(s,"Unavailable file or unsupported special device");return;}
  FILE*f=fopen(p,"rb");if(!f){msg(s,g_strerror(errno));return;}
  guchar h[4096];int n=fread(h,1,sizeof h,f);fclose(f);

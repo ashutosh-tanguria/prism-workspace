@@ -1,0 +1,68 @@
+window.prism,window.sheet {color:@ink;background-color:@base;}
+window.prism {background-image:radial-gradient(ellipse at 68% 8%,alpha(@glow,.49),transparent 62%),radial-gradient(ellipse at 15% 88%,alpha(@glow,.34),transparent 56%),linear-gradient(125deg,alpha(@tint,.60),transparent 80%);}
+.prism headerbar {color:@ink;background:none;box-shadow:none;border:none;min-height:46px;padding:0 10px;}
+.prism headerbar windowhandle {padding:0;}
+.prism .brand {font-weight:700;font-size:1.15em;letter-spacing:.7px;}
+.prism button,.sheet button,.prism entry,.sheet entry,.sheet textview,.sheet textview text,.prism searchentry,.sheet searchentry {color:@ink;text-shadow:none;box-shadow:none;background:alpha(@mist,.067);border:1px solid alpha(@mist,.14);min-height:26px;padding:3px 9px;}
+.prism button.flat,.sheet button.flat {background:none;border:1px solid transparent;min-height:24px;padding:3px 7px;}
+.prism button:hover,.sheet button:hover,.prism button.flat:hover,.sheet button.flat:hover {background:alpha(@mist,.11);border-color:alpha(@mist,.12);}
+.prism button:active,.sheet button:active {background:alpha(@accent,.22);}
+.prism button:focus-visible,.sheet button:focus-visible,.prism entry:focus-within,.sheet entry:focus-within {outline:2px solid @accent;outline-offset:-1px;}
+.prism .side {background:linear-gradient(155deg,alpha(@tint,.58),alpha(@base,.5));border:1px solid alpha(@mist,.09);border-radius:16px;padding:12px 9px;margin:3px 0 9px 9px;}
+.prism .rail {padding:8px 5px;}
+.prism .nav {padding:6px 11px;margin:1px 0;font-weight:500;}
+.prism .chosen,.prism button.chosen:hover {background:linear-gradient(130deg,alpha(@accent,.32),alpha(@accent,.13));border:1px solid alpha(@accent,.27);color:@ink;box-shadow:inset 0 1px alpha(white,.045);}
+.prism .section,.sheet .section {font-size:.86em;font-weight:600;letter-spacing:.25px;color:alpha(@ink,.65);margin:9px 5px 4px;}
+.prism .title,.sheet .title {font-size:1.36em;font-weight:650;letter-spacing:-.35px;}
+.prism .headline {font-family: "Noto Serif","DejaVu Serif",serif;font-weight:600;font-size:2.15em;letter-spacing:-1.1px;}
+.prism .muted,.sheet .muted {color:alpha(@ink,.69);font-size:.94em;}
+.prism .mini,.sheet .mini {color:alpha(@ink,.66);font-size:.83em;}
+.prism .searchpill {background:linear-gradient(125deg,alpha(@mist,.092),alpha(@mist,.047));color:alpha(@ink,.77);padding:2px 7px 2px 12px;min-height:26px;border:1px solid alpha(@mist,.18);border-radius:11px;box-shadow:inset 0 1px alpha(white,.035),0 2px 7px alpha(black,.05);}
+.prism .keycap,.sheet .keycap {background:alpha(@mist,.08);border-radius:5px;padding:2px 6px;font-size:.84em;}
+.prism .glass,.sheet .glass {background:linear-gradient(145deg,alpha(@mist,.104),alpha(@mist,.043));border:1px solid alpha(@mist,.15);box-shadow:inset 0 1px alpha(white,.04),0 4px 14px alpha(black,.08);border-radius:14px;}
+.prism .primary,.sheet .suggested-action {background:linear-gradient(115deg,alpha(@accent,.36),alpha(@accent,.18));border:1px solid alpha(@accent,.44);color:@ink;}
+.prism .hero {padding:14px 17px;}
+.prism .filemark,.sheet .filemark {padding:8px;color:@accent;background:alpha(@accent,.115);border-radius:10px;}
+.prism .filetitle,.sheet .filetitle {font-weight:600;}
+.prism separator,.sheet separator {background:alpha(@mist,.13);min-height:1px;min-width:1px;}
+.prism paned>separator {background:none;min-width:5px;}
+.prism notebook,.prism notebook>stack,.prism viewport,.prism listview,.sheet viewport,.sheet notebook>stack,.sheet notebook,.sheet notebook>header {border:none;background:none;color:@ink;}
+.prism notebook>header {background:none;border:none;box-shadow:none;padding:3px 8px 6px;}
+.prism notebook>header tab,.sheet notebook>header tab {min-height:26px;padding:2px 8px;border-radius:10px;color:alpha(@ink,.72);box-shadow:none;border:1px solid transparent;margin:0 2px;}
+.prism notebook>header tab:checked,.sheet notebook>header tab:checked {background:alpha(@mist,.11);color:@ink;box-shadow:0 2px 6px alpha(black,.075);border-color:alpha(@mist,.13);}
+.prism notebook>header tab button {min-height:16px;min-width:16px;padding:1px;opacity:.73;}
+.prism .paper {background:alpha(@base,.72);border-radius:14px;}
+.prism .bar {background:alpha(@tint,.49);border-radius:12px;border:1px solid alpha(@mist,.085);padding:3px 7px;margin:0 1px 7px;}
+.prism .bar button {padding:1px 6px;min-height:24px;}
+.prism row {border-radius:9px;padding:7px 10px;}
+.prism row:hover {background:alpha(@mist,.07);}
+.prism row:selected,.prism button:checked,.sheet button:checked {background:alpha(@accent,.21);color:@ink;}
+.prism .accent,.sheet .accent,.prism .dirty {color:@accent;font-weight:650;}
+.prism .status {padding:3px 14px 6px;font-size:.84em;color:alpha(@ink,.72);}
+.prism .float {background:alpha(@tint,.96);border-radius:16px;border:1px solid alpha(@mist,.18);padding:5px;box-shadow:0 6px 16px alpha(black,.19);}
+.sheet headerbar {background:@tint;color:@ink;border:none;box-shadow:none;}
+.sheet scale highlight,.sheet switch:checked {background:@accent;}
+.prism .home-row {padding:8px 12px;}
+.prism .breadcrumb {padding:3px 5px;}
+.prism .spacer {margin:8px 10px;}
+.prism headerbar windowcontrols button {padding:0;min-width:24px;min-height:24px;border:none;box-shadow:none;background:none;}
+.prism headerbar windowcontrols button image {padding:5px;background:alpha(@mist,.06);}
+.prism headerbar windowcontrols button:hover image {background:alpha(@accent,.22);}
+.prism headerbar windowcontrols button.close:hover image {background:#c55056;}
+.prism button.flat.nav {padding:5px 10px;}
+.prism button.flat.chosen {background:linear-gradient(115deg,alpha(@accent,.32),alpha(@accent,.12));border:1px solid alpha(@accent,.31);}
+.prism button.flat.chosen image {color:@accent;}
+.prism button.flat.hero,.prism button.flat.preview-card {background:linear-gradient(138deg,alpha(@mist,.128),alpha(@mist,.06));border:1px solid alpha(@mist,.19);padding:12px 14px;box-shadow:inset 0 1px alpha(white,.05),0 5px 11px alpha(black,.065);}
+.prism button.flat.hero.primary {background:linear-gradient(135deg,alpha(@accent,.39),alpha(@accent,.145));border-color:alpha(@accent,.51);}
+.prism button.flat.hero image,.prism .filemark {color:@accent;}
+.prism button.flat.hero:hover,.prism button.flat.preview-card:hover {background:alpha(@accent,.25);border-color:alpha(@accent,.4);}
+.prism button.flat.preview-card {padding:7px;border-radius:15px;}
+.prism .thumb {border-radius:10px;background:alpha(@base,.55);}
+.prism button.flat.home-row {padding:8px 12px;box-shadow:none;}
+.prism .bar button.flat,.prism .bar button {padding:2px 5px;min-height:22px;}
+.prism .bar button:checked {background:alpha(@accent,.26);}
+.prism .listset {padding:4px;}
+.prism .chip {padding:3px 7px;color:@accent;background:alpha(@accent,.15);font-size:.80em;font-weight:700;border-radius:6px;}
+.prism .side expander title {color:alpha(@ink,.7);font-size:.93em;}
+.prism .hidden-path {font-size:.82em;}
+.prism button.flat.railbutton {padding:7px 4px;}
