@@ -1,0 +1,61 @@
+#include "../ui/main.c"
+#include <assert.h>
+static J *roundtrip(J *root) {
+    const char *data = encode(root);
+    J *copy = parse_project(data, strlen(data));
+    assert(copy && json_object_equal(root, copy));
+    return copy;
+}
+int main(int argc, char **argv) {
+    assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    assert(sqlite3_exec(db, "CREATE TABLE state(k TEXT PRIMARY KEY,v TEXT,t INTEGER)", NULL, NULL,
+                        NULL) == SQLITE_OK);
+    assert(commit_project("Project:a", "one", NULL));
+    assert(!commit_project("Project:a", "collision", NULL));
+    assert(commit_project("Project:a", "two", "one"));
+    assert(!commit_project("Project:a", "lost", "one"));
+    S(recovered) = get("Project:a", NULL);
+    assert(EQ(recovered, "two"));
+    sqlite3_close(db);
+    J *r = project(SHEET, 1, "", 0), *p = at(field(r, "pages"), 0), *cells = field(p, "cells");
+    setj(cells, "A1", js("a,\"b\""));
+    setj(cells, "B2", js("14"));
+    setj(cells, "B3", js("18"));
+    setj(cells, "B4", js("=B2*B3"));
+    json_object_put(roundtrip(r));
+    assert(sheet_csv(p, "test.csv") && !sheet_csv(p, "test.csv"));
+    S(csv) = NULL;
+    assert(g_file_get_contents("test.csv", &csv, NULL, NULL));
+    assert(g_str_has_prefix(csv, "\"a,\"\"b\"\"\"") && strstr(csv, "\n\"\",\"252\","));
+    S(bad) = g_strconcat(encode(r), " trailing", NULL);
+    assert(!parse_project(bad, strlen(bad)));
+    setj(cells, "I1", js("invalid"));
+    assert(!valid_project(r));
+    json_object_object_del(cells, "I1");
+    setj(r, "kind", jd(2.5));
+    assert(!valid_project(r));
+    setj(r, "kind", jd(ART));
+    J *l = json_tokener_parse("{\"type\":4,\"x\":0,\"y\":0,\"w\":100,\"h\":50,\"text\":\"\",\"pw\":1,"
+                              "\"ph\":1,\"pixels\":\"AAAAAA==\"}");
+    push(field(p, "layers"), l);
+    json_object_put(roundtrip(r));
+    setj(l, "pixels", js("!!!!!!=="));
+    assert(!parse_project(encode(r), strlen(encode(r))));
+    json_object_put(r);
+    if (argc > 1) {
+        S(data) = NULL;
+        gsize size;
+        assert(g_file_get_contents(argv[1], &data, &size, NULL));
+        r = parse_project(data, size);
+        assert(r);
+        assert(author_export(r, 0, 2, "copy.prism"));
+        assert(!author_export(r, 0, 2, "copy.prism"));
+        S(out) = NULL;
+        assert(g_file_get_contents("copy.prism", &out, &size, NULL));
+        J *copy = parse_project(out, size);
+        assert(copy && json_object_equal(copy, r));
+        assert(author_export(copy, 0, 1, "art.png") && author_export(copy, 0, 0, "art.pdf"));
+        json_object_put(copy);
+        json_object_put(r);
+    }
+}

@@ -1,0 +1,10 @@
+#!/bin/bash
+set -eu
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+OUT_DIR=$out PRISM_SOURCE=tests/genesis.c bash scripts/native
+gcc -Wl,--gc-sections "$out/native.o" -o "$out/check" -l:lib{gtk-4.so.1,gdk_pixbuf-2.0.so.0,archive.so.13,gtksourceview-5.so.0,gio-2.0.so.0,gobject-2.0.so.0,glib-2.0.so.0,sqlite3.so.0,cairo.so.2,pangocairo-1.0.so.0,pango-1.0.so.0,json-c.so.5,m.so.6}
+if (($#)); then set -- "$(realpath "$1")"; fi
+cd "$out"
+./check "$@"
+if (($#)); then pdfinfo art.pdf | grep Pages; file art.png; fi

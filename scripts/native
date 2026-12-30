@@ -4,8 +4,8 @@ if test -d .dev/usr/include; then
  sdk=.dev/usr
  flags=(-I$sdk/include -I$sdk/include/{gtk-4.0,gtksourceview-5,pango-1.0,harfbuzz,gdk-pixbuf-2.0,graphene-1.0,glib-2.0,cairo} -I$sdk/lib/x86_64-linux-gnu/{graphene-1.0/include,glib-2.0/include})
 else
- flags=($(pkg-config --cflags gtk4 gtksourceview-5 sqlite3 libarchive))
+ flags=($(pkg-config --cflags gtk4 gtksourceview-5 sqlite3 libarchive json-c))
 fi
 xxd -i -n prism_svg assets/io.prism.Workspace.svg >"$OUT_DIR/icon.c"
 xxd -i -n prism_css assets/material.css >>"$OUT_DIR/icon.c"
-gcc -D_GNU_SOURCE -fPIC -O2 -Wall -Werror=implicit-function-declaration -Wno-deprecated-declarations "${flags[@]}" -include "$OUT_DIR/icon.c" -c ui/main.c -o "$OUT_DIR/native.o"
+gcc -D_GNU_SOURCE -fPIC -O2 -Wall -Werror=implicit-function-declaration -Wno-deprecated-declarations "${flags[@]}" -include "$OUT_DIR/icon.c" -ffunction-sections -fdata-sections -c "${PRISM_SOURCE:-ui/main.c}" -o "$OUT_DIR/native.o"

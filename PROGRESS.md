@@ -1,7 +1,7 @@
 # PRISM — Engineering Progress
 
 ## Current Status
-- Current phase: Genesis B–F integrated in development. Owner requested immediate stop for handoff.
+- Current phase: Ascension, Genesis persistence checkpoint. Next implement Pure and palette.
 - Current version: 0.1.0 experimental, Ubuntu 26.04 amd64. Last updated 2026-12-30 IST.
 - Last verified commit: f105a5e release tests before Genesis. 81b4b3b latest code checkpoint built in debug and visually smoke-tested only.
 - Overall readiness: partial. No final desktop installer or current release build. Android evaluation APK only.
@@ -19,7 +19,7 @@
 - [x] Genesis smoke tests: report heading edited, typed visual mark positioned, PDF text extraction confirmed. Duplicated/reordered two slides and verified PDF order, exported .prism and reopened it. SUM of 14 and 18 exported as 32 in CSV. Last smoke check copied rendered PDF page plus ink to artboard.
 
 ## In Progress
-- [ ] Genesis native editors, Markdown-style formatting, templates, authoring history, slide presentation, image layers, sheets, and exports are partial. Latest focus/display fix, layer transforms, picker, malformed imports, autosave and round trips need verification. Project JSON persists locally. Visual signatures have no certificate meaning.
+- [ ] Genesis native editors, Markdown-style formatting, templates, authoring history, slide presentation, image layers, sheets, and exports are partial. Native image picker and full crash testing remain open. Project JSON persists locally. Visual signatures have no certificate meaning.
 - [ ] Liquid Glass appearance, scoped search, browser, Peek and device popover need final regression and accessibility review. Some screenshots predate fixes.
 
 ## Remaining
@@ -45,10 +45,6 @@
 - Active: ui/create/{model,render,sheet,studio,pictures}.h, ui/{main.c,doc.h,shell.h,home.h,spotlight.h}, assets/material.css. Rust src/main.rs, src/connect.rs. apps/android, scripts/, tests/.
 - Commands from repo root: cargo build --offline, bash .dev/rebuild .dev/deck.prism .dev/Samples/Orbit.pdf (isolated display helper), bash .dev/shot PATH. .dev/env changes HOME, use in subshell only. .dev/android wraps cached Gradle and SDK. Local test helpers are ignored.
 
-## Next Actions
-1. Start with git status and this file. Resume at the raster artboard made from Orbit.pdf. Test drag/resize, flip/fade, export and reopen, then sheet formula focus and CSV, project recovery and malformed inputs. Fix observed defects before expanding.
-2. Review authoring limits, shared model validation, image memory, no-overwrite and autosave conflicts. Document schemas. Format new files with .dev/usr/bin/clang-format-21 and cargo fmt.
-3. Complete integration, contributor docs and packaging. Repeat release workflows and compare corrected benchmarks before publishing any readiness assessment.
-
-## Session Handoff
-- Do not restart, repeat the initial inventory or trust old screenshots as final. Keep local-only, explicitly consented transfers, no silent installs, no push or publication. Stop requested, no further implementation this session.
+## Ascension checkpoints
+- Resumed from clean main at 5d20086. Isolated copy of Orbit artboard exercised on Xvfb. Resize, drag, flip, fade, rotate, raise/lower and autosave exercised. Fixed quarter-turn selection mismatch and clipping. Sheet B4 edited from SUM to =B2*B3, displayed 252 after blur and persisted formula.
+- Debug build and bash tests/genesis .dev/asc/reopen-orbit.prism passed. Reparsed stored artboard, exported PDF (one page), PNG (1920×1080), editable JSON and checked equality. Fixture covers quoted CSV, formula value, existing destinations, rejected stale writes, malformed pixels, references and trailing bytes. Saved snapshots recoverable, no recovery for pending failed writes. See schemas/project-v1.md. Large image histories remain costly.
