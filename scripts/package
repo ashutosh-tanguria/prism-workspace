@@ -1,11 +1,13 @@
 #!/bin/bash
 set -euo pipefail
+umask 022
 cd "$(dirname "$0")/.."
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo "This DEB targets amd64"; exit 1; }
 cargo build --locked --release
 desktop-file-validate packaging/io.prism.Workspace.desktop
 mkdir -p release
 stage=$(mktemp -d)
+chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 install -Dm755 target/release/prism "$stage/usr/bin/prism"
