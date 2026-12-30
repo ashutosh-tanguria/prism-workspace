@@ -94,7 +94,13 @@ static void option(W *w, GParamSpec *p, Studio *s) {
         return;
     remember_state(s);
     int n = gtk_drop_down_get_selected(GTK_DROP_DOWN(w));
-    if (w == s->slide_layout)
+    if (s->kind == SLIDES)
+        slide_stop(s->area);
+    if (w == s->slide_transition)
+        setj(s->p, "transition", jd(n));
+    else if (w == s->slide_entrance)
+        setj(s->p, "entrance", jd(n));
+    else if (w == s->slide_layout)
         setj(s->p, "slideLayout", jd(n));
     else if (w == s->margin)
         setj(s->p, "margin", jd(n));
@@ -106,6 +112,8 @@ static void option(W *w, GParamSpec *p, Studio *s) {
     studio_save(s);
 }
 static void studio_load(Studio *s) {
+    if (s->kind == SLIDES && !s->present)
+        slide_stop(s->area);
     s->d->serial = ++sequence;
     s->loading = TRUE;
     s->index = CLAMP(s->index, 0, (int)len(s->pages) - 1);
@@ -117,8 +125,11 @@ static void studio_load(Studio *s) {
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->paper), integer(s->p, "paper"));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->face), integer(s->p, "font"));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->layout), integer(s->root, "layout"));
-    if (s->slide_layout)
+    if (s->slide_layout) {
         gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_layout), integer(s->p, "slideLayout"));
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_transition), slide_choice(s->p, "transition", 4));
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_entrance), slide_choice(s->p, "entrance", 2));
+    }
     if (s->header) {
         gtk_editable_set_text(GTK_EDITABLE(s->header), str(s->p, "header") ?: "");
         gtk_editable_set_text(GTK_EDITABLE(s->footer), str(s->p, "footer") ?: "");
@@ -135,14 +146,19 @@ static void studio_load(Studio *s) {
 }
 #include "outline.h"
 static void step_page(Studio *s, int dir) {
+    int previous = s->index, part = s->part;
     if (s->kind != SHEET && s->part + dir >= 0 && s->part + dir < s->parts) {
         s->part += dir;
+        if (s->present)
+            slide_start(s, previous, part, dir);
         gtk_widget_queue_draw(s->area);
         return;
     }
     if (s->index + dir >= 0 && s->index + dir < (int)len(s->pages)) {
         s->index += dir;
         studio_load(s);
+        if (s->present)
+            slide_start(s, previous, part, dir);
     }
 }
 static void page_command(W *w, Studio *s) {
@@ -257,6 +273,7 @@ static void studio_export(W *w, Studio *s) {
     cl(btn(b, NULL, "Export", export_click, s), "suggested-action");
 }
 static void toggle_present(W *w, Studio *s) {
+    slide_stop(s->area);
     s->present = !s->present;
     gtk_widget_set_visible(s->editor, !s->present);
     s->d->s->zen = s->present ? PURE : NORMAL;
@@ -265,6 +282,8 @@ static void toggle_present(W *w, Studio *s) {
         gtk_window_fullscreen(GTK_WINDOW(s->d->s->win));
     else
         gtk_window_unfullscreen(GTK_WINDOW(s->d->s->win));
+    if (s->present)
+        slide_start(s, -1, 0, 1);
     gtk_widget_queue_draw(s->area);
 }
 static void inline_cursor(GtkTextBuffer *buffer, GParamSpec *property, gpointer data) {
@@ -608,6 +627,17 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
             (const char *[]){"Free flow", "Centered title", "Title and content", "Side by side", NULL}));
         gtk_widget_set_tooltip_text(s->slide_layout, "Presets use the first line as the title");
         ON(s->slide_layout, "notify::selected", option, s);
+        W *effects = gtk_expander_new("Presentation effects");
+        W *settings = box(1, 5);
+        gtk_expander_set_child(GTK_EXPANDER(effects), settings);
+        APP(sidebar, effects);
+        APP(settings, s->slide_transition = gtk_drop_down_new_from_strings(
+            (const char *[]){"No transition", "Dissolve", "Push", "Wipe", "Zoom", NULL}));
+        APP(settings, s->slide_entrance = gtk_drop_down_new_from_strings(
+            (const char *[]){"Still objects", "Fade in objects", "Rise into place", NULL}));
+        ON(s->slide_transition, "notify::selected", option, s);
+        ON(s->slide_entrance, "notify::selected", option, s);
+        btn(settings, NULL, "Preview effects", slide_preview, s);
     }
     if (s->kind == DOCUMENT) {
         W *nav = box(0, 4);

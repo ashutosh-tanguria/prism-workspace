@@ -392,7 +392,8 @@ static void flow_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, gpoi
                     cairo_set_source_rgb(c, 1, 1, 1); cairo_paint(c);
                     cairo_set_operator(c, CAIRO_OPERATOR_OVER);
                 }
-                Ink ink = {.d = d, .lines = l->lines, .aspect = (double)iw / ih};
+                Ink *live = d->ink;
+                Ink ink = {.d = d, .lines = live->flow_page == page ? live->lines : l->lines, .aspect = (double)iw / ih};
                 ink_draw(NULL, c, iw, ih, &ink);
                 flow_pdf_selection(d, c, page, iw, ih);
             } else {
@@ -421,13 +422,14 @@ static void flow_zoom_at(Flow *f, double zoom, double x, double y) {
     flow_move(f, f->offsets[row] + 6. + local * f->d->zoom / old - y, pan);
 }
 static void flow_tap(GtkGestureClick *g, int n, double x, double y, Flow *f) {
-    if (n == 2) flow_zoom_at(f, f->d->zoom > 1.05 ? 1. : 2., x, y);
+    if (n == 2 && !gtk_widget_get_visible(((Ink *)f->d->ink)->palette)) flow_zoom_at(f, f->d->zoom > 1.05 ? 1. : 2., x, y);
 }
 static void flow_scroll_changed_proxy(GtkAdjustment *adj, W *a) {
     Flow *f = g_object_get_data(G_OBJECT(a),"flow");
     if (!f->syncing && f->columns) flow_move(f, gtk_adjustment_get_value(adj), f->pan);
 }
 static gboolean flow_wheel(GtkEventControllerScroll *ctrl, double x, double y, Flow *f) {
+    if (((Ink *)f->d->ink)->dragging) return TRUE;
     double scale = gtk_event_controller_scroll_get_unit(ctrl) == GDK_SCROLL_UNIT_WHEEL ? 90 : 1;
     if (gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(ctrl)) & GDK_CONTROL_MASK) {
         double px = f->width / 2., py = f->height / 2.;
@@ -442,8 +444,7 @@ static gboolean flow_wheel(GtkEventControllerScroll *ctrl, double x, double y, F
     } else flow_move(f, f->y + y * scale, f->pan - x * scale);
     return TRUE;
 }
-static void flow_press(GtkGestureDrag *g, double x, double y, Flow *f) { f->start = f->y; f->pan_start = f->pan; }
-static void flow_drag(GtkGestureDrag *g, double x, double y, Flow *f) { if (!f->pinching) flow_move(f, f->start - y, f->pan_start + x); }
+#include "flow_ink.h"
 static void flow_pinch_begin(GtkGesture *g, GdkEventSequence *seq, Flow *f) { f->pinching = TRUE; f->gesture_zoom = f->d->zoom; }
 static void flow_pinch(GtkGestureZoom *g, double scale, Flow *f) {
     double x = f->width / 2., y = f->height / 2.;
@@ -459,6 +460,7 @@ static void flow_single(Doc *d) {
     Flow *f = d->flow;
     if (!f || !f->columns) return;
     if (f->save) { g_source_remove(f->save); f->save = 0; flow_save(f); }
+    flow_palette(f, f->single);
     f->columns = 0;
     gtk_widget_hide(f->rail); gtk_widget_hide(f->frame); gtk_widget_show(f->single);
     for (int j = 0; j < FLOW_SLOTS; j++) {
@@ -474,8 +476,7 @@ static void flow_switch(Doc *d, int columns) {
     int page = d->number;
     if (!f->columns) {
         f->aspect = CLAMP(gdk_paintable_get_intrinsic_aspect_ratio(GDK_PAINTABLE(d->original)), .01, 100.);
-        Ink *i = d->ink;
-        if (gtk_widget_get_visible(i->palette)) palette_toggle(NULL, i);
+        flow_palette(f, f->frame);
         gtk_widget_hide(f->single); gtk_widget_show(f->rail); gtk_widget_show(f->frame);
     }
     f->columns = columns; f->pan = 0;
@@ -575,6 +576,7 @@ static void flow_attach(Doc *d, W *row, W *single) {
     ON(g,"pressed",flow_tap,f);
     gtk_widget_add_controller(a,GTK_EVENT_CONTROLLER(g));
     g = gtk_gesture_drag_new();
+    ON(g, "drag-end", flow_ink_end, f);
     ON(g, "drag-begin", flow_press, f); ON(g, "drag-update", flow_drag, f);
     gtk_widget_add_controller(a, GTK_EVENT_CONTROLLER(g));
     g = gtk_gesture_zoom_new();

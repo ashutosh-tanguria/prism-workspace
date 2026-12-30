@@ -19,10 +19,14 @@ typedef struct {
     guint64 used;
     gboolean failed;
 } BoardPreview;
+typedef struct { double x, y, s; } BoardMap;
 #define BOARD_PREVIEW_LIMIT 32
 #define BOARD_HISTORY_BYTES (8u * 1024u * 1024u)
 typedef struct {
     Doc *d;
+    BoardMap projection;
+    W *map;
+    gboolean resizing;
     J *root, *nodes, *item;
     double x, y, z, ox, oy;
     W *area, *note, *pen, *eraser, *connect, *marker;
@@ -33,6 +37,10 @@ typedef struct {
     guint preview_tick;
     gboolean preview_busy, appearance_set, dark, dots;
 } Board;
+static void board_redraw(Board *b) {
+    gtk_widget_queue_draw(b->area);
+    if (b->map) gtk_widget_queue_draw(b->map);
+}
 static void board_preview_clear(BoardPreview *p) {
     g_clear_object(&p->image);
     g_free(p->path); g_free(p->pending);
@@ -62,7 +70,7 @@ static void board_free(void *p) {
 static void persist(Board *b) {
     if (!put(b->d->path, encode(b->root)))
         msg(b->d->s, "Board save failed • check available storage");
-    gtk_widget_queue_draw(b->area);
+    board_redraw(b);
     board_schedule_previews(b);
 }
 static void checkpoint(Board *b) {
@@ -165,7 +173,7 @@ static void board_preview_ready(Doc *d, const char *out) {
         break;
     }
     g_unlink(out);
-    gtk_widget_queue_draw(b->area);
+    board_redraw(b);
     board_schedule_previews(b);
 }
 static gboolean board_preview_load(gpointer data) {
@@ -183,7 +191,7 @@ static gboolean board_preview_load(gpointer data) {
         // Transient availability never becomes part of the board or its undo log.
         if (missing != (json_object_get_userdata(n) != NULL)) {
             json_object_set_userdata(n, GINT_TO_POINTER(missing), NULL);
-            gtk_widget_queue_draw(b->area);
+            board_redraw(b);
         }
         if (missing || !S_ISREG(st.st_mode)) continue;
         S(mime) = g_content_type_guess(path, NULL, 0, NULL);
@@ -234,7 +242,7 @@ static void board_refresh_style(Doc *d) {
     Board *b=d->board;
     if (!b) return;
     board_read_style(b);
-    if (b->area) gtk_widget_queue_draw(b->area);
+    if (b->area) board_redraw(b);
 }
 static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data) {
     Board *b = data;
@@ -363,6 +371,17 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
             }
             cairo_restore(c);
         }
+        cairo_save(c);
+        cairo_translate(c, x + cw, y + ch);
+        cairo_scale(c, 1. / z, 1. / z);
+        cairo_set_line_width(c, 1.6);
+        cairo_set_source_rgba(c, dark ? 1 : .38, dark ? .79 : .16, dark ? .74 : .24, .8);
+        for (int k = 9; k <= 14; k += 5) {
+            cairo_move_to(c, -k, -5);
+            cairo_line_to(c, -5, -k);
+        }
+        cairo_stroke(c);
+        cairo_restore(c);
     }
     board_schedule_previews(b);
 }
@@ -377,12 +396,14 @@ static J *hit(Board *b, double x, double y) {
     }
     return NULL;
 }
+#include "board_view.h"
 static void drag_begin(GtkGestureDrag *g, double x, double y, Board *b) {
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->connect)) ||
         gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->eraser))) {
         gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_DENIED);
         return;
     }
+    b->resizing = FALSE;
     b->item = hit(b, x, y);
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->pen)) ||
         gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->marker))) {
@@ -405,8 +426,9 @@ static void drag_begin(GtkGestureDrag *g, double x, double y, Board *b) {
     }
     if (b->item) {
         checkpoint(b);
-        b->ox = val(b->item, "x");
-        b->oy = val(b->item, "y");
+        b->resizing = board_grip(b, b->item, x, y);
+        b->ox = b->resizing ? card_width(b->item) : val(b->item, "x");
+        b->oy = b->resizing ? card_height(b->item) : val(b->item, "y");
     } else {
         b->ox = b->x;
         b->oy = b->y;
@@ -429,6 +451,8 @@ static void drag_update(GtkGestureDrag *g, double x, double y, Board *b) {
             setj(b->item, "maxY", jd(MAX(y, val(b->item, "maxY"))));
             push(a, jd(x));
             push(a, jd(y));
+        } else if (b->resizing) {
+            board_card_resize(b, x, y);
         } else {
             setj(b->item, "x", jd(b->ox + x));
             setj(b->item, "y", jd(b->oy + y));
@@ -437,12 +461,13 @@ static void drag_update(GtkGestureDrag *g, double x, double y, Board *b) {
         b->x = b->ox + x;
         b->y = b->oy + y;
     }
-    gtk_widget_queue_draw(b->area);
+    board_redraw(b);
 }
 static void drag_end(GtkGestureDrag *g, double x, double y, Board *b) {
     if (b->item)
         persist(b);
     b->item = NULL;
+    b->resizing = FALSE;
 }
 static void dbl(GtkGestureClick *g, int count, double x, double y, Board *b) {
     if (count != 2)
@@ -451,7 +476,7 @@ static void dbl(GtkGestureClick *g, int count, double x, double y, Board *b) {
     if (n) card_open(b, n);
 }
 static gboolean wheel(GtkEventControllerScroll *c, double dx, double dy, Board *b) {
-    double z = CLAMP(b->z * exp(-dy * .12), .12, 5);
+    double z = CLAMP(b->z * exp(-dy * .12), .001, 5);
     double px=gtk_widget_get_width(b->area)/2., py=gtk_widget_get_height(b->area)/2.;
     GdkEvent *ev=c?gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(c)):NULL;
     GtkNative *native=gtk_widget_get_native(b->area);
@@ -464,7 +489,7 @@ static gboolean wheel(GtkEventControllerScroll *c, double dx, double dy, Board *
     b->x += px * scale;
     b->y += py * scale;
     b->z = z;
-    gtk_widget_queue_draw(b->area);
+    board_redraw(b);
     return TRUE;
 }
 static gboolean drop_files(GtkDropTarget *t, const GValue *v, double x, double y, Shell *s) {
@@ -503,10 +528,15 @@ static gboolean drop_files(GtkDropTarget *t, const GValue *v, double x, double y
     return TRUE;
 }
 static void board_zoom(W *w, Board *b) {
-    if (EQ(gtk_widget_get_tooltip_text(w), "Center")) {
+    if (EQ(gtk_widget_get_tooltip_text(w), "Fit Space")) {
+        int reserve = gtk_widget_get_visible(b->map) ? 200 : 0;
+        board_fit(b, gtk_widget_get_width(b->area) - 48 - reserve,
+                  gtk_widget_get_height(b->area) - 120);
+        board_redraw(b);
+    } else if (EQ(gtk_widget_get_tooltip_text(w), "Center")) {
         b->x = b->y = 0;
         b->z = 1;
-        gtk_widget_queue_draw(b->area);
+        board_redraw(b);
     } else
         wheel(NULL, 0, EQ(gtk_widget_get_tooltip_text(w), "Zoom in") ? -1 : 1, b);
 }
@@ -660,16 +690,33 @@ static void board_open(Shell *s, const char *name) {
     btn(r, "edit-undo-symbolic", "Undo", history, b);
     btn(r, "edit-redo-symbolic", "Redo", history, b);
     cmd(r, s, "folder-download-symbolic", "Place shelf", "Place shelf");
-    W *z = pad(cl(box(0, 1), "float"), 12);
+    W *z = pad(cl(box(1, 5), "float"), 12);
     gtk_widget_set_halign(z, GTK_ALIGN_END);
     gtk_widget_set_valign(z, GTK_ALIGN_START);
     gtk_overlay_add_overlay(GTK_OVERLAY(o), z);
-    btn(z, "zoom-out-symbolic", "Zoom out", board_zoom, b);
-    btn(z, "zoom-fit-best-symbolic", "Center", board_zoom, b);
-    btn(z, "zoom-in-symbolic", "Zoom in", board_zoom, b);
+    W *controls = box(0, 1);
+    APP(z, controls);
+    btn(controls, "zoom-out-symbolic", "Zoom out", board_zoom, b);
+    btn(controls, "zoom-original-symbolic", "Center", board_zoom, b);
+    btn(controls, "zoom-in-symbolic", "Zoom in", board_zoom, b);
+    btn(controls, "zoom-fit-best-symbolic", "Fit Space", board_zoom, b);
+    btn(controls, "view-grid-symbolic", "Toggle minimap", board_map_toggle, b);
+    b->map = gtk_drawing_area_new();
+    gtk_widget_set_size_request(b->map, 164, 105);
+    gtk_widget_set_tooltip_text(b->map, "Click to center this part of the Space");
+    gtk_widget_set_cursor_from_name(b->map, "crosshair");
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(b->map), board_map_draw, b, NULL);
+    GtkGesture *navigate = gtk_gesture_click_new();
+    ON(navigate, "pressed", board_map_click, b);
+    gtk_widget_add_controller(b->map, GTK_EVENT_CONTROLLER(navigate));
+    APP(z, b->map);
     g_object_set_data(G_OBJECT(r), "zoom", z);
     W *a = b->area = gtk_drawing_area_new();
     gtk_overlay_set_child(GTK_OVERLAY(o), grow(a));
+    ON(a, "resize", board_map_resize, b);
+    GtkEventController *hover = gtk_event_controller_motion_new();
+    ON(hover, "motion", board_hover, b);
+    gtk_widget_add_controller(a, hover);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a), paint_board, b, NULL);
     persist(b);
     GtkGesture *g = gtk_gesture_drag_new();

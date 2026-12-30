@@ -2,6 +2,7 @@ static int choice(W *w) { return gtk_drop_down_get_selected(GTK_DROP_DOWN(w)); }
 static void ink_store(Ink *i) {
     if (!put(i->key, encode(i->lines)))
         msg(i->d->s, "Could not save annotations");
+    flow_ink_sync(i);
     gtk_widget_queue_draw(i->layer);
 }
 static void ink_snapshot(GQueue *q, Ink *i) {
@@ -141,8 +142,7 @@ static void ink_end(GtkGestureDrag *g, double x, double y, Ink *i) {
     ink_store(i);
 }
 static void palette_toggle(W *w, Ink *i) {
-    if (i->d->flow && !gtk_widget_get_visible(i->palette))
-        flow_switch(i->d, 0);
+
     gboolean show = !gtk_widget_get_visible(i->palette);
     gtk_widget_set_visible(i->palette, show);
     gtk_widget_set_can_target(i->layer, show);

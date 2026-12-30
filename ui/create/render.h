@@ -4,7 +4,7 @@
 typedef struct {
     Doc *d;
     J *root, *pages, *p;
-    W *header, *footer, *margin, *slide_layout;
+    W *header, *footer, *margin, *slide_layout, *slide_transition, *slide_entrance;
     int kind, index, selected, part, parts;
     W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *sheet_name, *tools,
         *grid, *preview, *layers;
@@ -67,7 +67,10 @@ static char *rich(const char *s) {
 }
 #include "slides.h"
 static int sheet_draw(cairo_t *, J *, int, int, int, int);
+enum { SLIDE_BACKGROUND = -2 };
 static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
+    if (selected == SLIDE_BACKGROUND)
+        return;
     J *layers = field(p, "layers");
     for (size_t i = 0; i < len(layers); i++) {
         J *l = at(layers, i);
@@ -230,6 +233,7 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
 static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
     return page_layout(c, root, index, target, selected, NULL);
 }
+#include "slide_motion.h"
 static void preview_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, void *data) {
     Studio *s = data;
     int layout = integer(s->root, "layout");
@@ -240,6 +244,13 @@ static void preview_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, v
     s->y0 = (height - h * s->scale) / 2;
     cairo_translate(c, s->x0, s->y0);
     cairo_scale(c, s->scale, s->scale);
+    if (s->kind == SLIDES) {
+        SlideMotion *motion = g_object_get_data(G_OBJECT(a), "slide-motion");
+        if (motion) {
+            slide_frame_draw(c, motion);
+            return;
+        }
+    }
     PageCaret cursor = {.physical = -1};
     gboolean editing = s->kind == DOCUMENT && !s->present && gtk_widget_has_focus(s->body);
     if (editing) {

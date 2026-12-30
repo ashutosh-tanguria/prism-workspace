@@ -124,6 +124,7 @@ fn page(body: &str) -> Value {
     json!({"body":body,"notes":"","paper":0,"font":0,"layers":[],"cells":{}})
 }
 pub(crate) mod grid;
+mod sheet_styles;
 pub fn import(input: &Path, output: &Path) -> Result<()> {
     let file = File::open(input)?;
     if file.metadata()?.len() > 32 << 20 {
@@ -172,6 +173,11 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
             let slides = named(node, "presentation");
             let links = pkg.links(main)?;
             let mut shared = vec![];
+            let styles = if !slides && let Some(path) = related(&links, "styles") {
+                sheet_styles::read(&pkg.part(path)?)?
+            } else {
+                Vec::new()
+            };
             if !slides && let Some(path) = related(&links, "sharedStrings") {
                 let strings = pkg.part(path)?;
                 for n in xml(&strings)?
@@ -228,7 +234,7 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
                         return Err("Sheet name too long".into());
                     }
                     let mut p = page(name);
-                    grid::read(&mut p, part.root_element(), &shared)?;
+                    grid::read(&mut p, part.root_element(), &shared, &styles)?;
                     p
                 };
                 budget = budget

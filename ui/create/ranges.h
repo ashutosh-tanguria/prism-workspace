@@ -11,7 +11,8 @@ static char *sheet_tsv(J *p, SheetView *v) {
     for (int y = MIN(v->y, v->ay); y <= MAX(v->y, v->ay); y++) {
         if (y != MIN(v->y, v->ay)) g_string_append_c(out, '\n');
         for (int x = MIN(v->x, v->ax); x <= MAX(v->x, v->ax); x++) {
-            S(text) = sheet_value(&batch, p, x, y);
+            int row = sheet_row(v, y);
+            S(text) = cell_display_value(&batch, p, x, row, cell_style(p, x, row));
             if (batch.remaining <= 0 || strpbrk(text, "\n\r\t")) return NULL;
             if (x != MIN(v->x, v->ax)) g_string_append_c(out, '\t');
             g_string_append(out, text);

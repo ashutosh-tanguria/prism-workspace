@@ -31,7 +31,7 @@ fn coordinates(s: &str) -> Option<(usize, usize)> {
     (col <= COLS && row <= ROWS).then_some((row, col))
 }
 
-pub(super) fn read(p: &mut Value, n: Node, shared: &[String]) -> Result<()> {
+pub(super) fn read(p: &mut Value, n: Node, shared: &[String], styles: &[u8]) -> Result<()> {
     let mut types = json!({});
     let mut remaining = 24usize << 20;
     for c in n.descendants().filter(|n| named(*n, "c")) {
@@ -83,6 +83,13 @@ pub(super) fn read(p: &mut Value, n: Node, shared: &[String]) -> Result<()> {
         remaining = remaining
             .checked_sub(value.len() + 2 * addr.len() + kind.len() + 12)
             .ok_or("Sheet exceeds the project import budget")?;
+        if let Some(index) = c.attribute("s") {
+            let index = index.parse::<usize>()?;
+            let style = styles.get(index).copied().unwrap_or_default();
+            if style != 0 {
+                p["cellStyles"][addr] = style.into();
+            }
+        }
         types[addr] = kind.into();
         p["cells"][addr] = value.into();
     }
@@ -137,6 +144,14 @@ pub(super) fn rows(p: &Value) -> Result<String> {
             return Err("Invalid cell types".into());
         }
     }
+    if let Some(styles) = p.get("cellStyles") {
+        if !styles.as_object().is_some_and(|m| {
+            m.iter()
+                .all(|(k, v)| cells.contains_key(k) && v.as_u64().is_some_and(|n| n < 12))
+        }) {
+            return Err("Invalid sheet style".into());
+        }
+    }
     let mut sorted = BTreeMap::new();
     for (key, v) in cells {
         sorted.insert(
@@ -169,28 +184,30 @@ pub(super) fn rows(p: &Value) -> Result<String> {
                 "text"
             }
         });
+        let style = p["cellStyles"][key].as_u64().unwrap_or_default();
         let value = escape(raw)?;
-        let body =
-            match kind {
-                "formula" if raw.strip_prefix('=').is_some_and(local_formula) => {
-                    format!(r#"<c r="{key}"><f>{}</f></c>"#, &value[1..])
-                }
-                "number" if number(raw) => format!(r#"<c r="{key}"><v>{value}</v></c>"#),
-                "boolean" if raw == "TRUE" || raw == "FALSE" => format!(
-                    r#"<c r="{key}" t="b"><v>{}</v></c>"#,
-                    u8::from(raw == "TRUE")
-                ),
-                "error" => format!(r#"<c r="{key}" t="e"><v>{value}</v></c>"#),
-                "date" => format!(r#"<c r="{key}" t="d"><v>{value}</v></c>"#),
-                "blank" if raw.is_empty() => format!(r#"<c r="{key}"/>"#),
-                "text" => format!(
-                    r#"<c r="{key}" t="inlineStr"><is><t xml:space="preserve">{value}</t></is></c>"#
-                ),
-                _ => return Err(
+        let body = match kind {
+            "formula" if raw.strip_prefix('=').is_some_and(local_formula) => {
+                format!(r#"<c r="{key}" s="{style}"><f>{}</f></c>"#, &value[1..])
+            }
+            "number" if number(raw) => format!(r#"<c r="{key}" s="{style}"><v>{value}</v></c>"#),
+            "boolean" if raw == "TRUE" || raw == "FALSE" => format!(
+                r#"<c r="{key}" s="{style}" t="b"><v>{}</v></c>"#,
+                u8::from(raw == "TRUE")
+            ),
+            "error" => format!(r#"<c r="{key}" s="{style}" t="e"><v>{value}</v></c>"#),
+            "date" => format!(r#"<c r="{key}" s="{style}" t="d"><v>{value}</v></c>"#),
+            "blank" if raw.is_empty() => format!(r#"<c r="{key}" s="{style}"/>"#),
+            "text" => format!(
+                r#"<c r="{key}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{value}</t></is></c>"#
+            ),
+            _ => {
+                return Err(
                     "Invalid cell value or unsupported formula. Use local arithmetic and ranges."
                         .into(),
-                ),
-            };
+                );
+            }
+        };
         rows += &body;
     }
     if current != 0 {

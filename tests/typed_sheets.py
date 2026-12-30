@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font, PatternFill
 
 exe = Path(sys.argv[1]).resolve()
 with TemporaryDirectory() as tmp:
@@ -20,6 +21,9 @@ with TemporaryDirectory() as tmp:
     book = Workbook(iso_dates=True)
     ws = book.active
     ws['AA2000'] = 2.5
+    ws['AA2000'].font = Font(bold=True)
+    ws['AA2000'].fill = PatternFill('solid', fgColor='FFFFE599')
+    ws['AA2000'].number_format = '0.00%'
     ws['B1'] = '007'
     ws['C3'] = '8'
     ws['G7'] = '=literal'
@@ -33,12 +37,18 @@ with TemporaryDirectory() as tmp:
     project = json.loads((root / 'sheet.prism').read_bytes())
     page = project['pages'][0]
     assert page['cellTypes']['G7'] == 'text'
+    assert page['cellStyles']['AA2000'] == 11
+    page['cellStyles']['AB2000'] = 4
     page['cells']['AA2000'] = '3.50'
     page['cells']['H10'] = 'FALSE'
     (root / 'copy.prism').write_text(json.dumps(project))
     convert('office-export', 'copy.xlsx', 'copy.prism')
     result = load_workbook(root / 'copy.xlsx').active
     assert result['AA2000'].value == 3.5 and result['H10'].value is False
+    assert result['AA2000'].font.bold and result['AA2000'].fill.fgColor.rgb == 'FFFFE599'
+    assert result['AA2000'].number_format == '0.00%' and result['AB2000'].number_format == '0.00'
+    convert('office-import', 'styled.prism', 'copy.xlsx')
+    assert json.loads((root / 'styled.prism').read_bytes())['pages'][0]['cellStyles'] == page['cellStyles']
     for key in ['A4', 'B1', 'C3', 'G7', 'AB2000', 'XFD1048576']:
         assert (ws[key].value, ws[key].data_type) == (result[key].value, result[key].data_type)
     page['cells']['AB2000'] = '=WEBSERVICE(B1)'

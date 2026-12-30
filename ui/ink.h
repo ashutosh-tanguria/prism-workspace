@@ -8,7 +8,7 @@ typedef struct {
     W *palette, *tool, *color, *width, *opacity, *fill, *plane, *note, *radius;
     GQueue undo, redo;
     double left, top;
-    int moving;
+    int moving, flow_page;
     gboolean dragging;
     Doc *d;
     W *layer;
@@ -38,6 +38,7 @@ static void ink_read(Doc *d) {
     if (i->lines)
         json_object_put(i->lines);
     i->lines = json_tokener_parse(data);
+    i->flow_page = 0;
     g_queue_clear_full(&i->undo, g_free);
     g_queue_clear_full(&i->redo, g_free);
     i->active = NULL;
@@ -148,4 +149,5 @@ static void ink_draw(GtkDrawingArea *area, cairo_t *c, int w, int h, void *data)
             cairo_restore(c);
         }
 }
+static void flow_ink_sync(Ink *);
 #include "palette.h"

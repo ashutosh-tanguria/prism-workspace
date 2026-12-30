@@ -11,6 +11,7 @@ static const char *cell_kind(J *p, int x, int y) {
     return type ?: (*cell(p, x, y) == '=' ? "formula" : "auto");
 }
 #include "formula.h"
+#include "sheet_styles.h"
 static void sheet_extent(J *p, int *cols, int *rows) {
     *cols = *rows = 1;
     json_object_object_foreach(field(p, "cells"), k, v) {
@@ -36,14 +37,16 @@ static int sheet_draw(cairo_t *c, J *p, int w, int h, int paper, int part) {
             cairo_set_line_width(c, .6);
             cairo_rectangle(c, x, y, cw, ch);
             cairo_stroke(c);
-            color(c, row < 0 ? tones[paper] : inks[paper]);
             char heading[12];
             sheet_key(heading, left + col, -1);
-            S(t) = row < 0 ? g_strdup(heading) : sheet_value(&batch, p, left + col, top + row);
+            int style = row < 0 ? 0 : cell_style(p, left + col, top + row);
+            cell_fill(c, style, x, y, cw, ch);
+            color(c, row < 0 ? tones[paper] : inks[paper]);
+            S(t) = row < 0 ? g_strdup(heading) : cell_display_value(&batch, p, left + col, top + row, style);
             cairo_save(c);
             cairo_rectangle(c, x, y, cw, ch);
             cairo_clip(c);
-            typeset(c, t, 0, MIN(ch * .5, 12), x + 4, y + ch * .19, cw - 8, row < 0);
+            typeset(c, t, 0, MIN(ch * .5, 12), x + 4, y + ch * .19, cw - 8, row < 0 || (style & SHEET_BOLD));
             cairo_restore(c);
         }
     }
@@ -80,20 +83,36 @@ static void remember_state(Studio *s);
 enum { CELL_W = 124, CELL_H = 34, ROW_LABEL = 78 };
 typedef struct {
     int x, y, ax, ay;
-    W *address, *type;
+    W *address, *type, *filter, *apply;
+    int matches, rows[8192];
     GtkAdjustment *left, *top;
     gboolean edited;
     guint generation;
 } SheetView;
 static SheetView *sheet_view(Studio *s) { return g_object_get_data(G_OBJECT(s->grid), "viewport"); }
+static int sheet_row(SheetView *v, int y) { return v->matches && y >= 0 && y < v->matches ? v->rows[y] : y; }
+static void sheet_unfilter(Studio *s) {
+    SheetView *v = sheet_view(s);
+    if (!v->matches) return;
+    v->y = v->ay = sheet_row(v, v->y);
+    v->matches = 0;
+    gtk_button_set_label(GTK_BUTTON(v->apply), "Filter");
+    gtk_widget_set_sensitive(v->filter, TRUE);
+    gtk_editable_set_editable(GTK_EDITABLE(s->formula), TRUE);
+    gtk_adjustment_set_upper(v->top, SHEET_ROWS);
+    gtk_adjustment_clamp_page(v->top, v->y, v->y + 1);
+    msg(s->d->s, "Showing all rows");
+}
 static void sheet_refresh(Studio *s) {
     SheetView *v = sheet_view(s);
     gboolean loading = s->loading;
+    if (loading) sheet_unfilter(s);
+    int row = sheet_row(v, v->y);
     s->loading = TRUE;
     char key[12];
-    sheet_key(key, v->x, v->y);
+    sheet_key(key, v->x, row);
     gtk_editable_set_text(GTK_EDITABLE(v->address), key);
-    const char *kind = cell_kind(s->p, v->x, v->y), *raw = cell(s->p, v->x, v->y);
+    const char *kind = cell_kind(s->p, v->x, row), *raw = cell(s->p, v->x, row);
     S(text) = EQ(kind, "text") ? F("'%s", raw) : g_strdup(raw);
     gtk_editable_set_text(GTK_EDITABLE(s->formula), text);
     gtk_label_set_text(GTK_LABEL(v->type), kind);
@@ -105,7 +124,7 @@ static void sheet_refresh(Studio *s) {
 static void sheet_select(Studio *s, int x, int y, gboolean extend) {
     SheetView *v = sheet_view(s);
     v->x = CLAMP(x, 0, SHEET_COLS - 1);
-    v->y = CLAMP(y, 0, SHEET_ROWS - 1);
+    v->y = CLAMP(y, 0, (v->matches ?: SHEET_ROWS) - 1);
     if (!extend) { v->ax = v->x; v->ay = v->y; }
     int cols = MAX(1, (gtk_widget_get_width(s->grid) - ROW_LABEL) / CELL_W);
     int rows = MAX(1, gtk_widget_get_height(s->grid) / CELL_H - 1);
@@ -119,6 +138,7 @@ static void sheet_resize(W *grid, int w, int h, Studio *s) {
     SheetView *v = sheet_view(s);
     gtk_adjustment_set_page_size(v->left, MAX(1, (w - ROW_LABEL) / CELL_W));
     gtk_adjustment_set_page_size(v->top, MAX(1, h / CELL_H - 1));
+    if (v->matches) gtk_adjustment_set_upper(v->top, MAX(v->matches, h / CELL_H - 1));
 }
 static void sheet_paint(GtkDrawingArea *area, cairo_t *c, int w, int h, gpointer data) {
     g_auto(SheetBatch) batch = {.remaining = 262144};
@@ -129,17 +149,19 @@ static void sheet_paint(GtkDrawingArea *area, cairo_t *c, int w, int h, gpointer
     color(c, fills[paper]);
     cairo_paint(c);
     cairo_set_line_width(c, 1);
-    for (int y = -1; (y + 1) * CELL_H < h && top + y < SHEET_ROWS; y++)
+    for (int y = -1; (y + 1) * CELL_H < h && top + y < (v->matches ?: SHEET_ROWS); y++)
         for (int x = -1; ROW_LABEL + x * CELL_W < w && left + x < SHEET_COLS; x++) {
-            int col = left + x, row = top + y;
+            int col = left + x, visual = top + y, row = sheet_row(v, visual);
             int px = x < 0 ? 0 : ROW_LABEL + x * CELL_W, py = (y + 1) * CELL_H;
             int width = x < 0 ? ROW_LABEL : CELL_W;
             gboolean header = x < 0 || y < 0;
             gboolean selected = !header && col >= MIN(v->x,v->ax) && col <= MAX(v->x,v->ax) &&
-                                row >= MIN(v->y,v->ay) && row <= MAX(v->y,v->ay);
+                                visual >= MIN(v->y,v->ay) && visual <= MAX(v->y,v->ay);
             cairo_save(c);
             cairo_rectangle(c, px, py, width, CELL_H);
             cairo_clip(c);
+            int style = header ? 0 : cell_style(s->p, col, row);
+            cell_fill(c, style, px, py, width, CELL_H);
             if (selected || header) {
                 cairo_set_source_rgba(c, .42, .48, .78, selected ? .22 : .09);
                 cairo_paint(c);
@@ -151,9 +173,9 @@ static void sheet_paint(GtkDrawingArea *area, cairo_t *c, int w, int h, gpointer
             char key[12] = "";
             if (x >= 0 && y < 0) sheet_key(key, col, -1);
             if (y >= 0 && x < 0) g_snprintf(key, sizeof key, "%d", row + 1);
-            S(text) = header ? g_strdup(key) : sheet_value(&batch, s->p, col, row);
-            if (*text) typeset(c, text, 0, 13, px + 8, py + 8, width - 16, header);
-            if (!header && col == v->x && row == v->y) {
+            S(text) = header ? g_strdup(key) : cell_display_value(&batch, s->p, col, row, style);
+            if (*text) typeset(c, text, 0, 13, px + 8, py + 8, width - 16, header || (style & SHEET_BOLD));
+            if (!header && col == v->x && visual == v->y) {
                 color(c, tones[paper]);
                 cairo_set_line_width(c, 2);
                 cairo_rectangle(c, px + 1, py + 1, width - 2, CELL_H - 2);
@@ -187,6 +209,7 @@ static void sheet_jump(W *entry, Studio *s) {
         msg(s->d->s, "Enter a cell address from A1 to XFD1048576");
         return;
     }
+    sheet_unfilter(s);
     sheet_select(s, x, y, FALSE);
     gtk_widget_grab_focus(s->grid);
 }
@@ -199,6 +222,7 @@ static const char *sheet_set(J *p, int x, int y, const char *raw) {
     if (!*raw) {
         json_object_object_del(cells, key);
         json_object_object_del(types, key);
+        if (field(p, "cellStyles")) json_object_object_del(field(p, "cellStyles"), key);
         return "auto";
     }
     const char *kind = "text";
@@ -220,6 +244,7 @@ static const char *sheet_set(J *p, int x, int y, const char *raw) {
 static void sheet_edit(W *entry, Studio *s) {
     if (s->loading) return;
     SheetView *v = sheet_view(s);
+    if (v->matches) return;
     if (strlen(TXT(entry)) > 1024 || (json_object_object_length(field(s->p,"cells")) >= SHEET_LIMIT &&
                                      !*cell(s->p, v->x, v->y))) {
         sheet_refresh(s);
@@ -239,10 +264,13 @@ static void sheet_enter(W *w, Studio *s) {
     gtk_widget_grab_focus(s->grid);
 }
 #include "ranges.h"
+#include "sheet_ops.h"
 static gboolean sheet_key_press(GtkEventControllerKey *ctrl, guint key, guint code, GdkModifierType mod, Studio *s) {
     SheetView *v = sheet_view(s);
     int x = v->x, y = v->y;
     if (mod & (GDK_ALT_MASK | GDK_SUPER_MASK)) return FALSE;
+    if (v->matches && (key == GDK_KEY_Delete || key == GDK_KEY_BackSpace ||
+                       ((mod & GDK_CONTROL_MASK) && gdk_keyval_to_lower(key) == GDK_KEY_v))) return TRUE;
     if (mod & GDK_CONTROL_MASK) return sheet_clipboard(s, gdk_keyval_to_lower(key));
     switch (key) {
     case GDK_KEY_Left: x--; break;
@@ -260,7 +288,7 @@ static gboolean sheet_key_press(GtkEventControllerKey *ctrl, guint key, guint co
         return TRUE;
     default: {
         gunichar ch = gdk_keyval_to_unicode(key);
-        if (!g_unichar_isprint(ch)) return FALSE;
+        if (v->matches || !g_unichar_isprint(ch)) return FALSE;
         char buf[8] = "";
         g_unichar_to_utf8(ch, buf);
         gtk_widget_grab_focus(s->formula);
@@ -295,6 +323,7 @@ static W *sheet_ui(Studio *s) {
     APP(bar, wide(s->formula = entry("Type a value or =SUM(A1:A8) · prefix text with '")));
     ON(s->formula, "changed", sheet_edit, s);
     ON(s->formula, "activate", sheet_enter, s);
+    APP(b, sheet_toolbar(s));
     W *row = box(0, 2);
     APP(b, grow(row));
     APP(row, wide(g));

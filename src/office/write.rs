@@ -251,6 +251,8 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
             )
         }
         _ => {
+            links += &link(pages.len() + 1, "styles", "styles.xml");
+            w.part("xl/styles.xml", "spreadsheetml.styles", &sheet_styles::write())?;
             w.links("xl/_rels/workbook.xml.rels", &links)?;
             (
                 "xl/workbook.xml",
