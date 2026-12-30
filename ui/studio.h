@@ -1,23 +1,24 @@
-static const char *ops[] = {"merge",   "pages",      "rotate",   "compress", "render",
-                            "text",    "images-pdf", "png",      "jpeg",     "rotate-image",
-                            "flip",    "office",     "csv-json", "json-csv", "format-json",
-                            "extract", "ocr",        "mp3",      "wav",      NULL};
-static const char *exts[] = {"pdf", "pdf", "pdf",  "pdf", "png",  "txt",   "pdf", "png", "jpg", "png",
-                             "png", "pdf", "json", "csv", "json", "files", "txt", "mp3", "wav"};
+static const char *ops[] = {"merge",      "pages",    "rotate",      "compress",     "render", "text",
+                            "images-pdf", "png",      "jpeg",        "rotate-image", "flip",   "office",
+                            "csv-json",   "json-csv", "format-json", "extract",      "ocr",    "mp3",
+                            "wav",        "insert",   "replace",     "csv-sheet",    NULL};
+static const char *exts[] = {"pdf", "pdf", "pdf", "pdf", "png",  "txt",  "pdf",  "png",
+                             "jpg", "png", "png", "pdf", "json", "csv",  "json", "files",
+                             "txt", "mp3", "wav", "pdf", "pdf",  "prism"};
 static gboolean supports(Doc *d, int i) {
     if (!d)
         return FALSE;
     if (EQ(d->kind, "PDF"))
-        return i <= 5;
+        return i <= 5 || i == 19 || i == 20;
     if (EQ(d->kind, "Image"))
         return (i >= 6 && i <= 10) || i == 16;
     if (EQ(d->kind, "Office"))
         return i == 11;
     if (EQ(d->kind, "Text"))
         return (i == 11 && g_str_has_suffix(d->path, ".txt")) ||
-               (i == 12 && g_str_has_suffix(d->path, ".csv")) ||
+               ((i == 12 || i == 21) && g_str_has_suffix(d->path, ".csv")) ||
                ((i == 13 || i == 14) && g_str_has_suffix(d->path, ".json"));
-    return (EQ(d->kind, "Media") && i >= 17) || (EQ(d->kind, "Archive") && i == 15);
+    return (EQ(d->kind, "Media") && (i == 17 || i == 18)) || (EQ(d->kind, "Archive") && i == 15);
 }
 static void convert_run(W *w, Shell *s) {
     W *b = gtk_widget_get_parent(w), *pick = NEXT(CHILD(b)), *list = NEXT(pick), *arg = NEXT(list),
@@ -35,7 +36,15 @@ static void convert_run(W *w, Shell *s) {
             g_ptr_array_add(paths, g_object_get_data(G_OBJECT(r), "p"));
     if (!paths->len)
         return;
-    if (i == 0 || i == 6) {
+    if (i == 19 || i == 20) {
+        if (paths->len != 2 || !*TXT(arg)) {
+            gtk_label_set_text(GTK_LABEL(NEXT(out)),
+                               "Check two PDFs in tab order and enter the base page");
+            return;
+        }
+        job(s, NULL, op, TXT(out), (char *[]){paths->pdata[0], paths->pdata[1], (char *)TXT(arg), NULL},
+            NULL);
+    } else if (i == 0 || i == 6) {
         g_ptr_array_add(paths, NULL);
         job(s, NULL, op, TXT(out), (char **)paths->pdata, NULL);
     } else
@@ -74,11 +83,14 @@ static void convert(Shell *s) {
                            "OCR → text",
                            "Audio → MP3",
                            "Audio → WAV",
+                           "Insert second PDF before page • tab order",
+                           "Replace page with second PDF • tab order",
+                           "CSV → editable .prism sheet (8 × 20)",
                            NULL};
     Doc *source = current(s);
-    int *map = g_new0(int, 20);
+    int *map = g_new0(int, G_N_ELEMENTS(names));
     int count = 0;
-    const char *choices[20] = {0};
+    const char *choices[G_N_ELEMENTS(names)] = {0};
     for (int i = 0; names[i]; i++)
         if (supports(source, i)) {
             map[count] = i;

@@ -3,6 +3,7 @@
 typedef struct {
     Doc *d;
     J *root, *pages, *p;
+    W *header, *footer, *margin;
     int kind, index, selected, part, parts;
     W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *tools,
         *grid, *preview, *layers;
@@ -115,7 +116,7 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
     int paper = integer(p, "paper"), face = integer(p, "font"), kind = integer(root, "kind"),
         layout = integer(root, "layout");
     int w = sizes[layout][0], h = sizes[layout][1];
-    double m = MIN(w, h) * .085;
+    double m = MIN(w, h) * (double[]){.085, .055, .125}[integer(p, "margin")];
     cairo_save(c);
     cairo_rectangle(c, 0, 0, w, h);
     cairo_clip(c);
@@ -141,7 +142,10 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
         return 1;
     }
     color(c, tones[paper]);
-    cairo_rectangle(c, m, m * .55, MIN(w, h) * .085, 4);
+    if (kind == DOCUMENT && field(p, "header") && *str(p, "header"))
+        typeset(c, str(p, "header"), face, 10, m, m * .4, w - 2 * m, TRUE);
+    else if (kind != ART)
+        cairo_rectangle(c, m, m * .55, MIN(w, h) * .085, 4);
     cairo_fill(c);
     double y = m;
     int part = 0;
@@ -192,6 +196,8 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
     if (kind != ART) {
         S(num) = part ? F("%d · %d", index + 1, target + 1) : F("%02d", index + 1);
         color(c, tones[paper]);
+        if (kind == DOCUMENT && field(p, "footer"))
+            typeset(c, str(p, "footer"), face, 10, m, h - m * .62, w - 2 * m - 45, FALSE);
         typeset(c, num, 0, 10, w - m - 23, h - m * .62, 62, TRUE);
     }
     cairo_restore(c);

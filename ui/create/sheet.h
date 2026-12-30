@@ -29,7 +29,11 @@ static char *computed(J *p, int x, int y) {
     S(form) = g_ascii_strup(t + 1, -1);
     int a, b, c, d, n = 0, m = 0;
     double result = NAN;
-    const char *start = g_str_has_prefix(form, "SUM(")       ? form + 4
+    gboolean minimum = g_str_has_prefix(form, "MIN("), maximum = g_str_has_prefix(form, "MAX("),
+             average = g_str_has_prefix(form, "AVERAGE("), counting = g_str_has_prefix(form, "COUNT(");
+    const char *start = minimum || maximum                   ? form + 4
+                        : counting                           ? form + 6
+                        : g_str_has_prefix(form, "SUM(")     ? form + 4
                         : g_str_has_prefix(form, "AVERAGE(") ? form + 8
                                                              : form;
     if (parse_ref(start, &a, &b, &n) && start[n] && parse_ref(start + n + 1, &c, &d, &m)) {
@@ -40,10 +44,20 @@ static char *computed(J *p, int x, int y) {
             for (int i = a; i <= c; i++)
                 for (int j = b; j <= d; j++)
                     if (*cell(p, i, j)) {
-                        result += number(p, i, j);
+                        double value = number(p, i, j);
+                        if (counting && !isfinite(value))
+                            continue;
+                        if (!isfinite(value))
+                            return g_strdup("#VALUE!");
+                        if (minimum || maximum)
+                            result = !count ? value : minimum ? MIN(result, value) : MAX(result, value);
+                        else
+                            result += value;
                         count++;
                     }
-            if (start == form + 8)
+            if (counting)
+                result = count;
+            else if (average)
                 result = count ? result / count : NAN;
         } else if (start == form && !*end) {
             double left = number(p, a, b), right = number(p, c, d);
@@ -111,8 +125,10 @@ static gboolean sheet_csv(J *p, const char *path) {
     return ok;
 }
 static void studio_save(Studio *s);
+static void remember_state(Studio *s);
 static void cell_display(W *w, Studio *s) {
     int k = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "cell"));
+    g_object_set_data(G_OBJECT(w), "edited", NULL);
     S(text) = computed(s->p, k % 8, k / 8);
     s->loading = TRUE;
     gtk_editable_set_text(GTK_EDITABLE(w), text);
@@ -136,6 +152,10 @@ static void cell_edit(W *w, Studio *s) {
     if (s->loading)
         return;
     int k = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "cell"));
+    if (!g_object_get_data(G_OBJECT(w), "edited")) {
+        remember_state(s);
+        g_object_set_data(G_OBJECT(w), "edited", GINT_TO_POINTER(1));
+    }
     S(ref) = F("%c%d", 'A' + k % 8, k / 8 + 1);
     setj(field(s->p, "cells"), ref, js(TXT(w)));
     S(h) = F("%s   ·   %s", ref, TXT(w));

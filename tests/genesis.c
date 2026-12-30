@@ -22,6 +22,14 @@ int main(int argc, char **argv) {
     setj(cells, "B2", js("14"));
     setj(cells, "B3", js("18"));
     setj(cells, "B4", js("=B2*B3"));
+    const char *functions[] = {"MIN", "MAX", "COUNT", "AVERAGE"};
+    const char *answers[] = {"14", "18", "2", "16"};
+    for (int n = 0; n < 4; n++) {
+        S(expression) = F("=%s(B2:B3)", functions[n]);
+        setj(cells, "C1", js(expression));
+        S(answer) = computed(p, 2, 0);
+        assert(EQ(answer, answers[n]));
+    }
     json_object_put(roundtrip(r));
     assert(sheet_csv(p, "test.csv") && !sheet_csv(p, "test.csv"));
     S(csv) = NULL;

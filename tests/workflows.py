@@ -23,7 +23,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert count('reordered.pdf')==3
     convert('render','preview.png','reordered.pdf','1')
     assert Image.open(root/'preview.png').getpixel((5,5))[:3]==(255,238,170)
-    convert('compress','compressed.pdf','merged.pdf')
+    convert('insert','insert.pdf','Study π.pdf','reordered.pdf','1')
+    convert('replace','replace.pdf','Study π.pdf','reordered.pdf','2')
+    assert count('insert.pdf')==5 and count('replace.pdf')==4
+    convert('replace','invalid.pdf','Study π.pdf','reordered.pdf','3',ok=False)
+    convert('words','words.tsv','Study π.pdf')
+    assert '###PAGE###' in (root/'words.tsv').read_text()
+    convert('compress' ,'compressed.pdf','merged.pdf')
     convert('rotate','rotated.pdf','merged.pdf','2')
     convert('count','n','merged.pdf')
     assert (root/'n').read_text().strip()=='4'
@@ -32,7 +38,11 @@ with tempfile.TemporaryDirectory() as tmp:
     convert('png','new.png','α.jpg','480')
     assert Image.open(root/'new.png').size==(480,270)
     (root/'data.csv').write_text('a,b\n1,"text, with commas"\n')
-    convert('csv-json','records.json','data.csv')
+    convert('csv-sheet','sheet.prism','data.csv')
+    assert json.loads((root/'sheet.prism').read_text())['pages'][0]['cells']['B2']=='text, with commas'
+    (root/'long.csv').write_text('x\n'*21)
+    convert('csv-sheet','lost.prism','long.csv',ok=False)
+    convert('csv-json' ,'records.json','data.csv')
     convert('json-csv','new.csv','records.json')
     assert (root/'data.csv').read_text()==(root/'new.csv').read_text()
     convert('format-json','pretty.json','records.json')

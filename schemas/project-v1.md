@@ -17,3 +17,5 @@ Layout order is A4, Letter, Widescreen, Standard 4:3, Square, A3, A5, Legal. Pap
 ```json
 {"prism":1,"kind":0,"layout":0,"pages":[{"body":"# Hello","notes":"","paper":0,"font":0,"layers":[],"cells":{}}]}
 ```
+
+Document pages may include header and footer strings up to 512 bytes each, and margin 0 (standard), 1 (narrow) or 2 (wide). The editor limits new header and footer fields to 80 characters.

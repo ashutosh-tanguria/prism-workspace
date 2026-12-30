@@ -207,6 +207,62 @@ fn worker(a: &[String]) -> Result<()> {
             }
             run(c.arg("-").stdout(writer()?))?;
         }
+        "csv-sheet" => {
+            if file.metadata()?.len() > 1024 * 1024 {
+                return Err("CSV exceeds 1 MiB".into());
+            }
+            let mut reader = csv::ReaderBuilder::new()
+                .has_headers(false)
+                .flexible(true)
+                .from_path(src)?;
+            let mut cells = serde_json::Map::new();
+            for (row, record) in reader.records().enumerate() {
+                let row_data = record?;
+                if row >= 20 || row_data.len() > 8 {
+                    return Err("Sheet limit is 8 columns by 20 rows".into());
+                }
+                for (col, value) in row_data.iter().enumerate() {
+                    if value.contains(['\0', '\n', '\r']) || value.chars().count() > 240 {
+                        return Err("Use single-line fields of at most 240 characters".into());
+                    }
+                    let key = format!("{}{}", (b'A' + col as u8) as char, row + 1);
+                    cells.insert(key, Value::String(value.to_owned()));
+                }
+            }
+            serde_json::to_writer(
+                writer()?,
+                &serde_json::json!({"prism":1,"kind":3,"layout":1,"pages":[{"body":"","notes":"","paper":0,"font":0,"layers":[],"cells":cells}]}),
+            )?;
+        }
+        "insert" | "replace" => {
+            if a.len() != 5 {
+                return Err("Select base PDF, second PDF and page number".into());
+            }
+            let second = fs::canonicalize(&a[3])?;
+            if !second.is_file() {
+                return Err("Select a regular second PDF".into());
+            }
+            let page = a[4].parse::<u32>()?;
+            let count = Command::new("qpdf").args(["--show-npages", src]).output()?;
+            if !count.status.success() {
+                return Err("Cannot count source pages".into());
+            }
+            let n = std::str::from_utf8(&count.stdout)?.trim().parse::<u32>()?;
+            if page == 0 || page > n {
+                return Err("Page outside source PDF".into());
+            }
+            let mut c = Command::new("qpdf");
+            c.args([src, "--pages"]);
+            if page > 1 {
+                c.arg(".").arg(format!("1-{}", page - 1));
+            }
+            c.arg(second).arg("1-z");
+            let tail = page + u32::from(op == "replace");
+            if tail <= n {
+                c.arg(".").arg(format!("{tail}-z"));
+            }
+            run(c.args(["--", "-"]).stdout(writer()?))?;
+        }
         "count" => {
             let info = Command::new("qpdf").args(["--show-npages", src]).output()?;
             if !info.status.success() {
@@ -351,7 +407,7 @@ fn main() {
         }
         Some("--version") => println!("PRISM 0.1.0"),
         Some("--help") => println!(
-            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\nmerge pages rotate compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-json json-csv format-json ocr mp3 wav"
+            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\nmerge pages insert replace rotate compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr mp3 wav"
         ),
         Some("convert") => {
             if let Err(e) = worker(&a[2..]) {

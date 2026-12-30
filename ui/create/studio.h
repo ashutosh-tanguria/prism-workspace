@@ -86,12 +86,20 @@ static void edit_body(GtkTextBuffer *b, Studio *s) {
     s->part = 0;
     studio_save(s);
 }
+static void page_detail(W *w, Studio *s) {
+    if (s->loading)
+        return;
+    setj(s->p, w == s->header ? "header" : "footer", js(TXT(w)));
+    studio_save(s);
+}
 static void option(W *w, GParamSpec *p, Studio *s) {
     if (s->loading)
         return;
     remember_state(s);
     int n = gtk_drop_down_get_selected(GTK_DROP_DOWN(w));
-    if (w == s->layout)
+    if (w == s->margin)
+        setj(s->p, "margin", jd(n));
+    else if (w == s->layout)
         setj(s->root, "layout", jd(n));
     else
         setj(s->p, w == s->paper ? "paper" : "font", jd(n));
@@ -110,6 +118,11 @@ static void studio_load(Studio *s) {
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->paper), integer(s->p, "paper"));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->face), integer(s->p, "font"));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->layout), integer(s->root, "layout"));
+    if (s->header) {
+        gtk_editable_set_text(GTK_EDITABLE(s->header), str(s->p, "header") ?: "");
+        gtk_editable_set_text(GTK_EDITABLE(s->footer), str(s->p, "footer") ?: "");
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(s->margin), integer(s->p, "margin"));
+    }
     S(n) = F("%d / %d", s->index + 1, (int)len(s->pages));
     gtk_label_set_text(GTK_LABEL(s->page), n);
     if (s->grid)
@@ -227,7 +240,7 @@ static void studio_export(W *w, Studio *s) {
 static void toggle_present(W *w, Studio *s) {
     s->present = !s->present;
     gtk_widget_set_visible(s->editor, !s->present);
-    s->d->s->zen = s->present?PURE:NORMAL;
+    s->d->s->zen = s->present ? PURE : NORMAL;
     panels(s->d->s);
     if (s->present)
         gtk_window_fullscreen(GTK_WINDOW(s->d->s->win));
@@ -316,6 +329,16 @@ static void layer_add(W *w, Studio *s) {
     studio_save(s);
     if (type == 3)
         msg(s->d->s, "Visual signature only • no certificate or verification");
+}
+static void align_object(W *w, Studio *s) {
+    if (s->selected < 0)
+        return;
+    J *l = at(field(s->p, "layers"), s->selected);
+    int layout = integer(s->root, "layout");
+    remember_state(s);
+    gboolean x = EQ(gtk_widget_get_tooltip_text(w), "Center horizontally");
+    setj(l, x ? "x" : "y", jd((sizes[layout][!x] - val(l, x ? "w" : "h")) / 2));
+    studio_save(s);
 }
 static void layer_order(W *w, Studio *s) {
     J *a = field(s->p, "layers");
@@ -450,6 +473,21 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     ON(s->layout, "notify::selected", option, s);
     ON(s->paper, "notify::selected", option, s);
     ON(s->face, "notify::selected", option, s);
+    if (s->kind == DOCUMENT) {
+        W *details = gtk_expander_new("Margins, header and footer");
+        APP(sidebar, details);
+        W *b = box(1, 4);
+        gtk_expander_set_child(GTK_EXPANDER(details), b);
+        APP(b, s->margin = gtk_drop_down_new_from_strings(
+                   (const char *[]){"Standard margins", "Narrow margins", "Wide margins", NULL}));
+        ON(s->margin, "notify::selected", option, s);
+        APP(b, s->header = entry("Page header"));
+        APP(b, s->footer = entry("Page footer"));
+        gtk_entry_set_max_length(GTK_ENTRY(s->header), 80);
+        gtk_entry_set_max_length(GTK_ENTRY(s->footer), 80);
+        ON(s->header, "changed", page_detail, s);
+        ON(s->footer, "changed", page_detail, s);
+    }
     W *style = box(0, 1);
     APP(sidebar, style);
     const char *codes[] = {"# ", "## ", "**", "//", "__", "~~", "- ", "[ ] ", NULL};
@@ -485,6 +523,10 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     }
     btn(tools, "go-down-symbolic", "Lower object", layer_order, s);
     btn(tools, "go-up-symbolic", "Raise object", layer_order, s);
+    W *align = box(0, 2);
+    APP(layers, align);
+    btn(align, NULL, "Center horizontally", align_object, s);
+    btn(align, NULL, "Center vertically", align_object, s);
     btn(tools, "edit-delete-symbolic", "Remove selected", layer_delete, s);
     if (s->kind == SHEET) {
         APP(main, wide(sheet_ui(s)));
