@@ -1,14 +1,7 @@
-static char *selected(Shell *s) {
-    GFileInfo *i = gtk_single_selection_get_selected_item(s->selection);
-    if (!i)
-        return NULL;
-    if (!g_object_get_data(G_OBJECT(i), "path"))
-        g_object_set_data_full(G_OBJECT(i), "path",
-                               g_build_filename(s->folder, g_file_info_get_name(i), NULL), g_free);
-    return g_object_get_data(G_OBJECT(i), "path");
-}
+#include "file_actions.h"
+#include "quick_look.h"
 static void activate_file(GtkListView *b, guint index, Shell *s) {
-    gtk_single_selection_set_selected(s->selection, index);
+    gtk_selection_model_select_item(s->selection, index, TRUE);
     S(p) = g_strdup(selected(s));
     open_path(s, p);
 }
@@ -102,13 +95,23 @@ static void make_browser(Shell *s) {
     GtkSortListModel *sorted = gtk_sort_list_model_new(
         G_LIST_MODEL(filtered), GTK_SORTER(gtk_custom_sorter_new(compare_files, NULL, NULL)));
     gtk_sort_list_model_set_incremental(sorted, TRUE);
-    s->selection = gtk_single_selection_new(G_LIST_MODEL(sorted));
-    gtk_single_selection_set_autoselect(s->selection, FALSE);
+    s->selection = GTK_SELECTION_MODEL(gtk_multi_selection_new(G_LIST_MODEL(sorted)));
     GtkListItemFactory *f = gtk_signal_list_item_factory_new();
     ON(f, "setup", row_setup, s);
     ON(f, "bind", row_bind, s);
     s->files = gtk_list_view_new(GTK_SELECTION_MODEL(s->selection), f);
     ON(s->files, "activate", activate_file, s);
+    gtk_list_view_set_enable_rubberband(GTK_LIST_VIEW(s->files), TRUE);
+    W *actions = box(0, 4);
+    APP(s->tools, actions);
+    btn(actions, "view-reveal-symbolic", "Quick Look   Space", quick_start, s);
+    cmd(actions, s, "edit-copy-symbolic", "Copy   Ctrl+C", "Copy");
+    cmd(actions, s, "edit-cut-symbolic", "Cut   Ctrl+X", "Cut");
+    cmd(actions, s, "edit-paste-symbolic", "Paste   Ctrl+V", "Paste");
+    cmd(actions, s, "document-edit-symbolic", "Rename", "Rename");
+    btn(actions, "document-properties-symbolic", "Properties", file_properties, s);
+    cmd(actions, s, "user-trash-symbolic", "Move to Trash", "Trash selected");
+    APP(actions, cl(wide(label("Space to preview  •  Ctrl or Shift to select")), "mini"));
 }
 static void folder(Shell *s, const char *path) {
     if (!path)
@@ -172,8 +175,8 @@ static void prompt_ok(W *w, Shell *s) {
         S(p) = g_build_filename(s->folder, v, NULL);
         GError *e = NULL;
         g_autoptr(GFile) dst = g_file_new_for_path(p);
-        if (EQ(a, "Rename") && selected(s)) {
-            g_autoptr(GFile) src = g_file_new_for_path(selected(s));
+        if (EQ(a, "Rename")) {
+            g_autoptr(GFile) src = g_file_new_for_path(g_object_get_data(G_OBJECT(b), "rename-path"));
             g_file_move(src, dst, G_FILE_COPY_NOFOLLOW_SYMLINKS, NULL, NULL, NULL, &e);
         } else
             g_file_make_directory(dst, NULL, &e);
@@ -196,33 +199,24 @@ static void prompt_ok(W *w, Shell *s) {
     dismiss(b);
 }
 static void prompt(Shell *s, const char *a) {
+    if (EQ(a, "Rename")) {
+        g_autoptr(GtkBitset) set = gtk_selection_model_get_selection(s->selection);
+        if (gtk_bitset_get_size(set) != 1) {
+            msg(s, "Select one item to rename");
+            return;
+        }
+    }
     W *b = dialog(s, a, 370, 120);
     g_object_set_data_full(G_OBJECT(b), "action", g_strdup(a), g_free);
     W *e = entry("Name");
     APP(b, e);
     if (EQ(a, "Rename") && selected(s)) {
+        g_object_set_data_full(G_OBJECT(b), "rename-path", g_strdup(selected(s)), g_free);
         S(n) = g_path_get_basename(selected(s));
         gtk_editable_set_text(GTK_EDITABLE(e), n);
     }
     cl(btn(b, NULL, a, prompt_ok, s), "suggested-action");
     ON(e, "activate", prompt_ok, s);
-}
-static void paste(Shell *s) {
-    if (!s->clipboard)
-        return;
-    S(n) = g_path_get_basename(s->clipboard);
-    S(p) = g_build_filename(s->folder, n, NULL);
-    g_autoptr(GFile) a = g_file_new_for_path(s->clipboard), b = g_file_new_for_path(p);
-    GError *e = NULL;
-    if (s->cut)
-        g_file_move(a, b, G_FILE_COPY_NOFOLLOW_SYMLINKS, NULL, NULL, NULL, &e);
-    else
-        g_file_copy(a, b, G_FILE_COPY_NOFOLLOW_SYMLINKS, NULL, NULL, NULL, &e);
-    if (e) {
-        msg(s, e->message);
-        g_error_free(e);
-    } else
-        folder(s, s->folder);
 }
 static void choose_done(GtkNativeDialog *n, int response, Shell *s) {
     if (response == GTK_RESPONSE_ACCEPT) {

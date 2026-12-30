@@ -40,11 +40,11 @@ struct Shell {
     int mode, dropstart;
     char *forward;
     GtkDirectoryList *dir;
-    GtkSingleSelection *selection;
+    GtkSelectionModel *selection;
     GtkFilter *filefilter;
     Doc *quick;
     W *win, *tabs, *side, *tools, *status, *files, *address, *filter, *info, *split, *recent, *head;
-    char *folder, *previous, *clipboard;
+    char *folder, *previous;
     gboolean cut, hidden, nav_key;
     int zen, previous_mode;
     W *island, *reader_pages, *reader_zoom, *reader_find, *folio;

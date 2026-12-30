@@ -269,19 +269,12 @@ static void action(Shell *s, const char *a) {
         S(p) = get("closed", NULL);
         open_path(s, p);
     } else if ((EQ(a, "Copy") || EQ(a, "Cut")) && file) {
-        g_free(s->clipboard);
-        s->clipboard = g_strdup(file);
-        s->cut = EQ(a, "Cut");
-        msg(s, "Ready to paste");
+        stage_files(s, EQ(a, "Cut"));
     } else if (EQ(a, "Paste"))
-        paste(s);
-    else if (EQ(a, "Trash selected") && file) {
-        g_autoptr(GFile) f = g_file_new_for_path(file);
-        if (g_file_trash(f, NULL, NULL))
-            folder(s, s->folder);
-        else
-            msg(s, "Trash unavailable");
-    } else if (d && EQ(a, "Save"))
+        start_batch(s, g_object_get_data(G_OBJECT(s->files), "clipboard"), s->folder, s->cut);
+    else if (EQ(a, "Trash selected") && file)
+        confirm_trash(s);
+    else if (d && EQ(a, "Save"))
         save(d);
     else if (d && EQ(a, "Discard changes") && d->dirty) {
         W *b = dialog(s, "Discard unsaved edits?", 350, 100);
@@ -319,6 +312,8 @@ static void action(Shell *s, const char *a) {
     }
 }
 static gboolean keys(GtkEventControllerKey *c, guint k, guint code, GdkModifierType m, Shell *s) {
+    if (quick_key(s, k, m))
+        return TRUE;
     Studio *studio = studio_of(current(s));
     if ((!studio || !studio->present) && reader_keys(s, k, m))
         return TRUE;
@@ -348,42 +343,16 @@ static gboolean keys(GtkEventControllerKey *c, guint k, guint code, GdkModifierT
         }
     }
     const char *a = NULL;
-    if (s->quick && (k == GDK_KEY_Escape || k == GDK_KEY_Right || k == GDK_KEY_Left)) {
-        Doc *d = s->quick;
-        if (d->dirty) {
-            s->quick = NULL;
-            s->zen = FALSE;
-            panels(s);
-            return TRUE;
-        }
-        int next = (int)gtk_single_selection_get_selected(s->selection) + (k == GDK_KEY_Right ? 1 : -1);
-        close_doc(NULL, d);
-        s->quick = NULL;
-        if (k != GDK_KEY_Escape && next >= 0 &&
-            next < (int)g_list_model_get_n_items(G_LIST_MODEL(s->selection))) {
-            gtk_single_selection_set_selected(s->selection, next);
-            Doc *before = current(s);
-            open_path(s, selected(s));
-            if (before != current(s))
-                s->quick = current(s);
-        }
-        s->zen = s->quick != NULL;
-        panels(s);
-        if (!s->zen) {
-            page_view(s, "Files");
-            gtk_widget_grab_focus(s->files);
-        }
-        return TRUE;
-    }
-
     if (m & GDK_CONTROL_MASK) {
         switch (gdk_keyval_to_lower(k)) {
         case GDK_KEY_c:
         case GDK_KEY_x:
         case GDK_KEY_v: {
             W *f = gtk_window_get_focus(GTK_WINDOW(s->win));
-            if (f && gtk_widget_is_ancestor(f, s->files))
-                a = k == GDK_KEY_c ? "Copy" : k == GDK_KEY_x ? "Cut" : "Paste";
+            if (EQ(gtk_stack_get_visible_child_name(GTK_STACK(s->stack)), "Files") &&
+                (!f || (!GTK_IS_EDITABLE(f) && !gtk_widget_is_ancestor(f, s->filter))))
+                a = gdk_keyval_to_lower(k) == GDK_KEY_c ? "Copy" :
+                    gdk_keyval_to_lower(k) == GDK_KEY_x ? "Cut" : "Paste";
             break;
         }
         case GDK_KEY_Tab:
@@ -465,13 +434,7 @@ static gboolean keys(GtkEventControllerKey *c, guint k, guint code, GdkModifierT
         case GDK_KEY_space: {
             W *focus = gtk_window_get_focus(GTK_WINDOW(s->win));
             if (focus && gtk_widget_is_ancestor(focus, s->files) && selected(s)) {
-                Doc *before = current(s);
-                open_path(s, selected(s));
-                if (before != current(s)) {
-                    s->quick = current(s);
-                    s->zen = TRUE;
-                    panels(s);
-                }
+                quick_start(NULL, s);
                 return TRUE;
             }
             break;
