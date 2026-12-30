@@ -1,0 +1,13 @@
+---
+name: Report a defect
+about: Reproduce an unexpected result with safe sample data
+---
+## Version, OS, display backend or Android API
+
+## Steps and synthetic input
+
+## Expected and observed result
+
+## Relevant optional engines
+
+Remove personal information and invitation codes. Follow SECURITY.md for sensitive reports.
