@@ -128,10 +128,7 @@ static void studio_load(Studio *s) {
     gtk_label_set_text(GTK_LABEL(s->page), n);
     if (s->grid) {
         gtk_editable_set_text(GTK_EDITABLE(s->sheet_name), str(s->p, "body"));
-        gtk_label_set_text(GTK_LABEL(s->formula), "Select a cell to edit its value or formula");
-        for (W *w = CHILD(s->grid); w; w = NEXT(w))
-            if (GTK_IS_ENTRY(w))
-                cell_display(w, s);
+        sheet_refresh(s);
     }
     s->loading = FALSE;
     studio_save(s);
@@ -652,7 +649,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     studio_load(s);
     if (!d->dirty)
         msg(shell, s->kind == SHEET
-                       ? "20 rows × 8 columns   •   Select formulas to edit   •   Local autosave"
+                       ? "Jump to any address   •   Shift + arrows to select   •   F2 to edit   •   Local autosave"
                        : "Local autosave   •   Drag objects to move, bottom right to resize   •   "
                          "Ctrl+B for bold");
 }

@@ -48,6 +48,7 @@ enum { PROJECT_LIMIT = 32 * 1024 * 1024 };
 static gboolean ordinal(J *o, const char *k, int max) {
     return numeric(o, k, 0, max) && val(o, k) == integer(o, k);
 }
+#include "coordinates.h"
 static gboolean valid_project(J *root) {
     if (!numeric(root, "prism", 1, 1) || !ordinal(root, "kind", 3) || !ordinal(root, "layout", 7))
         return FALSE;
@@ -67,13 +68,7 @@ static gboolean valid_project(J *root) {
             (field(p, "slideLayout") && !ordinal(p, "slideLayout", 3)) ||
             (field(p, "margin") && !ordinal(p, "margin", 2)))
             return FALSE;
-        json_object_object_foreach(cells, k, v) {
-            int row = 0, n = 0;
-            if (*k < 'A' || *k > 'H' || k[1] < '1' || k[1] > '9' ||
-                sscanf(k + 1, "%2d%n", &row, &n) != 1 || k[n + 1] || row > 20 ||
-                !bounded_text(cells, k, 1024))
-                return FALSE;
-        }
+        if (!sheet_valid(p, cells)) return FALSE;
         for (size_t j = 0; j < len(layers); j++) {
             J *l = at(layers, j);
             if (integer(l, "type") == 4) {

@@ -85,7 +85,7 @@ static void convert(Shell *s) {
                            "Audio → WAV",
                            "Insert second PDF before page • tab order",
                            "Replace page with second PDF • tab order",
-                           "CSV → editable .prism sheet (8 × 20)",
+                           "CSV → editable .prism sheet",
                            NULL};
     Doc *source = current(s);
     int *map = g_new0(int, G_N_ELEMENTS(names));

@@ -1,8 +1,7 @@
 // One bounded dependency walk per evaluation. No external references or scripting.
 typedef struct {
     J *page;
-    unsigned char state[160]; // unseen, evaluating, cached
-    double value[160];
+    GHashTable *memo; // referenced cells only, NULL value marks a cycle
     const char *error;
     int depth, steps;
 } Calculation;
@@ -21,38 +20,45 @@ static gboolean eat_formula(Formula *f, char ch) {
     f->cursor++;
     return TRUE;
 }
-static int formula_ref(Formula *f) {
+static gint64 formula_ref(Formula *f) {
     eat_formula(f, '$');
-    char col = peek_formula(f);
-    if (col < 'A' || col > 'H') return -1;
-    f->cursor++;
+    peek_formula(f);
+    char key[12];
+    int i = 0, col, row;
+    while (g_ascii_isupper(*f->cursor) && i < 3) key[i++] = *f->cursor++;
     eat_formula(f, '$');
-    if (*f->cursor < '1' || *f->cursor > '9') return -1;
-    int row = *f->cursor++ - '0';
-    if (g_ascii_isdigit(*f->cursor)) row = row * 10 + *f->cursor++ - '0';
-    return row > 20 ? -1 : (row - 1) * 8 + col - 'A';
+    while (g_ascii_isdigit(*f->cursor) && i < 10) key[i++] = *f->cursor++;
+    key[i] = 0;
+    if (!sheet_address(key, &col, &row)) return -1;
+    return (gint64)row * SHEET_COLS + col;
 }
 static double formula_expr(Formula *f, int priority);
-static double evaluate_cell(Calculation *c, int k) {
-    if (k < 0 || k >= 160) return formula_error(c, "#REF!");
-    if (c->state[k] == 1) return formula_error(c, "#CYCLE!");
-    if (c->state[k] == 2) return c->value[k];
-    c->state[k] = 1;
-    const char *raw = cell(c->page, k % 8, k / 8);
+static double evaluate_cell(Calculation *c, gint64 k) {
+    if (k < 0 || c->error) return formula_error(c, "#REF!");
+    gpointer cached;
+    if (g_hash_table_lookup_extended(c->memo, &k, NULL, &cached))
+        return cached ? *(double *)cached : formula_error(c, "#CYCLE!");
+    gint64 *key = g_new(gint64, 1);
+    *key = k;
+    g_hash_table_insert(c->memo, key, NULL);
+    int x = k % SHEET_COLS, y = k / SHEET_COLS;
+    const char *raw = cell(c->page, x, y), *kind = cell_kind(c->page, x, y);
     double v = 0;
-    if (*raw == '=') {
+    if (EQ(kind, "formula")) {
         S(upper) = g_ascii_strup(raw + 1, -1);
         Formula f = {c, upper};
         v = formula_expr(&f, 0);
         if (peek_formula(&f)) formula_error(c, "#ERROR!");
-    } else if (*raw) {
+    } else if (EQ(kind, "boolean")) v = EQ(raw, "TRUE");
+    else if (EQ(kind, "error")) formula_error(c, raw);
+    else if (*raw) {
         char *end;
         v = g_ascii_strtod(raw, &end);
         if (*end || end == raw) formula_error(c, "#VALUE!");
     }
     if (!isfinite(v)) formula_error(c, "#NUM!");
-    c->state[k] = 2;
-    return c->value[k] = v;
+    g_hash_table_insert(c->memo, g_memdup2(&k, sizeof k), g_memdup2(&v, sizeof v));
+    return v;
 }
 static double formula_atom(Formula *f) {
     Calculation *c = f->calc;
@@ -73,26 +79,28 @@ static double formula_atom(Formula *f) {
     }
     const char *names[] = {"SUM", "MIN", "MAX", "COUNT", "AVERAGE"};
     for (int op = 0; op < 5; op++) {
-        if (!g_str_has_prefix(f->cursor, names[op])) continue;
+        if (!g_str_has_prefix(f->cursor, names[op]) || g_ascii_isdigit(f->cursor[strlen(names[op])])) continue;
         f->cursor += strlen(names[op]);
         if (!eat_formula(f, '(')) return formula_error(c, "#ERROR!");
-        int a = formula_ref(f);
+        gint64 a = formula_ref(f);
         if (a < 0 || !eat_formula(f, ':')) return formula_error(c, "#REF!");
-        int b = formula_ref(f);
-        if (b < a || b % 8 < a % 8 || !eat_formula(f, ')')) return formula_error(c, "#REF!");
+        gint64 b = formula_ref(f);
+        if (b < a || b % SHEET_COLS < a % SHEET_COLS || !eat_formula(f, ')')) return formula_error(c, "#REF!");
         double result = 0;
         int n = 0;
-        for (int y = a / 8; y <= b / 8; y++)
-            for (int x = a % 8; x <= b % 8; x++) {
+        for (int y = a / SHEET_COLS; y <= b / SHEET_COLS; y++)
+            for (int x = a % SHEET_COLS; x <= b % SHEET_COLS; x++) {
                 if (++c->steps > 65536) return formula_error(c, "#LIMIT!");
                 const char *raw = cell(c->page, x, y);
                 if (!*raw) continue;
-                if (*raw != '=') {
+                const char *kind = cell_kind(c->page, x, y);
+                if (EQ(kind, "text") || EQ(kind, "boolean") || EQ(kind, "date")) continue;
+                if (!EQ(kind, "formula") && !EQ(kind, "error")) {
                     char *end;
                     g_ascii_strtod(raw, &end);
                     if (*end) continue;
                 }
-                double v = evaluate_cell(c, y * 8 + x);
+                double v = evaluate_cell(c, (gint64)y * SHEET_COLS + x);
                 if (c->error) return 0;
                 if (op == 1 || op == 2)
                     result = !n ? v : op == 1 ? MIN(result, v) : MAX(result, v);
@@ -126,9 +134,10 @@ static double formula_expr(Formula *f, int priority) {
 }
 static char *computed(J *p, int x, int y) {
     const char *raw = cell(p, x, y);
-    if (*raw != '=') return g_strdup(raw);
-    Calculation c = {.page = p};
-    double result = evaluate_cell(&c, y * 8 + x);
+    if (!EQ(cell_kind(p, x, y), "formula")) return g_strdup(raw);
+    g_autoptr(GHashTable) memo = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+    Calculation c = {.page = p, .memo = memo};
+    double result = evaluate_cell(&c, (gint64)y * SHEET_COLS + x);
     char buf[G_ASCII_DTOSTR_BUF_SIZE];
     return g_strdup(c.error ? c.error : g_ascii_formatd(buf, sizeof buf, "%.10g", result));
 }

@@ -65,7 +65,7 @@ static char *rich(const char *s) {
     return g_string_free(out, FALSE);
 }
 #include "slides.h"
-static void sheet_draw(cairo_t *, J *, int, int, int);
+static int sheet_draw(cairo_t *, J *, int, int, int, int);
 static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
     J *layers = field(p, "layers");
     for (size_t i = 0; i < len(layers); i++) {
@@ -148,9 +148,9 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
         return 1;
     }
     if (kind == SHEET) {
-        sheet_draw(c, p, w, h, paper);
+        int count = sheet_draw(c, p, w, h, paper, target);
         cairo_restore(c);
-        return 1;
+        return count;
     }
     color(c, tones[paper]);
     if (kind == DOCUMENT && field(p, "header") && *str(p, "header"))
