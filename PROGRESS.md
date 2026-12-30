@@ -22,3 +22,5 @@ Recovered main at 055b68c by importing the clone metadata and reading its index 
 - Continuous PDF now uses a persistent resource-limited Poppler child per active reader, serialized visible-first requests, direct Cairo pixels, 45 s idle retirement and legacy conversion fallback. Single-page editing and initial preview retain the compatibility path.
 - Xvfb mixed PDF, debug build. First three requests 38/10/11 ms including IPC, reader/child RSS 162/40 MiB. Three Ctrl-wheel steps each way returned the test pattern to the same pixel row (minimum image difference at zero displacement). Added right rail, double-click zoom and fixed gutter drift. Physical touchpad unverified.
 - Next action — Pocket continuous pinch and animated navigation, signed update and installed-build checks. Historical checkpoints remain in Git.
+
+- Native Poppler GLib geometry, initial raster and thumbnail conversion now precede the CLI fallback. Optimized converter workflow passed including mixed sizes, rotation and malformed files. Added floating bottom controls, Pure annotation entry and debounced fractional position for single-column flow. Installed checks pending.

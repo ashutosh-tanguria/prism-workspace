@@ -13,7 +13,8 @@ typedef struct {
 } Leaf;
 typedef struct {
     Doc *d;
-    W *area, *single, *rail;
+    W *area, *single, *rail, *frame, *dock, *counter;
+    double restore;
     GtkAdjustment *scroll;
     GSubprocess *worker;
     gboolean busy, fallback, syncing;
@@ -52,6 +53,14 @@ static gboolean flow_save(gpointer p) {
     if (pref("history", 1)) {
         S(k) = reading_key(f->d, "reading");
         num(k, f->d->number);
+        if (f->columns == 1 && f->offsets && f->rows && f->width > 1) {
+            int row = CLAMP(f->d->number - 1, 0, f->rows - 1);
+            double fraction = (f->y - f->offsets[row]) / MAX(1.,f->offsets[row+1]-f->offsets[row]);
+            S(key) = reading_key(f->d,"reading-offset");
+            num(key, (int)round(100000 * prism_clamp(fraction,0,1)));
+            S(page) = reading_key(f->d,"reading-offset-page");
+            num(page, row+1);
+        }
     }
     return G_SOURCE_REMOVE;
 }
@@ -88,7 +97,11 @@ static void flow_layout(Flow *f, int width, int height) {
         if (f->requested_page > 0) {
             old = CLAMP((f->requested_page - 1) / f->columns, 0, rows - 1);
             fraction = 0;
-            if (width > 1 && height > 1) f->requested_page = 0;
+            if (width > 1 && height > 1) {
+                f->requested_page = 0;
+                fraction = f->restore;
+                f->restore = 0;
+            }
         }
         old = CLAMP(old, 0, rows - 1);
         f->y = prism_clamp(f->offsets[old] + fraction * (f->offsets[old + 1] - f->offsets[old]),
@@ -115,9 +128,10 @@ static void flow_move(Flow *f, double y, double pan) {
         S(label) = F("%d / %d", first, d->count);
         gtk_label_set_text(GTK_LABEL(d->page), label);
         if (current(d->s) == d) gtk_label_set_text(GTK_LABEL(d->s->folio), label);
-        if (f->save) g_source_remove(f->save);
-        f->save = g_timeout_add(350, flow_save, f);
+        gtk_label_set_text(GTK_LABEL(f->counter), label);
     }
+    if (f->save) g_source_remove(f->save);
+    f->save = g_timeout_add(450, flow_save, f);
     flow_schedule(f);
     gtk_widget_queue_draw(f->area);
 }
@@ -131,6 +145,7 @@ static void flow_jump(Flow *f, int page) {
     // Exact destination, even if the last short page cannot reach the top.
     f->d->number = page;
     S(t) = F("%d / %d", page, f->d->count);
+    gtk_label_set_text(GTK_LABEL(f->counter), t);
     gtk_label_set_text(GTK_LABEL(f->d->page), t);
     if (current(f->d->s) == f->d) gtk_label_set_text(GTK_LABEL(f->d->s->folio), t);
     if (f->save) g_source_remove(f->save);
@@ -438,9 +453,9 @@ static void flow_pinch_end(GtkGesture *g, GdkEventSequence *seq, Flow *f) {
 static void flow_single(Doc *d) {
     Flow *f = d->flow;
     if (!f || !f->columns) return;
-    f->columns = 0;
     if (f->save) { g_source_remove(f->save); f->save = 0; flow_save(f); }
-    gtk_widget_hide(f->rail); gtk_widget_hide(f->area); gtk_widget_show(f->single);
+    f->columns = 0;
+    gtk_widget_hide(f->rail); gtk_widget_hide(f->frame); gtk_widget_show(f->single);
     for (int j = 0; j < FLOW_SLOTS; j++) {
         if (f->leaves[j].pending) cancel_preview(f->leaves[j].pending);
         drop_leaf(&f->leaves[j]);
@@ -456,7 +471,7 @@ static void flow_switch(Doc *d, int columns) {
         f->aspect = CLAMP(gdk_paintable_get_intrinsic_aspect_ratio(GDK_PAINTABLE(d->original)), .01, 100.);
         Ink *i = d->ink;
         if (gtk_widget_get_visible(i->palette)) palette_toggle(NULL, i);
-        gtk_widget_hide(f->single); gtk_widget_show(f->rail); gtk_widget_show(f->area);
+        gtk_widget_hide(f->single); gtk_widget_show(f->rail); gtk_widget_show(f->frame);
     }
     f->columns = columns; f->pan = 0;
     gtk_widget_grab_focus(f->area);
@@ -467,7 +482,15 @@ static void flow_default(Doc *d) {
     Flow *f = d->flow;
     if (f && !f->started && d->count && d->original) {
         f->started = TRUE;
-        if (pref("continuous-default", 1)) { d->fit_width = TRUE; flow_switch(d, 1); }
+        if (pref("continuous-default", 1)) {
+            if (pref("history",1)) {
+                S(page) = reading_key(d,"reading-offset-page");
+                S(key) = reading_key(d,"reading-offset");
+                if (pref(page,0)==d->number) f->restore=prism_clamp(pref(key,0)/100000.,0.,1.);
+            }
+            d->fit_width = TRUE;
+            flow_switch(d, 1);
+        }
     }
 }
 static void flow_resize(GtkDrawingArea *area, int width, int height, Flow *f) {
@@ -475,12 +498,38 @@ static void flow_resize(GtkDrawingArea *area, int width, int height, Flow *f) {
     flow_layout(f,width,height);
     flow_move(f,f->y,f->pan);
 }
+static void flow_previous(W *w, Flow *f) { flow_jump(f,f->d->number-1); }
+static void flow_next(W *w, Flow *f) { flow_jump(f,f->d->number+1); }
+static void flow_fit(W *w, Flow *f) { flow_zoom_at(f,1.,f->width/2.,f->height/2.); }
+static void flow_pointer(GtkEventControllerMotion *ctrl, double x, double y, Flow *f) {
+    gtk_revealer_set_reveal_child(GTK_REVEALER(f->dock), y > f->height - 90);
+}
 static void flow_attach(Doc *d, W *row, W *single) {
     Flow *f = d->flow = g_new0(Flow, 1);
     f->single = single; f->d = d; f->aspect = .707;
     W *a = f->area = cl(gtk_drawing_area_new(), "paper");
     gtk_widget_set_focusable(a, TRUE);
-    APP(row, wide(grow(a))); gtk_widget_hide(a);
+    f->frame = gtk_overlay_new();
+    gtk_overlay_set_child(GTK_OVERLAY(f->frame),a);
+    APP(row, wide(grow(f->frame)));
+    gtk_widget_hide(f->frame);
+    f->dock = gtk_revealer_new();
+    gtk_revealer_set_transition_duration(GTK_REVEALER(f->dock),pref("motion",1) ? 170 : 0);
+    gtk_widget_set_halign(f->dock,GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(f->dock,GTK_ALIGN_END);
+    gtk_widget_set_margin_bottom(f->dock,14);
+    W *tools = cl(box(0,3),"reader-dock");
+    btn(tools,"go-up-symbolic","Previous page",flow_previous,f);
+    f->counter = label("");
+    APP(tools,f->counter);
+    btn(tools,"go-down-symbolic","Next page",flow_next,f);
+    btn(tools,"zoom-fit-best-symbolic","Reset zoom",flow_fit,f);
+    btn(tools,"document-edit-symbolic","Annotate current page",palette_toggle,d->ink);
+    gtk_revealer_set_child(GTK_REVEALER(f->dock),tools);
+    gtk_overlay_add_overlay(GTK_OVERLAY(f->frame),f->dock);
+    GtkEventController *motion = gtk_event_controller_motion_new();
+    ON(motion,"motion",flow_pointer,f);
+    gtk_widget_add_controller(f->frame,motion);
     g_object_set_data_full(G_OBJECT(a), "flow", f, flow_free);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a), flow_draw, f, NULL);
     ON(a,"resize",flow_resize,f);

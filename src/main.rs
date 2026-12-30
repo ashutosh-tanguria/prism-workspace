@@ -271,77 +271,82 @@ fn worker(a: &[String]) -> Result<()> {
             fs::write(out, info.stdout)?;
         }
         "geometry" => {
-            // Poppler reports actual rotated page dimensions. Keep output locale-independent.
-            let info = Command::new("pdfinfo")
-                .env("LC_ALL", "C")
-                .arg(src)
-                .output()?;
-            if !info.status.success() {
-                return Err("Unable to read PDF geometry".into());
-            }
-            let summary = String::from_utf8_lossy(&info.stdout);
-            let count: u32 = summary
-                .lines()
-                .find_map(|line| {
-                    line.strip_prefix("Pages:")
-                        .and_then(|n| n.trim().parse().ok())
-                })
-                .ok_or("Missing page count")?;
-            if count == 0 || count > 100_000 {
-                return Err("Unsupported page count".into());
-            }
-            let mut output = writer()?;
-            writeln!(output, "{count}")?;
-            let pages = Command::new("pdfinfo")
-                .env("LC_ALL", "C")
-                .args(["-f", "1", "-l", &count.to_string(), src])
-                .output()?;
-            if pages.status.success() {
-                use std::collections::BTreeMap;
-                let mut sizes = BTreeMap::<u32, (f64, f64)>::new();
-                let mut rotations = BTreeMap::<u32, i32>::new();
-                for line in String::from_utf8_lossy(&pages.stdout).lines() {
-                    let mut parts = line.split_whitespace();
-                    if parts.next() != Some("Page") {
-                        continue;
-                    }
-                    let Some(page) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
-                        continue;
-                    };
-                    if page == 0 || page > count {
-                        continue;
-                    }
-                    match parts.next() {
-                        Some("rot:") => {
-                            if let Some(rot) = parts.next().and_then(|s| s.parse::<i32>().ok()) {
-                                rotations.insert(page, rot);
-                            }
-                        }
-                        Some("size:") => {
-                            let Some(w) = parts.next().and_then(|s| s.parse::<f64>().ok()) else {
-                                continue;
-                            };
-                            if parts.next() != Some("x") {
-                                continue;
-                            }
-                            let Some(h) = parts.next().and_then(|s| s.parse::<f64>().ok()) else {
-                                continue;
-                            };
-                            if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 {
-                                sizes.insert(page, (w, h));
-                            }
-                        }
-                        _ => {}
-                    }
+            if native(&["pdf-native".into(), out.into(), src.into()], false) != 0 {
+                // Poppler reports actual rotated page dimensions. Keep output locale-independent.
+                let info = Command::new("pdfinfo")
+                    .env("LC_ALL", "C")
+                    .arg(src)
+                    .output()?;
+                if !info.status.success() {
+                    return Err("Unable to read PDF geometry".into());
                 }
-                for (page, (mut w, mut h)) in sizes {
-                    if rotations
-                        .get(&page)
-                        .is_some_and(|rot| rot.rem_euclid(180) == 90)
-                    {
-                        std::mem::swap(&mut w, &mut h);
+                let summary = String::from_utf8_lossy(&info.stdout);
+                let count: u32 = summary
+                    .lines()
+                    .find_map(|line| {
+                        line.strip_prefix("Pages:")
+                            .and_then(|n| n.trim().parse().ok())
+                    })
+                    .ok_or("Missing page count")?;
+                if count == 0 || count > 100_000 {
+                    return Err("Unsupported page count".into());
+                }
+                let mut output = writer()?;
+                writeln!(output, "{count}")?;
+                let pages = Command::new("pdfinfo")
+                    .env("LC_ALL", "C")
+                    .args(["-f", "1", "-l", &count.to_string(), src])
+                    .output()?;
+                if pages.status.success() {
+                    use std::collections::BTreeMap;
+                    let mut sizes = BTreeMap::<u32, (f64, f64)>::new();
+                    let mut rotations = BTreeMap::<u32, i32>::new();
+                    for line in String::from_utf8_lossy(&pages.stdout).lines() {
+                        let mut parts = line.split_whitespace();
+                        if parts.next() != Some("Page") {
+                            continue;
+                        }
+                        let Some(page) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
+                            continue;
+                        };
+                        if page == 0 || page > count {
+                            continue;
+                        }
+                        match parts.next() {
+                            Some("rot:") => {
+                                if let Some(rot) = parts.next().and_then(|s| s.parse::<i32>().ok())
+                                {
+                                    rotations.insert(page, rot);
+                                }
+                            }
+                            Some("size:") => {
+                                let Some(w) = parts.next().and_then(|s| s.parse::<f64>().ok())
+                                else {
+                                    continue;
+                                };
+                                if parts.next() != Some("x") {
+                                    continue;
+                                }
+                                let Some(h) = parts.next().and_then(|s| s.parse::<f64>().ok())
+                                else {
+                                    continue;
+                                };
+                                if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 {
+                                    sizes.insert(page, (w, h));
+                                }
+                            }
+                            _ => {}
+                        }
                     }
-                    writeln!(output, "{page} {w} {h}")?;
+                    for (page, (mut w, mut h)) in sizes {
+                        if rotations
+                            .get(&page)
+                            .is_some_and(|rot| rot.rem_euclid(180) == 90)
+                        {
+                            std::mem::swap(&mut w, &mut h);
+                        }
+                        writeln!(output, "{page} {w} {h}")?;
+                    }
                 }
             }
         }
@@ -358,20 +363,29 @@ fn worker(a: &[String]) -> Result<()> {
             } else {
                 "1800".into()
             };
-            run(Command::new("pdftocairo")
-                .args([
-                    "-png",
-                    "-singlefile",
-                    "-scale-to",
-                    &resolution,
-                    "-f",
-                    &p,
-                    "-l",
-                    &p,
-                    src,
-                    "-",
-                ])
-                .stdout(writer()?))?;
+            let args = [
+                "pdf-native".into(),
+                out.into(),
+                src.into(),
+                p.clone(),
+                resolution.clone(),
+            ];
+            if op == "flow-render" || native(&args, false) != 0 {
+                run(Command::new("pdftocairo")
+                    .args([
+                        "-png",
+                        "-singlefile",
+                        "-scale-to",
+                        &resolution,
+                        "-f",
+                        &p,
+                        "-l",
+                        &p,
+                        src,
+                        "-",
+                    ])
+                    .stdout(writer()?))?;
+            }
         }
         "words" => run(Command::new("pdftotext").args(["-tsv", "-l", "500", src, out]))?,
         "text" => run(Command::new("pdftotext").args([src, out]))?,
