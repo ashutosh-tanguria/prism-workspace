@@ -24,10 +24,12 @@ typedef struct {
     guint draft;
     int number, serial, count;
     W *strip, *list, *export;
-    void *ink;
+    void *ink, *text;
     GHashTable *cache;
     gboolean dirty, pin;
     double zoom;
+    gboolean fit_width, invert;
+    GdkTexture *original;
     gpointer board;
 } Doc;
 struct Shell {
@@ -40,7 +42,7 @@ struct Shell {
     Doc *quick;
     W *win, *tabs, *side, *tools, *status, *files, *address, *filter, *info, *split, *recent, *head;
     char *folder, *previous, *clipboard;
-    gboolean cut, hidden;
+    gboolean cut, hidden, nav_key;
     int zen, previous_mode;
     W *island, *reader_pages, *reader_zoom, *reader_find, *folio;
     int panels;
@@ -291,8 +293,8 @@ typedef struct json_object J;
 #define encode(o) json_object_to_json_string_ext(o, JSON_C_TO_STRING_PLAIN)
 #include "ink.h"
 static const char *symbol(const char *);
-static void project_open(Shell*,const char*);
-static void design_copy(W*,Doc*);
+static void project_open(Shell *, const char *);
+static void design_copy(W *, Doc *);
 #include "doc.h"
 #include "pages.h"
 #include "browser.h"

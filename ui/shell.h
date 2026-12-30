@@ -94,9 +94,7 @@ static void action(Shell *s, const char *a) {
         gtk_text_buffer_place_cursor(buffer(d), &t);
         gtk_text_view_scroll_to_iter(GTK_TEXT_VIEW(d->view), &t, .15, FALSE, 0, 0);
     } else if (d && d->pdf && (EQ(a, "Find PDF") || EQ(a, "Find"))) {
-        Doc *t = tab(s, "PDF text", "Extracted");
-        S(out) = scratch("txt");
-        job(s, t, "text", out, (char *[]){d->pdf, NULL}, read_editor);
+        pdf_search(d);
     }
 
     else if (EQ(a, "Grid")) {

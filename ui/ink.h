@@ -49,6 +49,7 @@ static int attr(J *l, const char *k, int fallback) {
     return json_object_object_get_ex(m, k, &v) ? json_object_get_int(v) : fallback;
 }
 static double coord(J *l, int k) { return json_object_get_double(at(l, k)); }
+static void pdf_selection(Ink *, cairo_t *);
 static void ink_draw(GtkDrawingArea *area, cairo_t *c, int w, int h, void *data) {
     Ink *i = data;
     GdkPaintable *p = gtk_picture_get_paintable(GTK_PICTURE(i->d->pic));
@@ -63,6 +64,8 @@ static void ink_draw(GtkDrawingArea *area, cairo_t *c, int w, int h, void *data)
     i->y = (h - i->h) / 2;
     cairo_rectangle(c, i->x, i->y, i->w, i->h);
     cairo_clip(c);
+    if (area)
+        pdf_selection(i, c);
     cairo_set_line_join(c, CAIRO_LINE_JOIN_ROUND);
     cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
     for (int plane = 0; plane < 2; plane++)

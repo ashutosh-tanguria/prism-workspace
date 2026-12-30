@@ -10,10 +10,11 @@ static void view_mode(Shell *s, int mode) {
         page_view(s, "Tabs");
     s->previous_mode = mode && s->zen != mode ? s->zen : NORMAL;
     s->zen = mode;
+    s->nav_key = FALSE;
     panels(s);
 }
 static void reader_move(GtkEventControllerMotion *c, double x, double y, Shell *s) {
-    if (s->zen != PURE || s->quick)
+    if (s->zen != PURE || s->quick || s->nav_key)
         return;
     if (y < 7)
         gtk_widget_show(s->island);
@@ -54,6 +55,7 @@ static void reader_controls(Shell *s, W *content) {
     cmd(r, s, "zoom-fit-best-symbolic", "Fit page", "Fit page");
     cmd(r, s, "zoom-in-symbolic", "Zoom in", "Larger");
     cmd(s->reader_zoom, s, "document-edit-symbolic", "Annotate • Ctrl+Shift+A", "Annotate");
+    reader_options(s->reader_zoom, s, TRUE);
     s->reader_find = cmd(b, s, "edit-find-symbolic", "Search • Ctrl+F", "Find");
     cmd(b, s, "view-fullscreen-symbolic", "Fullscreen • F11", "Fullscreen");
     GtkEventController *c = gtk_event_controller_motion_new();
@@ -78,7 +80,21 @@ static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
     Doc *d = current(s);
     if (s->quick)
         return FALSE;
+    PdfText *t = d ? d->text : NULL;
+    if (t && t->first >= 0 && gtk_widget_get_visible(t->actions) && (m & GDK_CONTROL_MASK) &&
+        k == GDK_KEY_c) {
+        pdf_apply(CHILD(t->actions), t);
+        return TRUE;
+    }
     if (k == GDK_KEY_Escape) {
+        if (t && gtk_widget_get_visible(t->actions)) {
+            pdf_clear(t);
+            return TRUE;
+        }
+        if (t && gtk_widget_get_visible(t->search)) {
+            pdf_close(NULL, t);
+            return TRUE;
+        }
         if (d && d->ink && gtk_widget_get_visible(((Ink *)d->ink)->palette)) {
             palette_toggle(NULL, d->ink);
             return TRUE;
@@ -88,6 +104,7 @@ static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
             return TRUE;
         }
         if (s->zen == PURE && gtk_widget_get_visible(s->island)) {
+            s->nav_key = FALSE;
             gtk_widget_hide(s->island);
             return TRUE;
         }
@@ -120,8 +137,14 @@ static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
         }
     }
     if (k == GDK_KEY_F10 && s->zen) {
+        s->nav_key = TRUE;
         gtk_widget_show(s->island);
         gtk_widget_grab_focus(CHILD(s->island));
+        return TRUE;
+    }
+    if (d->pic && (m & GDK_CONTROL_MASK) &&
+        (k == GDK_KEY_equal || k == GDK_KEY_plus || k == GDK_KEY_minus || k == GDK_KEY_0)) {
+        zoom_step(d, k == GDK_KEY_minus ? -1 : k == GDK_KEY_0 ? 0 : 1);
         return TRUE;
     }
     if (d->pdf && (k == GDK_KEY_Page_Up || k == GDK_KEY_Page_Down)) {

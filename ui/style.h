@@ -88,6 +88,11 @@ static void style(void) {
                                "12%% 96%%,alpha(@glow,.27),alpha(@glow,0) "
                                "48%%),linear-gradient(125deg,alpha(@tint,.65),alpha(@tint,0) 84%%);}",
                                dec(br, pref("brightness", 48) * .01));
+    S(bg)=get("reading-color",NULL);
+    if(bg&&gdk_rgba_parse(&c,bg)){
+        S(safe)=gdk_rgba_to_string(&c);
+        g_string_append_printf(sheet,".prism .paper,.prism.immersive .paper{background:%s;}",safe);
+    }
     gtk_css_provider_load_from_string(css, sheet->str);
     g_string_free(sheet, TRUE);
     for (GList *l = gtk_application_get_windows(app); l; l = l->next) {
@@ -155,7 +160,7 @@ static void reset_style(W *w, Shell *s) {
     dismiss(w);
 }
 static void privacy_clear(W *w, Shell *s) {
-    sqlite3_exec(db, "DELETE FROM state WHERE k LIKE 'recent:%' OR k IN ('session','closed','shelf')",
+    sqlite3_exec(db, "DELETE FROM state WHERE k LIKE 'recent:%' OR k LIKE 'reading:%' OR k IN ('session','closed','shelf')",
                  NULL, NULL, NULL);
     recent(s);
     msg(s, "Recent files, shelf and session cleared");

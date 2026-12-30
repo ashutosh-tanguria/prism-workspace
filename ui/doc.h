@@ -89,6 +89,7 @@ static void free_doc(void *x) {
     g_free(d->kind);
     g_free(d->pdf);
     g_free(d->stamp);
+    g_clear_object(&d->original);
     if (d->cache)
         g_hash_table_unref(d->cache);
     g_free(d);
@@ -249,15 +250,21 @@ static void read_editor(Doc *d, const char *path) {
     if (!valid)
         msg(d->s, "Invalid UTF-8 • read-only preview");
 }
-static void zoom_step(Doc *d, int k) {
-    d->zoom = k ? CLAMP(d->zoom + k * .25, 1, 5) : 1;
-    gtk_widget_set_size_request(d->pic,
-                                k && d->zoom > 1 ? gtk_widget_get_width(d->scroll) * d->zoom : -1,
-                                k && d->zoom > 1 ? gtk_widget_get_height(d->scroll) * d->zoom : -1);
-}
-static void zoom(W *w,Doc*d){zoom_step(d,GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"dir")));}
+#include "reading.h"
+static void zoom(W *w, Doc *d) { zoom_step(d, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "dir"))); }
 static void show_pic(Doc *d, const char *path) {
-    gtk_picture_set_filename(GTK_PICTURE(d->pic), path);
+    g_clear_object(&d->original);
+    d->original = gdk_texture_new_from_filename(path, NULL);
+    if (!d->original) {
+        msg(d->s, "Cannot decode rendered image");
+        return;
+    }
+    reader_invert(d);
+    zoom_apply(d);
+    if (d->pdf && pref("history", 1)) {
+        S(key) = reading_key(d, "reading");
+        num(key, d->number);
+    }
     ink_read(d);
     if (d->pdf && d->cache && !g_hash_table_contains(d->cache, GINT_TO_POINTER(d->number))) {
         if (g_hash_table_size(d->cache) >= 6)
@@ -266,14 +273,20 @@ static void show_pic(Doc *d, const char *path) {
     }
     if (d->pdf) {
         S(t) = d->count ? F("%d / %d", d->number, d->count) : F("%d", d->number);
-        gtk_label_set_text(GTK_LABEL(d->page), t);if(current(d->s)==d)gtk_label_set_text(GTK_LABEL(d->s->folio),t);
+        gtk_label_set_text(GTK_LABEL(d->page), t);
+        if (current(d->s) == d)
+            gtk_label_set_text(GTK_LABEL(d->s->folio), t);
     }
 }
 static void delete_cache(void *data) {
     g_unlink(data);
     g_free(data);
 }
+static void reset_selection(Doc *);
 static void render(Doc *d) {
+    reset_selection(d);
+    g_clear_object(&d->original);
+    gtk_picture_set_paintable(GTK_PICTURE(d->pic), NULL);
     cancel(d->s, d);
     d->serial = ++sequence;
     if (!d->cache)
@@ -298,6 +311,12 @@ static void page(W *w, Doc *d) {
         render(d);
     }
 }
+#include "pdf_text.h"
+static void reset_selection(Doc *d) {
+    PdfText *t = d->text;
+    if (t && t->first >= 0 && word(t, t->first)->page != d->number)
+        pdf_clear(t);
+}
 static void picture(Doc *d) {
     W *b = d->bar;
     gboolean pdf = !EQ(d->kind, "Image");
@@ -320,21 +339,33 @@ static void picture(Doc *d) {
     }
     APP(b, wide(label("")));
     cmd(b, d->s, NULL, pdf ? "PDF Studio" : "Convert", "Convert");
-    btn(b,"document-new-symbolic","Design a raster copy with ink",design_copy,d);
+    btn(b, "document-new-symbolic", "Design a raster copy with ink", design_copy, d);
     d->pic = gtk_picture_new();
     gtk_picture_set_content_fit(GTK_PICTURE(d->pic), GTK_CONTENT_FIT_CONTAIN);
-    d->scroll = cl(scroll(pad(d->surface=ink_overlay(d), d->s->zen?0:14)), "paper");
+    d->scroll = cl(scroll(pad(d->surface = ink_overlay(d), d->s->zen ? 0 : 14)), "paper");
+    reader_options(b, d->s, pdf);
+    ON(gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(d->scroll)), "notify::page-size",
+       resized_reader, d);
+    ON(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(d->scroll)), "notify::page-size",
+       resized_reader, d);
     W *r = box(0, 0);
     APP(d->root, grow(r));
     d->strip = pad(box(1, 6), 6);
     gtk_widget_hide(d->strip);
     APP(r, d->strip);
-    APP(r, wide(ink_frame(d)));
+    W *frame = ink_frame(d);
+    APP(r, wide(frame));
+    if (pdf)
+        pdf_attach(d, frame);
     if (EQ(d->kind, "Office")) {
         S(out) = scratch("pdf");
         job(d->s, d, "office", out, (char *[]){d->path, NULL}, office_ready);
     } else if (pdf) {
         d->pdf = g_strdup(d->path);
+        if (pref("history", 1)) {
+            S(k) = reading_key(d, "reading");
+            d->number = MAX(1, pref(k, 1));
+        }
         render(d);
         S(count) = scratch("count");
         job(d->s, d, "count", count, (char *[]){d->path, NULL}, page_count);
@@ -369,7 +400,10 @@ static void media_error(GtkMediaStream *m, GParamSpec *p, Doc *d) {
 static void open_path(Shell *s, const char *path) {
     if (!path || !*path)
         return;
-    if(g_str_has_prefix(path,"Project:")||g_str_has_suffix(path,".prism")){project_open(s,path);return;}
+    if (g_str_has_prefix(path, "Project:") || g_str_has_suffix(path, ".prism")) {
+        project_open(s, path);
+        return;
+    }
     if (g_str_has_prefix(path, "Note:"))
         for (int i = 0; i < gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs)); i++) {
             Doc *other =

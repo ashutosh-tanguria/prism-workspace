@@ -555,7 +555,7 @@ static void project_open(Shell *s, const char *p) {
 }
 
 static void design_copy(W *w, Doc *d) {
-    GdkPaintable *p = gtk_picture_get_paintable(GTK_PICTURE(d->pic));
+    GdkPaintable *p = GDK_PAINTABLE(d->original);
     if (!GDK_IS_TEXTURE(p)) {
         msg(d->s, "Wait for the page to render");
         return;
