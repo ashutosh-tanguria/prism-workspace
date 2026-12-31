@@ -154,6 +154,9 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
             return Err("Unsafe or repeated package path".into());
         }
     }
+    if seen.contains("mimetype") && seen.contains("content.xml") {
+        return odf::read(&pkg.part("mimetype")?, &pkg.part("content.xml")?, output);
+    }
     let root = pkg.links("")?;
     let main = related(&root, "officeDocument").ok_or("Missing Office document")?;
     let s = pkg.part(main)?;
@@ -291,3 +294,5 @@ mod table;
 mod word;
 mod write;
 pub use write::export;
+mod odf;
+pub use odf::export as export_odf;

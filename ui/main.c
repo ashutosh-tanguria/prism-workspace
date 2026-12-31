@@ -221,6 +221,7 @@ typedef struct {
 static void free_job_arguments(Job *j) {
     if (EQ(j->argv[2], "encrypt") || EQ(j->argv[2], "decrypt") || EQ(j->argv[2], "metadata"))
         unlink(j->argv[5]);
+    if (EQ(j->argv[2], "office-export") || EQ(j->argv[2], "odf-export")) unlink(j->argv[4]);
     g_strfreev(j->argv);
 }
 static GQueue jobs;
@@ -262,7 +263,6 @@ static void complete(GObject *o, GAsyncResult *r, void *data) {
     }
     if (j->finish && !delivered && g_str_has_prefix(j->argv[3], temp) &&
         j->argv[3][strlen(temp)] == '/') g_unlink(j->argv[3]);
-    if (EQ(j->argv[2], "office-export")) g_unlink(j->argv[4]);
     running = g_slist_remove(running, j);
     g_object_unref(j->p);
     g_weak_ref_clear(&j->owner);

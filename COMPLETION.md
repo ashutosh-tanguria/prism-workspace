@@ -491,3 +491,5 @@ Beginner-friendly contribution opportunities. | Not implemented | —
 
 ### Functional integration addendum
 The weighted 366-row snapshot is 4.49% implemented and 3.51% accepted. Subsequent additions are tracked separately and receive no new acceptance credit from compilation. Desktop sheet shifts, home changes, platform contracts, watermark, numbering, Info metadata and AES-256 export/unlock are implemented but unverified end to end. Certificate workflows, secure redaction qualification, broader fidelity, WAN, motion, performance, accessibility, distribution and earlier open requirements remain in scope.
+
+OpenDocument addition · Implemented but unverified content-copy workflows for ODT, ODP and ODS in src/office/odf.rs. Full styling, layouts, embedded resources and comprehensive formula exchange remain partial. No independent interoperability acceptance claimed.

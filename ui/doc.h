@@ -444,10 +444,12 @@ static void picture(Doc *d) {
     if (EQ(d->kind, "Office")) {
         S(lower) = g_ascii_strdown(d->path, -1);
         if (g_str_has_suffix(lower, ".docx") || g_str_has_suffix(lower, ".pptx") ||
-            g_str_has_suffix(lower, ".xlsx") || g_str_has_suffix(lower, ".ppt")) {
+            g_str_has_suffix(lower, ".xlsx") || g_str_has_suffix(lower, ".ppt") ||
+            g_regex_match_simple("\\.od[pts]$", lower, 0, 0)) {
             gboolean legacy = g_str_has_suffix(lower, ".ppt");
-            W *edit = btn(b, NULL, legacy ? "Open text copy" : "Edit copy", native_edit, d);
-            gtk_widget_set_tooltip_text(edit, legacy ? "Bounded legacy PPT text view. Original layouts, media and animations are not imported. Keep the original."
+            gboolean odf = g_regex_match_simple("\\.od[pts]$", lower, 0, 0);
+            W *edit = btn(b, NULL, odf ? "Edit content copy" : legacy ? "Open text copy" : "Edit copy", native_edit, d);
+            gtk_widget_set_tooltip_text(edit, odf ? "Text, notes and supported cells only. Styles and original positions are not retained." : legacy ? "Bounded legacy PPT text view. Original layouts, media and animations are not imported. Keep the original."
                 : "Import text, inline pictures, slides, notes or typed cells. Charts and complex styles may be omitted. Keep the original.");
         }
         W *notice = d->engine_error = cl(pad(box(1, 8), 12), "glass");

@@ -18,7 +18,7 @@ pub(crate) fn address(mut col: usize, row: usize) -> String {
     }
     result
 }
-fn coordinates(s: &str) -> Option<(usize, usize)> {
+pub(super) fn coordinates(s: &str) -> Option<(usize, usize)> {
     let n = s.bytes().take_while(u8::is_ascii_uppercase).count();
     if !(1..=3).contains(&n) || !matches!(s.as_bytes().get(n), Some(b'1'..=b'9')) {
         return None;
@@ -216,12 +216,12 @@ pub(super) fn read(p: &mut Value, n: Node, shared: &[String], styles: &[u8]) -> 
     p["cellTypes"] = types;
     Ok(())
 }
-fn number(s: &str) -> bool {
+pub(super) fn number(s: &str) -> bool {
     s.parse::<f64>().is_ok_and(f64::is_finite)
 }
 // Keep the local arithmetic allowlist independent from XML escaping.
 // '$' inside a reference is safe. Do not allow functions disguised as addresses.
-fn local_formula(f: &str) -> bool {
+pub(super) fn local_formula(f: &str) -> bool {
     if f.is_empty()
         || !f
             .chars()

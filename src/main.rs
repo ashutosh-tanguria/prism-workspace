@@ -167,6 +167,7 @@ fn worker(a: &[String]) -> Result<()> {
             }
         }
         "office-import" => prism::office::import(&file, &staged)?,
+        "odf-export" => prism::office::export_odf(&file, &staged)?,
         "office-export" => prism::office::export(&file, &staged)?,
         "csv-sheet" => prism::csv_sheet(&file, &staged)?,
         "insert" | "replace" => {
@@ -462,7 +463,7 @@ fn main() {
         }
         Some("--version") => println!("PRISM 0.1.0"),
         Some("--help") => println!(
-            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\noffice-import office-export slide-preview merge pages insert replace rotate crop compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr mp3 wav"
+            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\noffice-import office-export odf-export slide-preview merge pages insert replace rotate crop compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr mp3 wav"
         ),
         Some("convert") => {
             if let Err(e) = worker(&a[2..]) {

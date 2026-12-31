@@ -290,13 +290,14 @@ static void export_click(W *w, Studio *s) {
         gtk_label_set_text(GTK_LABEL(NEXT(NEXT(CHILD(b)))), "Use a full destination path");
         return;
     }
-    if (type == (s->kind == SHEET ? 6 : 5)) {
+    guint office_index = s->kind == SHEET ? 6 : 5;
+    if (type == office_index || type == office_index + 1) {
         S(snapshot) = scratch("prism");
         if (!author_export(s->root, s->index, 2, snapshot)) {
             msg(s->d->s, "Cannot prepare Office export");
             return;
         }
-        job(s->d->s, NULL, "office-export", p, (char *[]){snapshot, NULL}, NULL);
+        job(s->d->s, NULL, type == office_index ? "office-export" : "odf-export", p, (char *[]){snapshot, NULL}, NULL);
         dismiss(w);
         return;
     }
@@ -319,7 +320,10 @@ static void studio_export(W *w, Studio *s) {
                              s->kind == SHEET ? "CSV  ·  Current sheet values" :
                              s->kind == DOCUMENT ? "DOCX  ·  Text, headings and inline pictures" :
                              s->kind == SLIDES ? "PPTX  ·  Layouts, objects and notes" : NULL,
-                             s->kind == SHEET ? "XLSX  ·  Cells and local formulas" : NULL,
+                             s->kind == SHEET ? "XLSX  ·  Cells and local formulas" :
+                             s->kind == DOCUMENT ? "ODT · Text and headings only" :
+                             s->kind == SLIDES ? "ODP · Text and notes only" : NULL,
+                             s->kind == SHEET ? "ODS · Values and local formulas only" : NULL,
                              NULL};
     APP(b, gtk_drop_down_new_from_strings(formats));
     APP(b, entry("Full output path including extension"));

@@ -151,3 +151,6 @@ Kotlin debug compilation passed, without packaging. Preserved and connected the 
 
 ### Desktop document output
 Desktop build passed. Pages now opens GTK printing. PDF Studio Pro invokes Poppler certificate listing, CAdES signing and offline validation reports, and offers multi-region pixel removal on the current page. A generated numbered page was rebuilt, passed qpdf syntax checking and returned only a page separator via text extraction. This does not verify secure redaction. The unsigned-file report worked but NSS reported a bad database. No credentials or private certificates used. Next extend the native ODF import and copy export path.
+
+### OpenDocument content copies
+Implemented bounded native ODT paragraph and heading copies, ODP text and speaker notes, and sparse ODS typed values, local formulas and repetition handling. Connected Edit content copy and export menus. Generated examples of all three retained their body, notes and cell contents in a narrow self-round-trip check. No independent reader or UI qualification. Preserve the original for styles, positions and unsupported objects. Next connect cross-sheet formulas to desktop display, copy, filter and exports.
