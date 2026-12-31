@@ -601,6 +601,7 @@ static W *board_toggle(W *r, const char *icon, const char *hint, Board *b) {
     APP(r, t);
     return t;
 }
+#include "edge_editor.h"
 static void board_press(GtkGestureClick *g, int count, double x, double y, Board *b) {
     J *n = hit(b, x, y);
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->connect))) {
@@ -610,6 +611,10 @@ static void board_press(GtkGestureClick *g, int count, double x, double y, Board
             b->first = n;
             msg(b->d->s, "Choose the second card");
         } else if (n != b->first) {
+            if (edge_edit(b,b->first,n)) {
+                b->first = NULL;
+                return;
+            }
             checkpoint(b);
             J *edge = json_object_new_object();
             S(id) = g_uuid_string_random();
@@ -704,6 +709,7 @@ static void links(Board *b, cairo_t *c) {
         cairo_line_to(c,u,v);
         cairo_line_to(c,u-10*dx-5*dy,v-10*dy+5*dx);
         cairo_stroke(c);
+        draw_edge_label(c,str(edge,"label"),(x+u)/2,(y+v)/2);
     }
 }
 #include "collections.h"
@@ -749,7 +755,7 @@ static void board_open(Shell *s, const char *name) {
     b->pen = board_toggle(r, "document-edit-symbolic", "Pen", b);
     b->marker = board_toggle(r, "format-text-underline-symbolic", "Highlighter", b);
     b->eraser = board_toggle(r, "edit-clear-symbolic", "Erase stroke or card", b);
-    b->connect = board_toggle(r, "insert-link-symbolic", "Connect two cards", b);
+    b->connect = board_toggle(r, "insert-link-symbolic", "Connect two cards • repeat to edit the label or remove", b);
     W *move = board_toggle(r, "input-mouse-symbolic", "Pan and move", b);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(move), TRUE);
     btn(r, "edit-undo-symbolic", "Undo", history, b);
