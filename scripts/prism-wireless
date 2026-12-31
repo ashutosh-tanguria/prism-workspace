@@ -301,10 +301,28 @@ def start_stun(server, stun):
         while not getattr(server, 'stop', False):
             mapped = stun_public(stun)
             if mapped:
-                server.stun_candidate = mapped
+                # STUN is UDP; it reveals the public IPv4 address, never a TCP
+                # mapping for the paired listener. Advertise the configured TCP
+                # port (which must be forwarded to this host) rather than the
+                # unrelated ephemeral UDP port.
+                public_ip = mapped.rsplit(':', 1)[0]
+                candidate = f'{public_ip}:{PORT}'
+                server.stun_candidate = candidate
                 server.stun_ready.set()
             time.sleep(15)
     threading.Thread(target=run, daemon=True).start()
+
+
+def read_relay_line(sock, limit=64):
+    out = b''
+    while len(out) < limit:
+        b = sock.recv(1)
+        if not b:
+            raise ValueError('Relay closed')
+        if b == b'\n':
+            return out.decode('ascii', 'replace').strip()
+        out += b
+    raise ValueError('Relay response too long')
 
 
 def relay_connect(endpoint, secret):
@@ -312,18 +330,14 @@ def relay_connect(endpoint, secret):
     check(host and port.isdigit() and 1 <= int(port) <= 65535)
     sock = socket.create_connection((host, int(port)), 5)
     try:
+        greeting = read_relay_line(sock)
+        check(greeting.startswith('CHALLENGE ') and len(greeting) == 42)
+        challenge = greeting[10:]
         session = hashlib.sha256(b'prism-relay-session:' + secret.encode()).hexdigest()[:32]
-        mac = hmac.new(secret.encode(), ('relay:' + session).encode(), hashlib.sha256).hexdigest()
-        sock.sendall(f'PRISM-RELAY 1 {session} {mac}\n'.encode())
-        line = b''
-        while len(line) < 32:
-            b = sock.recv(1)
-            if not b:
-                raise ValueError('Relay closed')
-            if b == b'\n':
-                break
-            line += b
-        reply = line.decode('ascii', 'replace').strip()
+        mac = hmac.new(secret.encode(), f'relay2:{challenge}:{session}'.encode(),
+                       hashlib.sha256).hexdigest()
+        sock.sendall(f'PRISM-RELAY 2 {session} {mac}\n'.encode())
+        reply = read_relay_line(sock)
         if reply.startswith('PORT '):
             public = int(reply[5:])
             check(1 <= public <= 65535)
@@ -613,7 +627,7 @@ def main():
             if stun:
                 server.stun_ready.wait(3)
                 mapped = server.stun_candidate
-                if mapped and mapped != f'{host}:{PORT}':
+                if mapped and mapped != f'{host}:{PORT}' and mapped not in candidates:
                     candidates.append(mapped)
             if relay_server and relay_secret:
                 server.relay_ready.wait(8)

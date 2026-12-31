@@ -12,6 +12,7 @@ import hmac
 import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import socketserver
 import sys
@@ -38,8 +39,8 @@ class Session:
         self.port = port
         self.cond = threading.Condition()
         self.host = None
+        self.host_done = None
         self.active = False
-        self.done = threading.Event()
 
 
 class Relay:
@@ -118,9 +119,11 @@ class ClientConnection(socketserver.BaseRequestHandler):
     def handle(self):
         session = self.server.session
         host = None
+        done = None
         with session.cond:
             if session.host is not None and not session.active:
                 host = session.host
+                done = session.host_done
                 session.host = None
                 session.active = True
                 session.cond.notify_all()
@@ -135,7 +138,8 @@ class ClientConnection(socketserver.BaseRequestHandler):
             close_socket(host)
             with session.cond:
                 session.active = False
-                session.done.set()
+                if done is not None:
+                    done.set()
                 session.cond.notify_all()
 
 
@@ -143,16 +147,23 @@ class ControlHandler(socketserver.BaseRequestHandler):
     def handle(self):
         conn = self.request
         conn.settimeout(15)
+        # A fresh challenge prevents replay of a captured control header.
+        challenge = secrets.token_hex(16)
+        try:
+            conn.sendall(f'CHALLENGE {challenge}\n'.encode())
+        except OSError:
+            return
         line = read_line(conn)
         if not line:
             return
         parts = line.split(' ')
-        if len(parts) != 4 or parts[0] != 'PRISM-RELAY' or parts[1] != '1':
+        if len(parts) != 4 or parts[0] != 'PRISM-RELAY' or parts[1] != '2':
             return
         _, _, session_id, mac = parts
         if not re.fullmatch('[0-9a-f]{16,64}', session_id) or not re.fullmatch('[0-9a-f]{64}', mac):
             return
-        expected = hmac.new(self.server.relay.secret, ('relay:' + session_id).encode(),
+        expected = hmac.new(self.server.relay.secret,
+                            f'relay2:{challenge}:{session_id}'.encode(),
                             hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, mac):
             return
@@ -160,23 +171,31 @@ class ControlHandler(socketserver.BaseRequestHandler):
         if session is None:
             conn.sendall(b'FULL\n')
             return
+        # Set the poll timeout before publishing the socket so a client splice
+        # never inherits a short timeout from this loop.
+        conn.settimeout(.5)
+        done = threading.Event()
         with session.cond:
             if session.host is not None or session.active:
                 conn.sendall(b'BUSY\n')
                 return
             session.host = conn
-            session.done.clear()
+            session.host_done = done
             session.active = False
-            conn.sendall(f'PORT {session.port}\n'.encode())
-            session.cond.notify_all()
+            try:
+                conn.sendall(f'PORT {session.port}\n'.encode())
+            except OSError:
+                session.host = None
+                session.host_done = None
+                return
         try:
-            # Wait for the splice to finish. A host socket that closes before a
-            # client arrives releases the session for the next reconnect.
-            conn.settimeout(.5)
-            while not session.done.is_set():
+            # Keep this handler (and therefore the host socket) alive until the
+            # client splice for this host connection completes. Closing the host
+            # before a client arrives releases the session for a reconnect.
+            while not done.is_set():
                 with session.cond:
                     if session.host is not conn:
-                        session.done.wait(1)
+                        done.wait(1)
                         continue
                 try:
                     if not conn.recv(1, socket.MSG_PEEK):
@@ -189,7 +208,8 @@ class ControlHandler(socketserver.BaseRequestHandler):
             with session.cond:
                 if session.host is conn:
                     session.host = None
-                session.done.set()
+                    session.host_done = None
+                done.set()
                 session.cond.notify_all()
 
 
@@ -206,8 +226,13 @@ class ControlServer(socketserver.ThreadingTCPServer):
 def secure(path):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if not path.exists():
-        path.write_text(os.urandom(32).hex() + '\n')
-        os.chmod(path, 0o600)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, 'w') as handle:
+                handle.write(os.urandom(32).hex() + '\n')
     return path.read_text().strip()
 
 

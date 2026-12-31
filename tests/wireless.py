@@ -7,9 +7,25 @@ import secrets
 import socket
 import sqlite3
 import ssl
+import struct
+import subprocess
+import sys
 import tempfile
+import threading
+import time
 
 peer = runpy.run_path('scripts/prism-wireless')
+g = peer['serve'].__globals__
+def free_pair_port():
+    for _ in range(50):
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(('127.0.0.1', 0))
+        port = u.getsockname()[1]
+        try:
+            t = socket.socket(); t.bind(('127.0.0.1', port)); t.close()
+        except OSError:
+            u.close(); continue
+        u.close(); return port
+    raise RuntimeError('no free port')
 with tempfile.TemporaryDirectory() as tmp:
     home = Path(tmp)
     state = home/'wireless'
@@ -21,8 +37,16 @@ with tempfile.TemporaryDirectory() as tmp:
     (root/'outside').symlink_to(home/'workspace.sqlite')
     with sqlite3.connect(home/'workspace.sqlite') as db:
         db.execute('create table state(k text primary key,v text,t integer)')
-    peer['serve'].__globals__.update(HOME=home,STATE=state,PORT=0)
+    listen_port = free_pair_port()
+    g.update(HOME=home,STATE=state,PORT=listen_port)
     server = peer['serve'](root)
+    # Untrusted LAN broadcast hint echoes only the pinned fingerprint prefix.
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); udp.settimeout(2)
+    query = ('PRISM?' + server.pin[:16]).encode()
+    udp.sendto(query, ('127.0.0.1', listen_port))
+    reply, _ = udp.recvfrom(128)
+    assert reply == query
+    udp.close()
     key = secrets.token_hex(32)
     ctx = ssl.create_default_context(cafile=str(state/'cert.pem'))
     def join(client):
@@ -67,6 +91,120 @@ with tempfile.TemporaryDirectory() as tmp:
         send(s,op='get',name='../workspace.sqlite',base='',offset=0)
         assert not s.readline()
     assert (root/put['name']).read_bytes()==data
+
+    # Full pinned TLS sync through the self-hosted opaque relay candidate.
+    control_port, relay_port = free_pair_port(), free_pair_port()
+    secret = secrets.token_hex(16)
+    secret_file = Path(tmp)/'relay-secret'
+    secret_file.write_text(secret + '\n')
+    proc = subprocess.Popen([sys.executable, 'scripts/prism-relay', '--control-port', str(control_port),
+                             '--port-range', f'{relay_port}-{relay_port}',
+                             '--secret-file', str(secret_file)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        server.relay_ready = threading.Event()
+        g['start_relay'](server, f'127.0.0.1:{control_port}', secret)
+        assert server.relay_ready.wait(5)
+        rs = ctx.wrap_socket(socket.create_connection(('127.0.0.1', relay_port), 5),
+                             server_hostname='PRISM')
+        assert hashlib.sha256(rs.getpeercert(True)).hexdigest() == server.pin
+        stream = rs.makefile('rwb', buffering=0)
+        sock_close = rs
+        sock_close.close()
+        send(stream, token=server.invite, client=key)
+        remote_files = json.loads(stream.readline())
+        assert remote_files.get('lecture.pdf') == files['lecture.pdf']
+        stream.close()
+    finally:
+        server.stop = True
+        proc.terminate(); proc.wait(5)
     server.shutdown()
     server.server_close()
     print('Pinned peer, trust rejection, resume, download, page and ink, traversal passed')
+
+# STUN discovers the public IPv4 address; the advertised TCP listener port must
+# stay the configured PRISM port, never the unrelated ephemeral UDP mapping.
+g = peer['serve'].__globals__
+udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+udp.bind(('127.0.0.1', 0))
+udp_port = udp.getsockname()[1]
+cookie = 0x2112A442
+def stun_responder():
+    try:
+        data, addr = udp.recvfrom(512)
+        assert len(data) == 20 and data[:2] == b'\x00\x01'
+        txid = data[8:20]
+        value = b'\x00\x01' + struct.pack('>H', 4567 ^ (cookie >> 16)) + \
+            bytes(a ^ b for a, b in zip(socket.inet_aton('203.0.113.7'), struct.pack('>I', cookie)))
+        attr = struct.pack('>HH', 0x0020, len(value)) + value
+        reply = struct.pack('>HHI', 0x0101, len(attr), cookie) + txid + attr
+        udp.sendto(reply, addr)
+    finally:
+        udp.close()
+t = threading.Thread(target=stun_responder, daemon=True)
+t.start()
+assert g['stun_public'](f'127.0.0.1:{udp_port}') == '203.0.113.7:4567'
+t.join(3)
+
+class FakeServer:
+    pass
+old_port = g['PORT']
+g['PORT'] = 39471
+fake = FakeServer()
+fake.stop = False
+fake.stun_ready = threading.Event()
+fake.stun_candidate = None
+# Drive one STUN refresh through start_stun against a fresh responder.
+udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+udp.bind(('127.0.0.1', 0))
+udp_port = udp.getsockname()[1]
+t = threading.Thread(target=stun_responder, daemon=True)
+t.start()
+g['start_stun'](fake, f'127.0.0.1:{udp_port}')
+assert fake.stun_ready.wait(3)
+assert fake.stun_candidate == '203.0.113.7:39471', fake.stun_candidate
+fake.stop = True
+g['PORT'] = old_port
+t.join(3)
+
+# Self-hosted opaque relay v2 control authentication and byte splicing.
+def free_port():
+    s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close(); return port
+control, session_port = free_port(), free_port()
+secret = secrets.token_hex(16)
+with tempfile.TemporaryDirectory() as tmp:
+    secret_file = Path(tmp)/'secret'
+    secret_file.write_text(secret + '\n')
+    relay = subprocess.Popen([sys.executable, 'scripts/prism-relay', '--control-port', str(control),
+                              '--port-range', f'{session_port}-{session_port}',
+                              '--secret-file', str(secret_file)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 5
+        host = None
+        for round_index in range(3):
+            host = None
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                try:
+                    host, hostname, public = peer['relay_connect'](f'127.0.0.1:{control}', secret)
+                    break
+                except Exception:
+                    time.sleep(.05)
+            assert host is not None and public == session_port
+            host.settimeout(5)
+            client = socket.create_connection(('127.0.0.1', session_port), 2)
+            client.settimeout(5)
+            host.sendall(b'opaque-host')
+            assert client.recv(11) == b'opaque-host'
+            client.sendall(b'hello')
+            assert host.recv(5) == b'hello'
+            client.close(); host.close()
+            time.sleep(.05)
+        try:
+            peer['relay_connect'](f'127.0.0.1:{control}', '0'*32)
+            raise AssertionError('relay accepted wrong secret')
+        except Exception as error:
+            assert not isinstance(error, AssertionError)
+    finally:
+        relay.terminate(); relay.wait(5)
+print('STUN TCP candidate, relay authentication and splice passed')
