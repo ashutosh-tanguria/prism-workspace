@@ -3,15 +3,15 @@ typedef struct { double x1, y1, x2, y2; } PrismGlyph;
 extern char *poppler_page_get_text(GObject *);
 extern gboolean poppler_page_get_text_layout(GObject *, PrismGlyph **, guint *);
 
-static int pdf_words_native(const char *path, const char *output) {
+static int pdf_words_native(const char *path, const char *output, int first, int last) {
     g_autoptr(GObject) doc = pdf_open_native(path);
     if (!doc) return 1;
     FILE *out = fopen(output, "wb");
     if (!out) return 2;
     int pages = poppler_document_get_n_pages(doc), words = 0;
     gboolean ok = pages > 0;
-    for (int i = 0; ok && i < pages; i++) {
-        if (words >= 100000 || ftell(out) >= 16000000) break;
+    for (int i = first - 1; ok && i < MIN(last,pages); i++) {
+        if (words >= 100000 || ftell(out) >= 16000000) { ok = FALSE; break; }
         g_autoptr(GObject) page = poppler_document_get_page(doc, i);
         if (!page) { ok = FALSE; break; }
         double w, h;
@@ -30,10 +30,11 @@ static int pdf_words_native(const char *path, const char *output) {
         PrismGlyph r = {0};
         for (guint j = 0; j <= count && words < 100000; j++, p = g_utf8_next_char(p)) {
             if (j == count || g_unichar_isspace(g_utf8_get_char(p)) || g_unichar_iscntrl(g_utf8_get_char(p))) {
-                if (start && p - start <= 16384) {
+                if (start && p - start > 16384) { ok = FALSE; break; }
+                if (start) {
                     fprintf(out, "5\t%d\t0\t0\t0\t0\t%.5f\t%.5f\t%.5f\t%.5f\t0\t%.*s\n",
                             i + 1, r.x1, r.y1, r.x2-r.x1, r.y2-r.y1, (int)(p-start), start);
-                    words++; if (ftell(out) >= 16000000) break;
+                    words++; if (words >= 100000 || ftell(out) >= 16000000) { ok = FALSE; break; }
                 }
                 start = NULL;
                 if (j == count) break;

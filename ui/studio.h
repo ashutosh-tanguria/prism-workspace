@@ -1,15 +1,15 @@
 static const char *ops[] = {"merge",      "pages",    "rotate",      "compress",     "render", "text",
                             "images-pdf", "png",      "jpeg",        "rotate-image", "flip",   "office",
                             "csv-json",   "json-csv", "format-json", "extract",      "ocr",    "mp3",
-                            "wav",        "insert",   "replace",     "csv-sheet",    NULL};
+                            "wav",        "insert",   "replace",     "csv-sheet", "crop", NULL};
 static const char *exts[] = {"pdf", "pdf", "pdf", "pdf", "png",  "txt",  "pdf",  "png",
                              "jpg", "png", "png", "pdf", "json", "csv",  "json", "files",
-                             "txt", "mp3", "wav", "pdf", "pdf",  "prism"};
+                             "txt", "mp3", "wav", "pdf", "pdf",  "prism", "pdf"};
 static gboolean supports(Doc *d, int i) {
     if (!d)
         return FALSE;
     if (EQ(d->kind, "PDF"))
-        return i <= 5 || i == 19 || i == 20;
+        return i <= 5 || i == 19 || i == 20 || i == 22;
     if (EQ(d->kind, "Image"))
         return (i >= 6 && i <= 10) || i == 16;
     if (EQ(d->kind, "Office"))
@@ -55,7 +55,7 @@ static void convert_run(W *w, Shell *s) {
                 paths->len > 1 ? F("%s/%s.prism.%s", TXT(out), name, exts[i]) : g_strdup(TXT(out));
             job(s, NULL, op, dest,
                 (char *[]){
-                    p, *TXT(arg) && ((i >= 1 && i <= 2) || i == 4 || i == 7) ? (char *)TXT(arg) : NULL,
+                    p, *TXT(arg) && ((i >= 1 && i <= 2) || i == 4 || i == 7 || i == 22) ? (char *)TXT(arg) : NULL,
                     NULL},
                 NULL);
         }
@@ -86,6 +86,7 @@ static void convert(Shell *s) {
                            "Insert second PDF before page • tab order",
                            "Replace page with second PDF • tab order",
                            "CSV → editable .prism sheet",
+                           "Crop PDF margins • visual only",
                            NULL};
     Doc *source = current(s);
     int *map = g_new0(int, G_N_ELEMENTS(names));
@@ -126,7 +127,7 @@ static void convert(Shell *s) {
         choose(s);
         return;
     }
-    W *param = entry(EQ(d->kind, "PDF") ? "Page (1) or order (3,1-2)" : "Optional PNG max size (px)");
+    W *param = entry(EQ(d->kind, "PDF") ? "Page/order or crop all:5,5,5,5 (top,right,bottom,left %)" : "Optional PNG max size (px)");
     APP(b, param);
     gtk_widget_set_visible(param, EQ(d->kind, "PDF") || EQ(d->kind, "Image"));
     APP(b, entry("Absolute output path • existing folder for batches"));

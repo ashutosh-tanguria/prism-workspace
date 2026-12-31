@@ -148,11 +148,52 @@ static gboolean reader_navigation_focus(Shell *s, Doc *d) {
     if (d->ink && gtk_widget_get_visible(((Ink *)d->ink)->palette)) return FALSE;
     return TRUE;
 }
+static void reader_present(W *button, Shell *s) {
+    Doc *d = current(s);
+    Flow *f = d ? d->flow : NULL;
+    if (!f || !d->pdf || !d->count || !d->original) return;
+    W *pop = button ? gtk_widget_get_ancestor(button, GTK_TYPE_POPOVER) : NULL;
+    if (pop) gtk_popover_popdown(GTK_POPOVER(pop));
+    if (f->presenting) {
+        f->presenting = FALSE;
+        d->fit_width = f->old_fit;
+        d->zoom = f->old_zoom;
+        if (!f->old_fullscreen) gtk_window_unfullscreen(GTK_WINDOW(s->win));
+        view_mode(s, f->old_mode);
+        gtk_widget_set_visible(f->rail, f->old_columns != 0);
+        flow_switch(d, f->old_columns);
+        return;
+    }
+    f->old_mode = s->zen;
+    f->old_fullscreen = gtk_window_is_fullscreen(GTK_WINDOW(s->win));
+    f->old_columns = f->columns;
+    f->old_zoom = d->zoom;
+    f->old_fit = d->fit_width;
+    f->presenting = TRUE;
+    d->fit_width = FALSE;
+    d->zoom = 1;
+    PdfText *t = d->text;
+    if (t) pdf_close(NULL, t);
+    view_mode(s, PURE);
+    flow_switch(d, 1);
+    gtk_widget_hide(f->rail);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(f->dock), FALSE);
+    gtk_window_fullscreen(GTK_WINDOW(s->win));
+}
 static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
     Doc *d = current(s);
     if (s->quick)
         return FALSE;
     PdfText *t = d ? d->text : NULL;
+    Flow *flow = d ? d->flow : NULL;
+    if (d && d->pdf && k == GDK_KEY_F5 && !(m & (GDK_ALT_MASK | GDK_CONTROL_MASK))) {
+        reader_present(NULL, s);
+        return TRUE;
+    }
+    if (d && d->pdf && k == GDK_KEY_d && (m & GDK_CONTROL_MASK) && reader_navigation_focus(s, d)) {
+        bookmark_toggle(d, d->number);
+        return TRUE;
+    }
     if (t && t->first >= 0 && gtk_widget_get_visible(t->actions) && (m & GDK_CONTROL_MASK) &&
         k == GDK_KEY_c) {
         pdf_apply(CHILD(t->actions), t);
@@ -169,6 +210,10 @@ static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
         }
         if (d && d->ink && gtk_widget_get_visible(((Ink *)d->ink)->palette)) {
             palette_toggle(NULL, d->ink);
+            return TRUE;
+        }
+        if (flow && flow->presenting) {
+            reader_present(NULL, s);
             return TRUE;
         }
         if (d && d->extra && gtk_widget_get_visible(d->extra)) {
@@ -221,6 +266,19 @@ static gboolean reader_keys(Shell *s, guint k, GdkModifierType m) {
         return TRUE;
     }
     if (!(m & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK)) && reader_navigation_focus(s, d)) {
+        if (flow && flow->columns && (k == GDK_KEY_Home || k == GDK_KEY_End)) {
+            flow_jump(flow, k == GDK_KEY_Home ? 1 : d->count);
+            return TRUE;
+        }
+        if (flow && flow->presenting && (k == GDK_KEY_Left || k == GDK_KEY_Right ||
+                                       k == GDK_KEY_space || k == GDK_KEY_BackSpace)) {
+            turn_page(d, k == GDK_KEY_Left || k == GDK_KEY_BackSpace ? -1 : 1);
+            return TRUE;
+        }
+        if (flow && flow->columns && !flow->presenting && (k == GDK_KEY_Up || k == GDK_KEY_Down || k == GDK_KEY_space)) {
+            flow_scroll_by(flow, k == GDK_KEY_space ? flow->height * .88 : k == GDK_KEY_Up ? -64 : 64, 0, TRUE);
+            return TRUE;
+        }
         if (d->pdf && (k == GDK_KEY_Page_Up || k == GDK_KEY_Page_Down || k == GDK_KEY_Up || k == GDK_KEY_Down)) {
             turn_page(d, k == GDK_KEY_Page_Up || k == GDK_KEY_Up ? -1 : 1);
             return TRUE;

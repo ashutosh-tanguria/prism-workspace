@@ -11,6 +11,8 @@ typedef struct {
     int first, last, anchor;
     double sx, sy;
     gboolean loading, loaded;
+    int batch, remaining, direction;
+    char *needle;
 } PdfText;
 static void word_free(gpointer data) {
     Word *w = data;
@@ -20,6 +22,7 @@ static void word_free(gpointer data) {
 static void pdf_text_free(gpointer data) {
     PdfText *t = data;
     g_array_unref(t->words);
+    g_free(t->needle);
     g_free(t);
 }
 static Word *word(PdfText *t, int n) { return &g_array_index(t->words, Word, n); }
@@ -56,9 +59,13 @@ static void flow_pdf_selection(Doc *d, cairo_t *c, int page, int width, int heig
     cairo_fill(c);
     cairo_restore(c);
 }
-static void pdf_find(W *b, PdfText *t) {
-    if (!*TXT(t->query) || !t->words->len)
+enum { TEXT_PAGES = 32 };
+static void pdf_batch(PdfText *, int);
+static void pdf_scan(PdfText *t) {
+    if (!t->needle || !EQ(t->needle, TXT(t->query)) || !gtk_widget_get_visible(t->search)) {
+        t->remaining = 0;
         return;
+    }
     S(q) = g_utf8_casefold(TXT(t->query), -1);
     g_strstrip(q);
     if (!*q) return;
@@ -69,11 +76,12 @@ static void pdf_find(W *b, PdfText *t) {
         } else *out++ = *p;
     }
     *out = 0;
-    g_auto(GStrv) terms = g_strsplit(q, " ", 64);
-    int step = EQ(gtk_widget_get_tooltip_text(b), "Previous match") ? -1 : 1, n = t->words->len;
+    g_auto(GStrv) terms = g_strsplit(q, " ", -1);
+    int step = t->direction, n = t->words->len;
     int start = t->first < 0 ? (step == 1 ? -1 : n) : t->first;
     for (int j = 1; j <= n; j++) {
-        int pos = (start + n + step * j) % n, end = pos;
+        int pos = start + step * j, end = pos;
+        if (pos < 0 || pos >= n) break;
         Word *w = word(t, pos);
         if (!strstr(w->fold, terms[0]))
             continue;
@@ -85,6 +93,7 @@ static void pdf_find(W *b, PdfText *t) {
         }
         if (terms[k])
             continue;
+        t->remaining = 0;
         t->first = pos;
         t->last = end;
         Doc *d = t->d;
@@ -109,7 +118,21 @@ static void pdf_find(W *b, PdfText *t) {
         return;
     }
     pdf_clear(t);
-    gtk_label_set_text(GTK_LABEL(t->status), "No match");
+    if (--t->remaining > 0) {
+        int batches = MAX(1, (t->d->count + TEXT_PAGES - 1) / TEXT_PAGES);
+        pdf_batch(t, (t->batch + step + batches) % batches);
+    } else gtk_label_set_text(GTK_LABEL(t->status), "No match");
+}
+static void pdf_find(W *b, PdfText *t) {
+    if (!t->needle || !EQ(t->needle, TXT(t->query))) pdf_clear(t);
+    g_free(t->needle);
+    t->needle = g_strdup(TXT(t->query));
+    t->direction = EQ(gtk_widget_get_tooltip_text(b), "Previous match") ? -1 : 1;
+    t->remaining = MAX(1, (t->d->count + TEXT_PAGES - 1) / TEXT_PAGES) + (t->first >= 0);
+    if (!t->loading) {
+        if (!t->loaded) pdf_batch(t, t->batch);
+        else pdf_scan(t);
+    }
 }
 typedef struct { GWeakRef root; char *path; guint64 serial; } WordJob;
 static void word_job_free(gpointer data) {
@@ -132,7 +155,7 @@ static void words_parse(GTask *task, gpointer source, gpointer job, GCancellable
     g_array_set_clear_func(words, word_free);
     double width = 0, height = 0;
     char *cursor = data, *line;
-    while ((line = strsep(&cursor, "\n")) && words->len < 100000) {
+    while ((line = strsep(&cursor, "\n")) ) {
         if (*line != '1' && *line != '5')
             continue;
         g_auto(GStrv) f = g_strsplit(line, "\t", 12);
@@ -158,6 +181,11 @@ static void words_parse(GTask *task, gpointer source, gpointer job, GCancellable
         w.text = g_strdup(f[11]);
         w.fold = g_utf8_casefold(w.text, -1);
         g_array_append_val(words, w);
+        if (words->len > 100000) {
+            g_array_unref(words);
+            g_task_return_pointer(task, NULL, NULL);
+            return;
+        }
     }
     g_task_return_pointer(task, words, (GDestroyNotify)g_array_unref);
 }
@@ -170,15 +198,19 @@ static void words_publish(GObject *source, GAsyncResult *result, gpointer data) 
     t->loading = FALSE;
     GArray *words = g_task_propagate_pointer(G_TASK(result), NULL);
     if (!words) {
-        gtk_label_set_text(GTK_LABEL(t->status), "Cannot load text (16 MiB)");
+        t->remaining = 0;
+        S(error) = F("Incomplete search • failed at page %d", t->batch * TEXT_PAGES + 1);
+        gtk_label_set_text(GTK_LABEL(t->status), error);
         return;
     }
+    pdf_clear(t);
     g_array_unref(t->words);
     t->words = words;
     t->loaded = TRUE;
-    gtk_label_set_text(GTK_LABEL(t->status), words->len >= 100000 ? "First 100,000 words" :
+    gtk_label_set_text(GTK_LABEL(t->status),
         words->len ? "Drag to select" : "No text layer");
-    if (gtk_widget_get_visible(t->search)) pdf_find(t->query, t);
+    if (t->remaining) pdf_scan(t);
+    else pdf_index(d);
 }
 static void words_ready(Doc *d, const char *path) {
     WordJob *j = g_new0(WordJob, 1);
@@ -189,13 +221,24 @@ static void words_ready(Doc *d, const char *path) {
     g_task_set_task_data(task, j, word_job_free);
     g_task_run_in_thread(task, words_parse);
 }
+static void pdf_batch(PdfText *t, int batch) {
+    Doc *d = t->d;
+    t->batch = batch;
+    t->loading = TRUE;
+    t->loaded = FALSE;
+    int start = batch * TEXT_PAGES + 1;
+    S(first) = F("%d", start);
+    S(last) = F("%d", MIN(100000, start + TEXT_PAGES - 1));
+    S(progress) = F("Reading %d / %d", start, d->count);
+    gtk_label_set_text(GTK_LABEL(t->status), progress);
+    S(path) = scratch("tsv");
+    job(d->s, d, "words", path, (char *[]){d->pdf, first, last, NULL}, words_ready);
+}
 static void pdf_index(Doc *d) {
     PdfText *t = d->text;
-    if (!t || !d->pdf || t->loaded || t->loading) return;
-    t->loading = TRUE;
-    gtk_label_set_text(GTK_LABEL(t->status), "Loading text…");
-    S(path) = scratch("tsv");
-    job(d->s, d, "words", path, (char *[]){d->pdf, NULL}, words_ready);
+    if (!t || !d->pdf || t->loading || t->remaining) return;
+    int batch = MAX(0, d->number - 1) / TEXT_PAGES;
+    if (!t->loaded || (batch != t->batch && !gtk_widget_get_visible(t->search))) pdf_batch(t, batch);
 }
 static void pdf_search(Doc *d) {
     PdfText *t = d->text;
@@ -361,7 +404,9 @@ static void pdf_apply(W *b, PdfText *t) {
 }
 static void pdf_close(W *w, PdfText *t) {
     pdf_clear(t);
+    t->remaining = 0;
     gtk_widget_hide(t->search);
+    pdf_index(t->d);
 }
 static void pdf_attach(Doc *d, W *frame) {
     PdfText *t = d->text = g_new0(PdfText, 1);

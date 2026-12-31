@@ -15,7 +15,7 @@ static Leaf *flow_ink_target(Flow *f, Ink *ink, double x, double y) {
         double ih = cairo_image_surface_get_height(leaf->image);
         double scale = MIN(w / iw, h / ih);
         double left = (f->width - cell * f->columns) / 2 + col * cell + f->pan + (cell - iw * scale) / 2;
-        double top = f->offsets[row] - f->y + 6 + (h - ih * scale) / 2;
+        double top = flow_top(f, page) + (h - ih * scale) / 2;
         if (x < left || x > left + iw * scale || y < top || y > top + ih * scale)
             continue;
         ink->x = left;
@@ -93,7 +93,8 @@ static void flow_drag(GtkGestureDrag *gesture, double dx, double dy, Flow *f) {
     if (ink->dragging) {
         ink_update(gesture, dx, dy, ink);
         gtk_widget_queue_draw(f->area);
-    } else if (!f->pinching && !gtk_widget_get_visible(ink->palette) && !flow_select_drag(f, dx, dy, FALSE))
+    } else if (!f->pinching && !gtk_widget_get_visible(ink->palette) && !flow_select_drag(f, dx, dy, FALSE) &&
+               (!f->presenting || f->d->zoom > 1.))
         flow_move(f, f->start - dy, f->pan_start + dx);
 }
 static void flow_ink_end(GtkGestureDrag *gesture, double dx, double dy, Flow *f) {

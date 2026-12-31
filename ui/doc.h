@@ -352,6 +352,7 @@ static void page(W *w, Doc *d) {
 #include "pdf_text.h"
 static void reset_selection(Doc *d) {
     PdfText *t = d->text;
+    if (t && t->loading) { t->loading = FALSE; t->remaining = 0; }
     if (t && t->first >= 0 && word(t, t->first)->page != d->number)
         pdf_clear(t);
 }

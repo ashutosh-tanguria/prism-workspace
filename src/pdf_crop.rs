@@ -1,0 +1,195 @@
+//! Lossless visual cropping. Only selected page dictionaries are updated;
+//! hidden content remains in the PDF and is never treated as redacted.
+use super::{Command, File, Path, Result, fs, run};
+use serde_json::{Value, json};
+
+fn selection(spec: &str, count: usize) -> Result<Vec<bool>> {
+    if count == 0 || count > 100_000 || spec.len() > 1024 {
+        return Err("Unsupported page count or selection".into());
+    }
+    let mut selected = vec![false; count];
+    if matches!(spec, "all" | "") {
+        selected.fill(true);
+        return Ok(selected);
+    }
+    let page = |text: &str| -> Result<usize> {
+        let n = if text.trim() == "z" {
+            count
+        } else {
+            text.trim().parse()?
+        };
+        if !(1..=count).contains(&n) {
+            return Err("Page outside document".into());
+        }
+        Ok(n - 1)
+    };
+    for term in spec.split(',') {
+        let (a, b) = term.split_once('-').unwrap_or((term, term));
+        let (a, b) = (page(a)?, page(b)?);
+        if a > b {
+            return Err("Use increasing page ranges".into());
+        }
+        selected[a..=b].fill(true);
+    }
+    Ok(selected)
+}
+
+fn object<'a>(objects: &'a Value, key: &str) -> Result<&'a Value> {
+    objects
+        .get(format!("obj:{key}"))
+        .and_then(|v| v.get("value"))
+        .ok_or_else(|| "Missing PDF object".into())
+}
+
+fn resolve<'a>(objects: &'a Value, v: &'a Value) -> Result<&'a Value> {
+    match v.as_str() {
+        Some(reference) if reference.ends_with(" R") => object(objects, reference),
+        _ => Ok(v),
+    }
+}
+
+fn inherited<'a>(objects: &'a Value, mut page: &'a Value, key: &str) -> Result<Option<&'a Value>> {
+    for _ in 0..64 {
+        if let Some(v) = page.get(key).filter(|v| !v.is_null()) {
+            return Ok(Some(resolve(objects, v)?));
+        }
+        let Some(parent) = page.get("/Parent").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        page = object(objects, parent)?;
+    }
+    Err("Invalid or excessively deep PDF page tree".into())
+}
+
+fn rectangle(objects: &Value, value: &Value) -> Result<[f64; 4]> {
+    let rect = value
+        .as_array()
+        .filter(|v| v.len() == 4)
+        .ok_or("Invalid PDF rectangle")?;
+    let mut points = [0.; 4];
+    for (dest, item) in points.iter_mut().zip(rect) {
+        *dest = resolve(objects, item)?
+            .as_f64()
+            .filter(|x| x.abs() <= 1e8)
+            .ok_or("Invalid PDF coordinate")?;
+    }
+    if points[0] > points[2] {
+        points.swap(0, 2);
+    }
+    if points[1] > points[3] {
+        points.swap(1, 3);
+    }
+    Ok(points)
+}
+
+fn crop_box(objects: &Value, page: &Value, mut margins: [f64; 4]) -> Result<[f64; 4]> {
+    let media = rectangle(
+        objects,
+        inherited(objects, page, "/MediaBox")?.ok_or("Missing media bounds")?,
+    )?;
+    let [mut x, mut y, mut right, mut top] = media;
+    if let Some(value) = inherited(objects, page, "/CropBox")? {
+        let old = rectangle(objects, value)?;
+        x = x.max(old[0]);
+        y = y.max(old[1]);
+        right = right.min(old[2]);
+        top = top.min(old[3]);
+    }
+    let rotation = match inherited(objects, page, "/Rotate")? {
+        Some(v) => v.as_i64().ok_or("Invalid page rotation")?.rem_euclid(360),
+        None => 0,
+    };
+    if rotation % 90 != 0 {
+        return Err("Invalid page rotation".into());
+    }
+    // Display margins are top, right, bottom, left. PDF coordinates start at the bottom left.
+    margins.rotate_left((rotation / 90) as usize);
+    let [t, r, b, l] = margins;
+    let (w, h) = (right - x, top - y);
+    let result = [x + l * w, y + b * h, right - r * w, top - t * h];
+    if result[2] - result[0] < 1. || result[3] - result[1] < 1. {
+        return Err("Crop would leave an empty page".into());
+    }
+    Ok(result)
+}
+
+pub fn export(src: &str, staged: &Path, spec: &str) -> Result<()> {
+    let (range, values) = spec
+        .split_once(':')
+        .ok_or("Expected pages:top,right,bottom,left in percent")?;
+    let mut margins = [0.; 4];
+    let mut values = values.split(',');
+    for margin in &mut margins {
+        let n = values
+            .next()
+            .ok_or("Expected four margins")?
+            .parse::<u8>()?;
+        if n > 95 {
+            return Err("Each margin must be 0–95%".into());
+        }
+        *margin = f64::from(n) / 100.;
+    }
+    if values.next().is_some()
+        || margins.iter().all(|v| *v == 0.)
+        || margins[0] + margins[2] >= 1.
+        || margins[1] + margins[3] >= 1.
+    {
+        return Err("Invalid crop margins".into());
+    }
+
+    // Keep the exact input stable across the two qpdf passes. The staging
+    // directory is private, automatically removed, and under converter limits.
+    let source = staged.with_extension("source.pdf");
+    if fs::metadata(src)?.len() > 512 << 20 {
+        return Err("PDF exceeds 512 MiB".into());
+    }
+    fs::copy(src, &source)?;
+    let metadata = staged.with_extension("objects.json");
+    run(Command::new("qpdf")
+        .args([
+            "--json=2",
+            "--json-key=qpdf",
+            "--json-key=pages",
+            "--json-stream-data=none",
+        ])
+        .arg(&source)
+        .stdout(File::create(&metadata)?))?;
+    if fs::metadata(&metadata)?.len() > 32 << 20 {
+        return Err("PDF object metadata exceeds 32 MiB".into());
+    }
+    let mut doc: Value = serde_json::from_slice(&fs::read(metadata)?)?;
+    let pages = doc["pages"].as_array().ok_or("Missing PDF page tree")?;
+    let selected = selection(range, pages.len())?;
+    let objects = &doc["qpdf"][1];
+    if !objects["trailer"]["value"]["/Encrypt"].is_null() {
+        return Err("Encrypted documents require a separate unlocked copy".into());
+    }
+    let mut changes = Vec::new();
+    for (page, take) in pages.iter().zip(selected) {
+        if !take {
+            continue;
+        }
+        let key = page["object"].as_str().ok_or("Missing page reference")?;
+        let dict = object(objects, key)?;
+        if dict["/Type"] != "/Page" {
+            return Err("Invalid page dictionary".into());
+        }
+        changes.push((format!("obj:{key}"), crop_box(objects, dict, margins)?));
+    }
+    let mut patch = json!({});
+    for (key, rect) in changes {
+        let mut entry = doc["qpdf"][1][&key].take();
+        if entry.is_null() {
+            return Err("Duplicate page reference".into());
+        }
+        entry["value"]["/CropBox"] = json!(rect);
+        patch[key] = entry;
+    }
+    doc["qpdf"][1] = patch;
+    let update = staged.with_extension("patch.json");
+    serde_json::to_writer(File::create(&update)?, &doc)?;
+    run(Command::new("qpdf")
+        .arg(&source)
+        .arg(format!("--update-from-json={}", update.display()))
+        .arg(staged))
+}

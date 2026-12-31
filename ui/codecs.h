@@ -58,7 +58,7 @@ static int index_dir(const char *);
 #include "pdf_worker.h"
 #include "pdf_words.h"
 int codec(int argc, char **v) {
-    if (argc == 3 && !strcmp(v[0], "pdf-words")) return pdf_words_native(v[2], v[1]);
+    if (argc == 5 && !strcmp(v[0], "pdf-words")) return pdf_words_native(v[2], v[1], atoi(v[3]), atoi(v[4]));
     if ((argc == 3 || argc == 5) && !strcmp(v[0], "pdf-native")) return pdf_convert_native(argc,v);
     if (argc == 2 && !strcmp(v[0], "--pdf-worker")) return pdf_worker(v[1]);
     if (argc == 3 && !strcmp(v[0], "index"))

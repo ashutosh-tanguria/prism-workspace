@@ -130,6 +130,8 @@ static char *reading_key(Doc *d, const char *type) {
     g_stat(d->path, &st);
     return F("%s:%ld:%ld:%s", type, (long)st.st_mtime, (long)st.st_size, d->path);
 }
+#include "bookmarks.h"
+static void reader_present(W *, Shell *);
 static void reader_action(W *w, Shell *s) {
     Doc *d = current(s);
     if (!d || !d->pic)
@@ -146,24 +148,11 @@ static void reader_action(W *w, Shell *s) {
             reader_invert(d);
     } else if (d->pdf && (EQ(a, "Continuous") || EQ(a, "Two pages") || EQ(a, "Single page"))) {
         flow_switch(d, EQ(a, "Two pages") ? 2 : EQ(a, "Continuous") ? 1 : 0);
-    } else if (d->pdf) {
-        S(k) = reading_key(d, "bookmark");
-        if (EQ(a, "Mark page")) {
-            num(k, d->number);
-            S(name) = F("Marked page %d", d->number);
-            gtk_button_set_label(GTK_BUTTON(w), name);
-            return;
-        }
-        int page = pref(k, 0);
-        if (page > 0 && (!d->count || page <= d->count)) {
-            Flow *f = d->flow;
-            if (f && f->columns) flow_jump(f, page);
-            else { d->number = page; render(d); }
-        }
     }
     gtk_popover_popdown(GTK_POPOVER(gtk_widget_get_ancestor(w, GTK_TYPE_POPOVER)));
 }
 static void reader_options(W *b, Shell *s, gboolean pdf) {
+    if (pdf) bookmark_menu(b, s);
     W *m = gtk_menu_button_new();
     APP(b, m);
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(m), "view-more-symbolic");
@@ -179,10 +168,7 @@ static void reader_options(W *b, Shell *s, gboolean pdf) {
         btn(layouts, NULL, "Single page", reader_action, s);
         btn(layouts, NULL, "Continuous", reader_action, s);
         btn(layouts, NULL, "Two pages", reader_action, s);
-        W *r = box(0, 4);
-        APP(v, r);
-        btn(r, NULL, "Mark page", reader_action, s);
-        btn(r, NULL, "Go to mark", reader_action, s);
+        btn(v, NULL, "Present fullscreen   F5", reader_present, s);
     }
     APP(v, label("Reading background"));
     const char *names[] = {"Neutral dark", "Warm charcoal", "Sepia", "Paper white", "True black"};

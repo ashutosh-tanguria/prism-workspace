@@ -1,4 +1,5 @@
 mod connect;
+mod pdf_crop;
 #[cfg(target_os = "linux")]
 #[path = "platform/linux.rs"]
 mod platform;
@@ -92,6 +93,7 @@ fn worker(a: &[String]) -> Result<()> {
     let arg = a.get(3).map(String::as_str).unwrap_or("1");
     match op {
         "format-json" | "csv-json" | "json-csv" => prism::data(op, &file, &staged)?,
+        "crop" => pdf_crop::export(src, &staged, arg)?,
         "merge" | "pages" | "rotate" | "compress" => {
             let mut c = Command::new("qpdf");
             match op {
@@ -292,8 +294,31 @@ fn worker(a: &[String]) -> Result<()> {
             }
         }
         "words" => {
-            if native(&["pdf-words".into(), out.into(), src.into()], false) != 0 {
-                run(Command::new("pdftotext").args(["-tsv", "-l", "500", src, out]))?;
+            let first = arg.parse::<u32>()?;
+            let last = a.get(4).map_or(Ok(100_000), |s| s.parse::<u32>())?;
+            if first == 0 || first > last || last > 100_000 {
+                return Err("Invalid text page range".into());
+            }
+            if native(
+                &[
+                    "pdf-words".into(),
+                    out.into(),
+                    src.into(),
+                    first.to_string(),
+                    last.to_string(),
+                ],
+                false,
+            ) != 0
+            {
+                run(Command::new("pdftotext").args([
+                    "-tsv",
+                    "-f",
+                    arg,
+                    "-l",
+                    &last.to_string(),
+                    src,
+                    out,
+                ]))?;
             }
         }
         "text" => run(Command::new("pdftotext").args([src, out]))?,
@@ -408,7 +433,7 @@ fn main() {
         }
         Some("--version") => println!("PRISM 0.1.0"),
         Some("--help") => println!(
-            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\noffice-import office-export merge pages insert replace rotate compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr mp3 wav"
+            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\noffice-import office-export slide-preview merge pages insert replace rotate crop compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr mp3 wav"
         ),
         Some("convert") => {
             if let Err(e) = worker(&a[2..]) {

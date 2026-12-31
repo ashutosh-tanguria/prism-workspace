@@ -28,7 +28,10 @@ typedef struct {
     int ratio_count, rows, columns, width, height;
     int requested_page;
     double y, pan, start, pan_start, aspect, layout_zoom, gesture_zoom;
-    gboolean layout_fit, started, pinching;
+    gboolean layout_fit, started, pinching, presenting, old_fullscreen, old_fit;
+    int old_mode, old_columns;
+    double old_zoom;
+    gint64 page_time;
     guint load, save;
     guint64 clock;
 } Flow;
@@ -50,9 +53,11 @@ static void flow_free(gpointer p) {
     g_free(f->offsets);
     g_free(f);
 }
+static void pdf_index(Doc *);
 static gboolean flow_save(gpointer p) {
     Flow *f = p;
     f->save = 0;
+    if (f->columns) pdf_index(f->d);
     if (pref("history", 1)) {
         S(k) = reading_key(f->d, "reading");
         num(k, f->d->number);
@@ -78,6 +83,11 @@ static double flow_height(Flow *f, int page) {
     return prism_page_height(flow_ratio(f, page), MAX(1., (f->width - 16.) / f->columns),
                              MAX(1, f->height - 16), f->d->zoom, f->d->fit_width);
 }
+static double flow_top(Flow *f, int page) {
+    int row = (page-1) / f->columns;
+    double inset = f->presenting ? MAX(6., (f->height - flow_height(f,page))/2.) : 6.;
+    return f->offsets[row] - f->y + inset;
+}
 static void flow_layout(Flow *f, int width, int height) {
     if (!f->columns || width < 1 || height < 1) return;
     int rows = (f->d->count + f->columns - 1) / f->columns;
@@ -96,7 +106,7 @@ static void flow_layout(Flow *f, int width, int height) {
             int p = r * f->columns + col + 1;
             if (p <= f->d->count) h = MAX(h, flow_height(f, p));
         }
-        f->offsets[r + 1] = f->offsets[r] + h + 12;
+        f->offsets[r + 1] = f->offsets[r] + (f->presenting ? MAX(height, h + 12) : h + 12);
     }
     if (rows) {
         if (f->requested_page > 0) {
@@ -381,7 +391,7 @@ static void flow_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, gpoi
     int first = prism_row_at(f->offsets, f->rows, f->y);
     gboolean missing = FALSE;
     for (int r = first; r < f->rows && f->offsets[r] - f->y < height; r++) {
-        double y = f->offsets[r] - f->y + 6;
+        double y = flow_top(f, r * f->columns + 1);
         double cell = MAX(1., (width - 16.) / f->columns) * d->zoom;
         for (int col = 0; col < f->columns; col++) {
             int page = r * f->columns + col + 1;
@@ -443,6 +453,15 @@ static void flow_scroll_changed_proxy(GtkAdjustment *adj, W *a) {
 }
 static gboolean flow_wheel(GtkEventControllerScroll *ctrl, double x, double y, Flow *f) {
     if (((Ink *)f->d->ink)->dragging) return TRUE;
+    if (f->presenting && f->d->zoom <= 1 &&
+        !(gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(ctrl)) & GDK_CONTROL_MASK)) {
+        gint64 now = g_get_monotonic_time();
+        if (fabs(y) > .1 && now - f->page_time > 220000) {
+            flow_jump(f, f->d->number + (y > 0 ? 1 : -1));
+            f->page_time = now;
+        }
+        return TRUE;
+    }
     double scale = gtk_event_controller_scroll_get_unit(ctrl) == GDK_SCROLL_UNIT_WHEEL ? 90 : 1;
     if (gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(ctrl)) & GDK_CONTROL_MASK) {
         double px = f->width / 2., py = f->height / 2.;
@@ -558,7 +577,7 @@ static void flow_previous(W *w, Flow *f) { flow_jump(f,f->d->number-1); }
 static void flow_next(W *w, Flow *f) { flow_jump(f,f->d->number+1); }
 static void flow_fit(W *w, Flow *f) { flow_zoom_at(f,1.,f->width/2.,f->height/2.); }
 static void flow_pointer(GtkEventControllerMotion *ctrl, double x, double y, Flow *f) {
-    gtk_revealer_set_reveal_child(GTK_REVEALER(f->dock), y > f->height - 90);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(f->dock), !f->presenting && y > f->height - 90);
 }
 static void flow_leave(GtkEventControllerMotion *ctrl, Flow *f) {
     gtk_revealer_set_reveal_child(GTK_REVEALER(f->dock),FALSE);
