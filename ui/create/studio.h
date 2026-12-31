@@ -584,7 +584,7 @@ static void studio_export(W *w, Studio *s) {
                              s->kind == SLIDES ? "PPTX  ·  Layouts, objects and notes" : "SVG · Current artboard",
                              s->kind == SHEET ? "XLSX  ·  Cells and workbook formulas" :
                              s->kind == DOCUMENT ? "ODT · Text and headings only" :
-                             s->kind == SLIDES ? "ODP · Text and notes only" : "PNG  ·  All pages to folder",
+                             s->kind == SLIDES ? "ODP · Text, object frames and notes" : "PNG  ·  All pages to folder",
                              s->kind == SHEET ? "ODS · Values and local formulas only" :
                              s->kind == ART ? NULL : "PNG  ·  All pages to folder",
                              s->kind == SHEET ? "PNG  ·  All pages to folder" : NULL,

@@ -407,7 +407,7 @@ internal fun PdfStudioScreen(
                     ActionButton("Open PDF", primary = true) { openPdf.launch(arrayOf("application/pdf", "*/*")) }
                     ActionButton("Create blank PDF", enabled = !busy) {
                         scope.launch {
-                            val bytes = withContext(Dispatchers.IO) { PdfWriter.build(listOf(PdfImagePage(null, 595, 842))) }
+                            val bytes = withContext(Dispatchers.IO) { PdfWriter.build(listOf(PdfImagePage(595f, 842f))) }
                             loadBytes(bytes, "Untitled.pdf")
                         }
                     }

@@ -186,6 +186,14 @@ static void pdf_pro_run_pages(W *w, Doc *d) {
     if (!*TXT(out_w) || !*TXT(spec_w)) { msg(d->s, "Enter an output PDF path and page order"); return; }
     job(d->s, NULL, "pages", TXT(out_w), (char *[]){d->pdf, (char *)TXT(spec_w), NULL}, NULL);
 }
+static void pdf_pro_run_rotate(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    W *rot_w = g_object_get_data(G_OBJECT(box), "rot_page");
+    if (!*TXT(out_w)) { msg(d->s, "Enter a new output PDF path"); return; }
+    const char *pg = rot_w && *TXT(rot_w) ? TXT(rot_w) : "1";
+    job(d->s, NULL, "rotate", TXT(out_w), (char *[]){d->pdf, (char *)pg, NULL}, NULL);
+}
 static void pdf_pro_run_insert(W *w, Doc *d) {
     W *box = gtk_widget_get_parent(w);
     W *out_w = g_object_get_data(G_OBJECT(box), "out");
@@ -562,6 +570,12 @@ static void pdf_pro_open(W *w, Doc *d) {
     APP(b, page_spec);
     g_object_set_data(G_OBJECT(b), "page_spec", page_spec);
     btn(b, NULL, "Export selected / reordered pages", pdf_pro_run_pages, d);
+    W *rot_page = entry("Rotate page +90° (1-based)");
+    gtk_editable_set_text(GTK_EDITABLE(rot_page), "1");
+    W *rot_row = box(0, 6); APP(b, rot_row); APP(rot_row, rot_page);
+    g_object_set_data(G_OBJECT(rot_row), "out", out);
+    g_object_set_data(G_OBJECT(rot_row), "rot_page", rot_page);
+    btn(rot_row, NULL, "Rotate page +90°", pdf_pro_run_rotate, d);
     W *insert_pdf = entry("PDF path to insert / append");
     W *insert_at = entry("Insert before page (blank = append)");
     APP(b, insert_pdf);
