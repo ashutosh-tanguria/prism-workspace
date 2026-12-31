@@ -32,7 +32,7 @@ static gboolean card_replace(Board *b, const char *id, const char *before, const
 typedef struct {
     GWeakRef owner;
     char *id, *path;
-    W *page, *expanded, *note, *collection;
+    W *page, *expanded, *note, *collection, *locked;
 } CardEditor;
 static CardEditor *card_editor(Board *b, J *n) {
     CardEditor *e = g_new0(CardEditor, 1);
@@ -83,6 +83,7 @@ static void card_apply(W *w, CardEditor *e) {
     J *n = card_find(b, e->id);
     if (n && EQ(str(n, "file"), e->path)) {
         checkpoint(b);
+        setj(n,"locked",json_object_new_boolean(gtk_check_button_get_active(GTK_CHECK_BUTTON(e->locked))));
         S(collection)=g_strdup(TXT(e->collection));
         g_strstrip(collection);
         if (*collection) setj(n,"prismCollection",js(collection));
@@ -101,7 +102,7 @@ static void card_apply(W *w, CardEditor *e) {
             setj(n, "text", js(value));
         }
         gboolean large = gtk_check_button_get_active(GTK_CHECK_BUTTON(e->expanded));
-        if (large != (card_width(n) >= 400)) {
+        if (!json_object_get_boolean(field(n,"locked")) && large != (card_width(n) >= 400)) {
             setj(n, "width", jd(large ? 460 : 215));
             setj(n, "height", jd(large ? 360 : e->path ? 184 : 112));
         }
@@ -144,6 +145,9 @@ static void card_options(Board *b, J *n) {
     e->expanded = gtk_check_button_new_with_label("Expanded card");
     gtk_check_button_set_active(GTK_CHECK_BUTTON(e->expanded), card_width(n) >= 400);
     APP(sheet, e->expanded);
+    e->locked=gtk_check_button_new_with_label("Lock position and size");
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(e->locked),json_object_get_boolean(field(n,"locked")));
+    APP(sheet,e->locked);
     cl(btn(sheet, NULL, "Apply", card_apply, e), "suggested-action");
 }
 static void card_open(Board *b, J *n) {

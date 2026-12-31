@@ -302,6 +302,44 @@ static void board_refresh_style(Doc *d) {
     board_read_style(b);
     if (b->area) board_redraw(b);
 }
+// Frames follow member bounds so undo and portable imports need no duplicate geometry.
+static void board_sections(Board *b,cairo_t *c) {
+    g_autoptr(GHashTable) groups=g_hash_table_new_full(g_str_hash,g_str_equal,NULL,g_free);
+    for (size_t i=0;i<len(b->nodes);i++) {
+        J *n=at(b->nodes,i);
+        const char *name=str(n,"prismCollection");
+        if (!name || !*name || field(n,"prismInk")) continue;
+        double *r=g_hash_table_lookup(groups,name);
+        if (!r) {
+            r=g_new(double,4);
+            r[0]=r[2]=val(n,"x"); r[1]=r[3]=val(n,"y");
+            g_hash_table_insert(groups,(void*)name,r);
+        }
+        r[0]=MIN(r[0],val(n,"x")); r[1]=MIN(r[1],val(n,"y"));
+        r[2]=MAX(r[2],val(n,"x")+card_width(n)); r[3]=MAX(r[3],val(n,"y")+card_height(n));
+    }
+    GHashTableIter it;
+    gpointer key,value;
+    g_hash_table_iter_init(&it,groups);
+    cairo_save(c);
+    g_autoptr(PangoLayout) caption=pango_cairo_create_layout(c);
+    pango_layout_set_single_paragraph_mode(caption,TRUE);
+    pango_layout_set_ellipsize(caption,PANGO_ELLIPSIZE_END);
+    while (g_hash_table_iter_next(&it,&key,&value)) {
+        double *r=value;
+        rounded(c,r[0]-14,r[1]-44,r[2]-r[0]+28,r[3]-r[1]+58);
+        cairo_set_source_rgba(c,.48,.53,.78,.09);
+        cairo_fill_preserve(c);
+        cairo_set_line_width(c,1.5);
+        cairo_set_source_rgba(c,.48,.53,.78,.9);
+        cairo_stroke(c);
+        pango_layout_set_width(caption,MIN(1200.,r[2]-r[0])*PANGO_SCALE);
+        pango_layout_set_text(caption,key,-1);
+        cairo_move_to(c,r[0],r[1]-35);
+        pango_cairo_show_layout(c,caption);
+    }
+    cairo_restore(c);
+}
 static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data) {
     Board *b = data;
     double z = b->z;
@@ -319,6 +357,7 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
     cairo_fill(c);
     cairo_scale(c, z, z);
     cairo_translate(c, b->x, b->y);
+    board_sections(b,c);
     links(b, c);
     for (size_t i = 0; i < len(b->nodes); i++) {
         J *n = at(b->nodes, i);
@@ -498,6 +537,11 @@ static void drag_begin(GtkGestureDrag *g, double x, double y, Board *b) {
         push(b->nodes, n);
         return;
     }
+    if (b->item && json_object_get_boolean(field(b->item,"locked"))) {
+        b->item=NULL;
+        gtk_gesture_set_state(GTK_GESTURE(g),GTK_EVENT_SEQUENCE_DENIED);
+        return;
+    }
     if (b->item) {
         checkpoint(b);
         b->resizing = board_grip(b, b->item, x, y);
@@ -535,7 +579,7 @@ static void drag_update(GtkGestureDrag *g, double x, double y, Board *b) {
                 for(size_t j=0;j<len(b->nodes);j++) {
                     J *other=at(b->nodes,j);
                     const char *path=str(other,"prismCollection");
-                    if(other==b->item || !path || (!EQ(path,group) && !g_str_has_prefix(path,prefix))) continue;
+                    if(other==b->item || json_object_get_boolean(field(other,"locked")) || !path || (!EQ(path,group) && !g_str_has_prefix(path,prefix))) continue;
                     setj(other,"x",jd(val(other,"x")+dx));
                     setj(other,"y",jd(val(other,"y")+dy));
                 }

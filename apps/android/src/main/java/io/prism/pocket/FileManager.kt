@@ -67,8 +67,14 @@ internal object UniversalSearch {
         }
         // Spaces cards
         val spaces = SpacesStore(context).boards()
+        for (b in spaces) for (edge in b.links) {
+            if (edge.label.isNotBlank() && edge.label.contains(query,true)) {
+                val target=b.cards.find { it.id==edge.to } ?: continue
+                hits.add(SearchHit(edge.label,"${b.name} · → ${target.title}","space",target.id,page=target.page,score=75))
+            }
+        }
         for (b in spaces) for (c in b.cards) {
-            val body = (c.title + "\n" + c.subtitle + "\n" + c.reference).lowercase()
+            val body = listOf(b.name,c.groupId,c.title,c.subtitle,c.reference).joinToString("\n").lowercase()
             if (body.contains(query)) {
                 hits.add(SearchHit(c.title, "${b.name} · ${c.kind.name.lowercase()}", "space", c.id,
                     page = c.page, score = 70))
@@ -258,7 +264,7 @@ internal fun FileManagerScreen(onScan: (String) -> Unit, onCard: (String) -> Uni
             }
             "Spaces" -> {
                 for (b in SpacesStore(context).boards()) for (c in b.cards) {
-                    if (query.isNotBlank() && !c.title.contains(query, true)) continue
+                    if (query.isNotBlank() && listOf(b.name,c.groupId,c.title,c.subtitle).none { it.contains(query,true) }) continue
                     val uri = when (c.kind) {
                         SpaceCardKind.FILE, SpaceCardKind.IMAGE -> runCatching { Uri.parse(c.reference) }.getOrNull()
                         else -> null

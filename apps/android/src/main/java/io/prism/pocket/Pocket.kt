@@ -126,6 +126,8 @@ class Pocket:ComponentActivity(){
         var tab by remember{mutableIntStateOf(if(start==null)0 else 1)}
         var status by remember{mutableStateOf("")}
         var images by remember{mutableStateOf(listOf<Uri>())}
+        var receiveBoard by remember { mutableStateOf<SpaceBoard?>(null) }
+        var receiveChoices by remember { mutableStateOf<List<SpaceBoard>?>(null) }
         var invitation by remember{mutableStateOf("")}
         var active by remember{mutableStateOf<Direct?>(null)}
         var items by remember{mutableStateOf(incoming.listFiles()?.filter{!it.name.endsWith(".part")}.orEmpty())}
@@ -814,6 +816,16 @@ class Pocket:ComponentActivity(){
                                 }) { Text(if (bundleTree!=null) "Send selected folder" else "Send ${bundleFiles.size} files") }
                             }
                         }
+                        if (active==null) TextButton(onClick={
+                            receiveChoices = SpacesStore(this@Pocket).boards()
+                        }) { Text(receiveBoard?.let { "Receive into Incoming + ${it.name}" } ?: "Receive into Incoming") }
+                        receiveChoices?.let { choices ->
+                            AlertDialog(onDismissRequest={receiveChoices=null}, title={Text("Link received file to a Space")},
+                                text={Column(Modifier.verticalScroll(rememberScrollState())) {
+                                    choices.forEach { b -> TextButton(onClick={receiveBoard=b;receiveChoices=null}) {Text(b.name)} }
+                                }},
+                                confirmButton={TextButton(onClick={receiveBoard=null;receiveChoices=null}) {Text("Incoming only")}})
+                        }
                         if(active!=null)Button(onClick={active?.cancel()}){Text("Cancel")}
                         else for(send in listOf(false,true)){
                             val u=uri
@@ -822,9 +834,16 @@ class Pocket:ComponentActivity(){
                                 work{
                                     try{
                                         val (n,size)=if(send)info(u!!)else "" to 0L
-                                        link.join(invitation,incoming,send,n,size,{cr.openInputStream(u!!)!!}){status=it}
+                                        val received=link.join(invitation,incoming,send,n,size,{cr.openInputStream(u!!)!!}){status=it}
                                         items=incoming.listFiles()?.filter{!it.name.endsWith(".part")}.orEmpty()
-                                        status="Transfer verified";invitation=""
+                                        val board=receiveBoard
+                                        status=if (received!=null && board!=null && !send) {
+                                            runCatching {
+                                                SpacesStore(this@Pocket).addFile(board.id,Uri.fromFile(received),received.name)
+                                                "Verified • linked to ${board.name}"
+                                            }.getOrElse { "Verified • saved in Incoming, could not add Space link" }
+                                        } else "Transfer verified"
+                                        invitation=""
                                     } catch (e: Exception) {
                                         status = when {
                                             link.cancelled -> "Transfer cancelled"

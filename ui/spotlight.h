@@ -68,9 +68,11 @@ static gboolean search_refresh(void *x) {
         const char *queries[] = {
             "SELECT k,v FROM state WHERE k LIKE 'Note:%' AND (instr(lower(v),lower(?1)) OR "
             "instr(lower(k),lower(?1))) LIMIT 25",
-            "SELECT k,coalesce(json_extract(j.value,'$.file'),json_extract(j.value,'$.text')) AS "
-            "detail FROM state,json_each(CASE WHEN k LIKE 'Space:%' AND json_valid(v) THEN v "
-            "END,'$.nodes') j WHERE detail<>'' AND instr(lower(detail),lower(?1)) LIMIT 25",
+            "WITH boards AS (SELECT k, CASE WHEN json_valid(v) THEN v END AS data FROM state WHERE k LIKE 'Space:%'),"
+            "parts AS (SELECT k,trim(coalesce(j.value->>'$.prismCollection','')||' '||coalesce(j.value->>'$.title','')||' '||"
+            "coalesce(j.value->>'$.file',j.value->>'$.text','')) AS detail FROM boards,json_each(data,'$.nodes') j WHERE j.type='object' "
+            "UNION ALL SELECT k,j.value->>'$.label' FROM boards,json_each(data,'$.edges') j WHERE j.type='object') "
+            "SELECT k,detail FROM parts WHERE detail<>'' AND instr(lower(detail),lower(?1)) LIMIT 25",
             "SELECT k,json_extract(j.value,'$[0].note') AS detail FROM state,json_each(CASE WHEN k "
             "LIKE 'ink:%' AND json_valid(v) THEN v END) j WHERE detail IS NOT NULL AND "
             "instr(lower(detail),lower(?1)) LIMIT 25"};

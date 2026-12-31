@@ -3,7 +3,9 @@
 typedef struct {
     GSubprocess *p;
     GDataInputStream *lines;
-    GWeakRef owner;
+    GWeakRef owner, board_owner;
+    W *to_board;
+    gboolean linked, link_requested;
     W *directory, *stop, *result, *code, *qr, *approve, *ip, *send, *start, *join;
     char *file, *image;
     Shell *shell;
@@ -19,6 +21,7 @@ static void link_free(void *ptr) {
     g_clear_object(&l->lines);
     g_clear_object(&l->p);
     g_weak_ref_clear(&l->owner);
+    g_weak_ref_clear(&l->board_owner);
     if (l->temporary) g_unlink(l->file);
     g_free(l->file);
     g_free(l->image);
@@ -47,7 +50,21 @@ static void read_link_line(GObject *in, GAsyncResult *r, void *data) {
         return;
     }
     Link *l = g_object_get_data(w, "link");
-    if (g_str_has_prefix(line, "Invite ")) {
+    if (g_str_has_prefix(line,"Published ")) {
+        const char *name = line+10;
+        g_autoptr(GObject) owner = g_weak_ref_get(&l->board_owner);
+        Board *board = owner ? g_object_get_data(owner,"board") : NULL;
+        if (l->link_requested && !l->linked && board && *name && *name!='.' && !strpbrk(name,"/\\")) {
+            S(path) = g_build_filename(TXT(l->directory),name,NULL);
+            if (g_file_test(path,G_FILE_TEST_IS_REGULAR) && !g_file_test(path,G_FILE_TEST_IS_SYMLINK)) {
+                add_card(board->d,path,60,60);
+                S(saved) = get(board->d->path,NULL);
+                l->linked = EQ(saved,encode(board->root));
+            }
+        }
+    } else if (l->link_requested && g_str_has_prefix(line,"Complete")) {
+        gtk_label_set_text(GTK_LABEL(l->result),l->linked ? "Complete • linked to Space" : "Complete • file saved, board link not saved");
+    } else if (g_str_has_prefix(line, "Invite ")) {
         gtk_editable_set_text(GTK_EDITABLE(l->code), line + 7);
         gtk_picture_set_filename(GTK_PICTURE(l->qr), l->image);
         gtk_widget_show(l->qr);
@@ -67,6 +84,7 @@ static void approve_peer(W *w, Link *l) {
 }
 static void start_peer(W *w, Link *l) {
     gboolean send = gtk_check_button_get_active(GTK_CHECK_BUTTON(l->send)), host = w == l->start;
+    l->link_requested = !send && l->to_board && gtk_check_button_get_active(GTK_CHECK_BUTTON(l->to_board));
     const char *dir = TXT(l->directory);
     if (!send && (!g_path_is_absolute(dir) ||
                   (g_file_test(dir, G_FILE_TEST_EXISTS) && !g_file_test(dir, G_FILE_TEST_IS_DIR)))) {
@@ -212,6 +230,12 @@ static void connect_panel(Shell *s) {
     APP(details, l->ip);
     gtk_expander_set_child(GTK_EXPANDER(network), details);
     Doc *d = current(s);
+    g_weak_ref_init(&l->board_owner,d && d->board ? d->root : NULL);
+    if (d && d->board) {
+        S(caption) = F("Link received file to %s",d->path);
+        l->to_board = gtk_check_button_new_with_label(caption);
+        APP(b,l->to_board);
+    }
     l->file = d ? g_strdup(d->path) : NULL;
     S(name) = l->file ? g_path_get_basename(l->file) : NULL;
     S(shortname)=name ? g_utf8_substring(name,0,MIN(35,g_utf8_strlen(name,-1))) : NULL;

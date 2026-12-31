@@ -77,6 +77,10 @@ internal class SpacesStore(private val context: Context) {
             java.nio.file.Files.move(file.toPath(), backup.toPath())
             JSONObject()
         }
+        decodeBoards(root)
+    }
+
+    private fun decodeBoards(root: JSONObject): MutableList<SpaceBoard> {
         val arr = root.optJSONArray("boards") ?: JSONArray()
         val out = ArrayList<SpaceBoard>()
         for (i in 0 until arr.length()) {
@@ -92,10 +96,10 @@ internal class SpacesStore(private val context: Context) {
                 (b.optJSONArray("ink") ?: JSONArray()).let { ink -> List(ink.length()) { ink.getJSONObject(it) } }))
         }
         if (out.isEmpty()) out.add(SpaceBoard("root", "My Space", emptyList()))
-        out
+        return out
     }
 
-    private fun writeBoards(boards: List<SpaceBoard>) {
+    private fun encodeBoards(boards: List<SpaceBoard>): ByteArray {
         val root = JSONObject()
         val arr = JSONArray()
         for (b in boards) {
@@ -106,7 +110,32 @@ internal class SpacesStore(private val context: Context) {
         }
         root.put("boards", arr)
         root.put("version", 1)
-        LocalFiles.replace(file, root.toString().toByteArray())
+        return root.toString().toByteArray()
+    }
+
+    private fun writeBoards(boards: List<SpaceBoard>) = LocalFiles.replace(file,encodeBoards(boards))
+
+    private fun snapshot(id: String): File {
+        require(id=="root" || UUID.fromString(id).toString()==id)
+        return File(context.filesDir,"board-$id.snapshot")
+    }
+
+    fun saveSnapshot(id:String) = synchronized(lock) {
+        val board = readBoards().single { it.id==id }
+        LocalFiles.replace(snapshot(id),encodeBoards(listOf(board)))
+    }
+
+    fun restoreSnapshot(id:String):SpaceBoard = synchronized(lock) {
+        val source=snapshot(id)
+        require(source.isFile) { "Save a snapshot first" }
+        val stored=decodeBoards(JSONObject(source.readText())).single()
+        require(stored.id==id)
+        val ids=stored.cards.associate { it.id to UUID.randomUUID().toString() }
+        val copy=stored.copy(id=UUID.randomUUID().toString(),name="Recovered ${stored.name}",
+            cards=stored.cards.map { it.copy(id=ids.getValue(it.id)) },
+            links=stored.links.map { it.copy(from=ids.getValue(it.from),to=ids.getValue(it.to)) })
+        importBoard(copy)
+        copy
     }
 
     fun importBoard(board: SpaceBoard) = synchronized(lock) {
@@ -143,7 +172,7 @@ internal class SpacesStore(private val context: Context) {
 
     fun addCard(boardId: String, card: SpaceCard): SpaceCard = synchronized(lock) {
         val boards = readBoards()
-        val board = boards.firstOrNull { it.id == boardId } ?: boards.first()
+        val board = requireNotNull(boards.firstOrNull { it.id == boardId }) { "Space unavailable" }
         val placed = card.copy(
             x = if (card.x == 0f) 0.4f + (board.cards.size % 4) * 1.9f else card.x,
             y = if (card.y == 0f) 0.4f + (board.cards.size / 4) * 1.2f else card.y)

@@ -133,7 +133,8 @@ fn transfer(mut s: impl Read + Write, send: bool, path: &Path) -> Result<()> {
             return Err("Checksum mismatch".into());
         }
         f.as_file().sync_all()?;
-        f.persist_noclobber(path.join(name))?;
+        f.persist_noclobber(path.join(&name))?;
+        println!("Published {name}");
         s.write_all(b"K")?;
     } else {
         s.write_all(&hash.finish())?;

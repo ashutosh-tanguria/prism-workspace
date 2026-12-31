@@ -25,17 +25,17 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 14 | 0 | 0 |
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 14 | 0 | 0 |
 | H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 17 | 0 | 0 |
-| I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 25 | 0 | 1 |
+| I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 26 | 0 | 0 |
 | J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 24 | 0 | 0 |
 | K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
 | L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 13 | 0 | 4 |
 | M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 26 | 1 | 0 |
-| N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 23 | 0 | 2 |
+| N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 24 | 0 | 1 |
 | O. Cross-platform architecture | 14 | 0.00% | 0.00% | 0 | 0 | 12 | 0 | 2 |
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 304 | 3 | 36 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 306 | 3 | 34 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -239,7 +239,7 @@ Direct opening of linked resources. | In progress | ui/card_links.h and tests/ca
 Drag-and-drop imports. | In progress | Existing GTK drop handler links local files at canvas coordinates. External provider coverage pending.
 Multi-selection. | In progress | —
 Nested grouping. | In progress | Collection paths and Shift-drag descendants. Pointer qualification pending.
-Frames and sections. | Not implemented | —
+Frames and sections. | In progress | Named frames follow grouped cards on desktop and Pocket. Independent frame geometry pending.
 Layers and locking. | In progress | —
 Resizing. | In progress | ui/canvas.h · card resize work checkpointed. Verify pointer and undo behavior.
 Connection handles. | In progress | Desktop Connect mode exposes clickable card ports. Manual side selection pending.
@@ -252,7 +252,7 @@ Spatial indexing and viewport culling. | In progress | —
 Hierarchical workspaces. | In progress | Pocket parent and child boards. Portable nesting pending.
 Portable workspace bundles. | In progress | GTK and Pocket v1 ZIP import/export, Connect snapshots. Nested references pending. Cross-device behavior unverified.
 Missing-resource relinking. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
-Backup and recovery. | In progress | Desktop snapshot and undoable restore plus portable copies. Automatic recovery pending.
+Backup and recovery. | In progress | Desktop snapshot and undoable restore, Pocket snapshot recovery into a separate board, plus portable copies. Automatic recovery pending.
 
 ## J. File management and Spotlight (5) · `ui/browser.h`
 
@@ -394,7 +394,7 @@ Authenticated internet P2P. | Not implemented | —
 NAT traversal. | In progress | STUN discovery and configured candidates. Automatic traversal and WAN acceptance open.
 Encrypted relay fallback where configured. | In progress | Authenticated relay v2 with inner pinned TLS. WAN qualification open.
 Network-change recovery. | In progress | Pocket network callback and scheduled retry. Device verification open.
-Direct-to-Space sharing. | Not implemented | —
+Direct-to-Space sharing. | In progress | Opt-in card creation after direct receipt on both hosts. Peer interaction and library delivery pending.
 Explicit clipboard sharing. | In progress | Opt-in text payload up to 64 KiB. End-to-end pending.
 Reading-position handoff. | In progress | Matching document SHA-256 and explicit Continue. Physical PDF restore passed over USB tunnel.
 Annotation handoff. | In progress | Physical phone to GTK 32-point stroke persisted. Current page only. Existing local ink retained.

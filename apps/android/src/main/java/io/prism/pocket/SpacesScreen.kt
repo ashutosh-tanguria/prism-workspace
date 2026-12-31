@@ -67,6 +67,8 @@ internal fun SpacesScreen(
     var relink by remember { mutableStateOf<SpaceCard?>(null) }
     var pageCard by remember { mutableStateOf<SpaceCard?>(null) }
     var pageText by remember { mutableStateOf("") }
+    var sectionCard by remember(boardId) { mutableStateOf<SpaceCard?>(null) }
+    var moveSection by remember(boardId) { mutableStateOf(false) }
     var snap by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf<SpaceCard?>(null) }
 
@@ -179,6 +181,21 @@ internal fun SpacesScreen(
         if (showBoards) {
             GlassCard(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text("Spaces", style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton(onClick={
+                        message=runCatching { store.saveSnapshot(boardId); "Snapshot saved • linked files stay in place" }
+                            .getOrElse { it.message ?: "Save failed" }
+                    }) { Text("Save / replace snapshot") }
+                    TextButton(onClick={
+                        message=runCatching {
+                            boardId=store.restoreSnapshot(boardId).id
+                            selectedId=null
+                            reload()
+                            showBoards=false
+                            "Recovered as a separate board"
+                        }.getOrElse { it.message ?: "Recovery failed" }
+                    }) { Text("Recover copy") }
+                }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     boards.forEach { b ->
@@ -250,6 +267,17 @@ internal fun SpacesScreen(
                     textSize = 13.sp.toPx()
                     textAlign = android.graphics.Paint.Align.CENTER
                 }
+                cards.values.filter { it.groupId.isNotBlank() }.groupBy { it.groupId }.forEach { (name,members) ->
+                    val top=screen(Offset(members.minOf { it.x }*140-14,members.minOf { it.y }*110-44))
+                    val end=screen(Offset(members.maxOf { it.x+it.width }*140+14,members.maxOf { it.y+it.height }*110+14))
+                    val bounds=Size(end.x-top.x,end.y-top.y)
+                    drawRect(colors.primary.copy(alpha=.08f),top,bounds)
+                    drawRect(colors.primary,top,bounds,style=Stroke(1.dp.toPx()))
+                    if (bounds.width>32 && viewport.scale>.4f) {
+                        val text=android.text.TextUtils.ellipsize(name,paint,bounds.width-12,android.text.TextUtils.TruncateAt.END)
+                        drawContext.canvas.nativeCanvas.drawText(text.toString(),(top.x+end.x)/2,top.y+28*viewport.scale,paint)
+                    }
+                }
                 board.links.forEach { edge ->
                     val from = cards[edge.from] ?: return@forEach
                     val to = cards[edge.to] ?: return@forEach
@@ -304,7 +332,7 @@ internal fun SpacesScreen(
                     .background(Color(0xFF1B1B20).copy(alpha = .92f))
                     .border(if (selected) 2.dp else 1.dp,
                         if (selected) colors.primary else cardColor.copy(alpha = .55f), RoundedCornerShape(18.dp))
-                    .pointerInput(stored, boardId, snap) {
+                    .pointerInput(stored, boardId, snap, moveSection) {
                         detectDragGestures(
                             onDragStart = { selectedId = stored.id; dragging = stored },
                             onDragCancel = { dragging = null },
@@ -315,7 +343,17 @@ internal fun SpacesScreen(
                                     val final = if (!snap) moved else moved.copy(
                                         x = kotlin.math.round(moved.x * 4) / 4,
                                         y = kotlin.math.round(moved.y * 110 / 35) * 35 / 110)
-                                    store.updateCard(boardId, final)
+                                    if (moveSection && stored.groupId.isNotEmpty()) {
+                                        store.editBoard(boardId) { current ->
+                                            current.copy(cards=current.cards.map { member ->
+                                                if (!member.locked && (member.groupId==stored.groupId ||
+                                                        member.groupId.startsWith(stored.groupId+"/")))
+                                                    member.copy(x=member.x+(final.x-stored.x),y=member.y+(final.y-stored.y),
+                                                        updatedAt=System.currentTimeMillis())
+                                                else member
+                                            })
+                                        }
+                                    } else store.updateCard(boardId, final)
                                     reload()
                                 }
                             }
@@ -375,14 +413,16 @@ internal fun SpacesScreen(
                     ActionButton("Page / slide") { pageText = (chosen.page + 1).toString(); pageCard = chosen }
                 }
                 ActionButton("Open") { focus = chosen }
+                ActionButton("Section") { sectionCard=chosen }
+                if (chosen.groupId.isNotBlank()) SmallChip("Move section",moveSection) { moveSection=!moveSection }
                 ActionButton(if (chosen.locked) "Unlock" else "Lock") {
                     store.updateCard(boardId, chosen.copy(locked = !chosen.locked)); reload()
                 }
-                ActionButton("Smaller") {
+                if (!chosen.locked) ActionButton("Smaller") {
                     store.updateCard(boardId, chosen.copy(width = max(.6f, chosen.width - .3f), height = max(.5f, chosen.height - .2f)))
                     reload()
                 }
-                ActionButton("Larger") {
+                if (!chosen.locked) ActionButton("Larger") {
                     store.updateCard(boardId, chosen.copy(width = (chosen.width + .3f).coerceAtMost(6f), height = (chosen.height + .2f).coerceAtMost(4f)))
                     reload()
                 }
@@ -400,6 +440,17 @@ internal fun SpacesScreen(
                 Text("Pinch to zoom · drag cards · tap twice to open", style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant)
             }
+        }
+        sectionCard?.let { card ->
+            var path by remember(card) { mutableStateOf(card.groupId) }
+            AlertDialog(onDismissRequest={sectionCard=null},title={Text("Section path")},
+                text={OutlinedTextField(path,{path=it},singleLine=true,label={Text("Course/Week or blank to remove")})},
+                confirmButton={TextButton(onClick={
+                    store.updateCard(boardId,card.copy(groupId=path.trim()))
+                    sectionCard=null
+                    reload()
+                }) {Text("Save")}},
+                dismissButton={TextButton(onClick={sectionCard=null}) {Text("Cancel")}})
         }
         connector?.let { edge ->
             var label by remember(edge) { mutableStateOf(edge.label) }

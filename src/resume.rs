@@ -130,6 +130,7 @@ pub fn transfer(mut s: impl Read + Write, send: bool, path: &Path) -> Result<()>
             return Err("Partial file changed".into());
         }
         platform::publish(&part, &dest)?;
+        println!("Published {name}");
         s.write_all(b"K")?;
     }
     println!("Complete • verified");
