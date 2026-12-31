@@ -1,4 +1,5 @@
 #include "annotated_pdf.h"
+#include "pdf_pro.h"
 static void jump(W *w, Doc *d) {
     int page = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "number"));
     Flow *f = d->flow;
@@ -104,6 +105,7 @@ static void pages_batch(Doc *d, int start) {
     btn(d->strip, NULL, "Export checked pages", page_export, d);
     W *marked = btn(d->strip,NULL,"Export PDF with ink",export_marked,d);
     gtk_widget_set_tooltip_text(marked,"All pages · flatten visible annotations into a new PDF. Links, forms and signatures are not preserved.");
+    btn(d->strip,NULL,"PDF Studio Pro…",pdf_pro_open,d);
     if (EQ(d->kind,"Office")) btn(d->strip,NULL,"Export entire preview PDF",pages_all,d);
 }
 static void pages_toggle(W *w, Doc *d) {

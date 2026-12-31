@@ -2,6 +2,7 @@ mod bundle;
 mod resume;
 mod connect;
 mod pdf_crop;
+mod pdf_tools;
 #[cfg(target_os = "linux")]
 #[path = "platform/linux.rs"]
 mod platform;
@@ -103,6 +104,11 @@ fn worker(a: &[String]) -> Result<()> {
             }
         }
         "crop" => pdf_crop::export(src, &staged, arg)?,
+        "watermark" => pdf_tools::watermark(src, &staged, arg, a.get(4).map(String::as_str))?,
+        "page-numbers" => pdf_tools::page_numbers(src, &staged, a.get(3).map(String::as_str).unwrap_or("bottom-center:1:"))?,
+        "metadata" => pdf_tools::set_metadata(src, &staged, arg)?,
+        "encrypt" => pdf_tools::encrypt(src, &staged, arg)?,
+        "decrypt" => pdf_tools::unlock(src, &staged, arg)?,
         "merge" | "pages" | "rotate" | "compress" => {
             let mut c = Command::new("qpdf");
             match op {

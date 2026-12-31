@@ -218,6 +218,11 @@ typedef struct {
     gboolean cancelled, notify_failure;
     int priority;
 } Job;
+static void free_job_arguments(Job *j) {
+    if (EQ(j->argv[2], "encrypt") || EQ(j->argv[2], "decrypt") || EQ(j->argv[2], "metadata"))
+        unlink(j->argv[5]);
+    g_strfreev(j->argv);
+}
 static GQueue jobs;
 static GSList *running;
 static void pump(void);
@@ -261,7 +266,7 @@ static void complete(GObject *o, GAsyncResult *r, void *data) {
     running = g_slist_remove(running, j);
     g_object_unref(j->p);
     g_weak_ref_clear(&j->owner);
-    g_strfreev(j->argv);
+    free_job_arguments(j);
     g_free(j);
     pump();
 }
@@ -277,7 +282,7 @@ static void pump(void) {
         if (!w || j->cancelled ||
             (j->finish && (!g_object_get_data(w, "doc") || ((Doc *)g_object_get_data(w, "doc"))->serial != j->serial))) {
             g_weak_ref_clear(&j->owner);
-            g_strfreev(j->argv);
+            free_job_arguments(j);
             g_free(j);
             continue;
         }
@@ -290,7 +295,7 @@ static void pump(void) {
             if (j->finish && (EQ(j->argv[2], "flow-render") || j->notify_failure))
                 j->finish(g_object_get_data(w, "doc"), j->argv[3]);
             g_weak_ref_clear(&j->owner);
-            g_strfreev(j->argv);
+            free_job_arguments(j);
             g_free(j);
             continue;
         }

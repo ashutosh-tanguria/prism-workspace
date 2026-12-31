@@ -134,3 +134,6 @@ fn wire_boundaries() {
     assert!(validate_transfer("a", (16 << 30) + 1).is_err());
 }
 pub mod office;
+pub mod pdf_overlay;
+pub mod platform_contract;
+pub mod tokens;

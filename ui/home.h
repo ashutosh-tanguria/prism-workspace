@@ -355,13 +355,41 @@ static void location_update(Shell *s) {
     if (!s->crumb)
         return;
     clear(s->crumb);
-    S(n) = g_path_get_basename(s->folder);
-    S(parent) = g_path_get_dirname(s->folder);
-    S(prev) = g_path_get_basename(parent);
-    S(a) = F("Open:%s", parent);
-    cmd(s->crumb, s, NULL, prev, a);
-    APP(s->crumb, cl(icon("go-next-symbolic"), "mini"));
-    APP(s->crumb, cl(wide(label(n)), "filetitle"));
+    // Multi-segment clickable breadcrumbs (shows up to the last 4 segments).
+    GPtrArray *parts = g_ptr_array_new_with_free_func(g_free);
+    GPtrArray *paths = g_ptr_array_new_with_free_func(g_free);
+    S(cur) = g_strdup(s->folder ? s->folder : "/");
+    for (int depth = 0; depth < 32; depth++) {
+        S(parent) = g_path_get_dirname(cur);
+        gboolean root = EQ(parent, cur);
+        S(name) = root ? g_strdup("/") : g_path_get_basename(cur);
+        g_ptr_array_add(parts, g_steal_pointer(&name));
+        g_ptr_array_add(paths, g_strdup(cur));
+        if (root) break;
+        g_free(cur);
+        cur = g_steal_pointer(&parent);
+    }
+    int total = (int)parts->len;
+    if (total > 4) {
+        S(root_act) = F("Open:%s", (const char *)g_ptr_array_index(paths, total - 1));
+        cmd(s->crumb, s, NULL, "/", root_act);
+        APP(s->crumb, cl(label("…"), "mini"));
+        APP(s->crumb, cl(icon("go-next-symbolic"), "mini"));
+    }
+    int begin = (total > 4) ? 3 : total - 1;
+    for (int i = begin; i >= 0; i--) {
+        const char *seg = g_ptr_array_index(parts, i);
+        const char *target = g_ptr_array_index(paths, i);
+        if (i == 0) {
+            APP(s->crumb, cl(wide(label(seg)), "filetitle"));
+        } else {
+            S(a) = F("Open:%s", target);
+            cmd(s->crumb, s, NULL, seg, a);
+            APP(s->crumb, cl(icon("go-next-symbolic"), "mini"));
+        }
+    }
+    g_ptr_array_unref(parts);
+    g_ptr_array_unref(paths);
     if (pref("history", 1) && gtk_directory_list_get_file(s->dir))
         put("last-folder", s->folder);
 }

@@ -102,3 +102,6 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 - Evidence includes tests/wireless.py, tests/reader_library.py, tests/daily_pdf.py, tests/academic_slides.py and the local .dev/final logs and captures. The desktop wrapper flagged an Xvfb DRI3 warning because it contained the word “error”. GTK logs contained only the two software-rendering warnings. No hardware acceleration claim.
 - This session found the Android SDK at the prior runtime path, compiled the Kotlin code, built and signed a release APK, installed it over the matching certificate and observed a 1024 ms cold launch. Before the legacy PPT device check, ADB reported the phone as unauthorized, so no new on-device checks ran. The final signed APK in `release/` is newer than the installed build and is not yet installed.
 - The remaining acceptance work is in I and P above. Advanced authoring, other ports, Creative Studio and Nexus remain deferred. No stable release was published.
+
+### Development branch after 3694cb9
+Historical daily-only counts and installed artifacts apply to the previous build. The new Desktop Studio and sheet changes are development source, unverified in the UI. No new installation or device verification.

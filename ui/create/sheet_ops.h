@@ -84,6 +84,47 @@ static int sheet_filter(J *p, SheetView *v, const char *query, int *rows) {
         }
     return n;
 }
+// Shift sparse row/col maps safely. Rejects moves when formulas exist in the shifted region
+// until relative formula reference rewriting is enabled.
+static gboolean sheet_shift(J *p, gboolean is_row, int at, int delta) {
+    J *cells = field(p, "cells");
+    if (!cells) return TRUE;
+    int limit = is_row ? SHEET_ROWS : SHEET_COLS;
+    if (at < 0 || at >= limit || (delta != 1 && delta != -1)) return FALSE;
+    // Validate bounds and protect formulas in the affected region.
+    J *types = field(p, "cellTypes");
+    json_object_object_foreach(cells, k, v) {
+        (void)v;
+        int x, y;
+        if (!sheet_address(k, &x, &y)) return FALSE;
+        int coord = is_row ? y : x;
+        if (coord >= at) {
+            if (types && EQ(str(types, k), "formula")) return FALSE;
+            if (delta > 0 && coord + delta >= limit) return FALSE;
+        }
+    }
+    const char *names[] = {"cells", "cellTypes", "cellStyles"};
+    for (size_t m = 0; m < G_N_ELEMENTS(names); m++) {
+        J *src = field(p, names[m]);
+        if (!src) continue;
+        J *dst = json_object_new_object();
+        json_object_object_foreach(src, k, v) {
+            int x, y;
+            if (!sheet_address(k, &x, &y)) continue;
+            int coord = is_row ? y : x;
+            if (delta < 0 && coord == at) continue;
+            if (coord >= at) {
+                if (is_row) y += delta;
+                else x += delta;
+            }
+            char next[12];
+            sheet_key(next, x, y);
+            setj(dst, next, json_object_get(v));
+        }
+        setj(p, names[m], dst);
+    }
+    return TRUE;
+}
 static void sheet_operate(W *w, Studio *s) {
     SheetView *v = sheet_view(s);
     int action = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "action"));
@@ -113,7 +154,15 @@ static void sheet_operate(W *w, Studio *s) {
             return;
         }
         remember_state(s);
-        if (action < 0) {
+        if (action <= -10) {
+            gboolean is_row = action == -10 || action == -11;
+            int delta = (action == -10 || action == -12) ? 1 : -1;
+            int at = is_row ? v->y : v->x;
+            if (!sheet_shift(s->p, is_row, at, delta)) {
+                msg(s->d->s, "Cannot shift rows/columns when formulas exist at or after the selection");
+                return;
+            }
+        } else if (action < 0) {
             if (!sheet_sort(s->p, v, action == -1 ? 1 : -1)) {
                 msg(s->d->s, "Select two or more rows without formulas · sorts by leftmost column");
                 return;
@@ -127,11 +176,13 @@ static void sheet_operate(W *w, Studio *s) {
 static W *sheet_toolbar(Studio *s) {
     SheetView *v = sheet_view(s);
     W *bar = box(0, 4);
-    const char *labels[] = {"B", "Fill", "0.00", "%", "Date", "Reset", "A ↑", "Z ↓"};
+    const char *labels[] = {"B", "Fill", "0.00", "%", "Date", "Reset", "A ↑", "Z ↓", "+Row", "−Row", "+Col", "−Col"};
     const char *tips[] = {"Bold", "Highlight", "Two decimals", "Percent", "Calendar date", "Clear formatting",
                           "Sort selection by leftmost column · ascending",
-                          "Sort selection by leftmost column · descending"};
-    int actions[] = {SHEET_BOLD, SHEET_FILL, SHEET_DECIMAL, SHEET_PERCENT, SHEET_DATE, 0, -1, -2};
+                          "Sort selection by leftmost column · descending",
+                          "Insert row above selection", "Delete selected row",
+                          "Insert column before selection", "Delete selected column"};
+    int actions[] = {SHEET_BOLD, SHEET_FILL, SHEET_DECIMAL, SHEET_PERCENT, SHEET_DATE, 0, -1, -2, -10, -11, -12, -13};
     for (size_t i = 0; i < G_N_ELEMENTS(actions); i++) {
         W *tool = btn(bar, NULL, labels[i], sheet_operate, s);
         gtk_widget_set_tooltip_text(tool, tips[i]);

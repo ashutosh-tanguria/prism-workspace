@@ -488,3 +488,6 @@ SHA256 checksums. | Verified | Downloads/PRISM-zenith.sha256 · both artifacts m
 Semantic versions and tags. | In progress | —
 GitHub Releases. | Not implemented | —
 Beginner-friendly contribution opportunities. | Not implemented | —
+
+### Functional integration addendum
+The weighted 366-row baseline stays at 3.86% implemented and 3.51% accepted. Subsequent additions are tracked separately and receive no new acceptance credit from compilation. Desktop sheet shifts, home changes, platform contracts, watermark, numbering, Info metadata and AES-256 export/unlock are implemented but unverified end to end. Certificate workflows, secure redaction qualification, broader fidelity, WAN, motion, performance, accessibility, distribution and earlier open requirements remain in scope.
