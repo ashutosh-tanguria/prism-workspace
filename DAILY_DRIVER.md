@@ -30,7 +30,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 ### Lectures
 
-1. P — Native linear equations, group geometry, lines, tables and images. Complex diagrams and exact typography remain approximate. Ubuntu defaults to sandboxed Office. Both paths emitted two-page PDFs from the lecture fixture. Legacy PPT needs representative qualification.
+1. P — Native linear equations, group geometry, tables, images, common autoshapes, connectors and arrowheads now render on desktop and Pocket. Exact typography, complex layouts and legacy desktop PPT remain approximate. Ubuntu still defaults to sandboxed Office. Both paths emitted two-page PDFs from the lecture fixture. Legacy PPT needs representative qualification.
 2. V — Shared continuous reader and Pocket slide paging exercised.
 3. I — Zoom and navigation share reader geometry. Physical smoothness remains unmeasured.
 4. V — Centered presentation, stepping and Escape verified in the shared reader.
@@ -41,7 +41,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 1. I — UDP candidate discovery with a certificate pin. Local reply checked, LAN rediscovery pending.
 2. V — Pinned TLS, first-use device credential and rejection of another client checked. Keep the invitation private. Camera scanning remains unqualified.
-3. I — Managed library mirrors files in both directions. A selected Android provider tree is mirrored under Phone. Desktop edits and desktop-created files are written back to the provider only when its bytes still match the imported baseline; conflicts preserve a Pocket-hash copy and trigger re-import. Provider deletions do not propagate. Device qualification pending.
+3. I — Managed library mirrors files in both directions. A selected Android provider tree is mirrored under Phone. Desktop edits and desktop-created files are written back to the provider only when its bytes still match the imported baseline. Writes verify the provider hash and restore a temporary backup on failure; conflicts preserve a Pocket-hash copy and trigger re-import. Provider deletions do not propagate. Device qualification pending.
 4. V — Interrupted PS3 upload continued from actual saved bytes. Offset download matched. Baseline PR2 still resumed matching data and restarted mismatches.
 5. I — Scheduled Android sync, explicit phone folder selection, conflict-preserving write-back to the selected provider tree and optional paired-only desktop login service. One library per profile. Device qualification remains open.
 6. V — The phone received the fixture, restored page 2 of 3, displayed Ubuntu ink and returned a second stroke over an ADB forward.
@@ -50,7 +50,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 9. I — Divergent contents retain a Pocket-hash sibling and desktop history. New conflict paths need physical qualification.
 10. I — Persistent hashes, source stamps and page baselines detect offline changes at reconciliation.
 11. I — Android registered persisted periodic job 39471 with a network constraint. Periodic reconnect and resumed files need an extended disconnect / reconnect run under Android power management.
-12. P — No provisioned cross-network path or demonstrated NAT traversal. The phone had no joined Wi-Fi network. Its original Wi-Fi setting was restored.
+12. P — Invitations prefer a private Tailscale/WireGuard overlay address when present, and the configured relay field accepts several TCP forward candidates tried after direct and LAN discovery. No external relay or overlay was provisioned and no NAT traversal was demonstrated. Paid infrastructure was not provisioned.
 13. I — Direct TLS sockets work on loopback. A physical direct route remains unverified.
 14. I — Configurable TCP forwarding retains end-to-end TLS. The phone selected the fallback and exchanged the file and ink through an ADB reverse forward. No external relay has been provisioned. See [deployment and limits](docs/CONNECT_PROTOCOL.md).
 
@@ -71,7 +71,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 ### Pocket
 
-1. I — Physical PDF and PPTX reading exercised. Binary PPT now opens in a bounded, read-only text compatibility view that never runs macros or embedded objects. Original layouts, media and animations are not shown. Device check pending.
+1. I — Physical PDF and PPTX reading exercised. Binary PPT opens in a bounded, read-only text compatibility view that never runs macros or embedded objects. Original layouts, media and animations are not shown. The view compiles into the APK; device check is pending because the phone became unauthorized.
 2. I — Single-finger swipes passed. Real simultaneous touch input and rotation remain unqualified.
 3. V — Drew, undid and redid on both formats. Eraser now selects the nearest segment. Precise physical targeting needs checks.
 4. V — Open Document and synthetic media grants exercised. Provider-specific long-term access remains unqualified.
@@ -98,4 +98,5 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 - Optimized Ubuntu package and minified Pocket release APK are in Downloads. PRISM-daily-driver.sha256 verifies both. The package binaries match the active user-local installation. Desktop and app launchers point to the local install. The older system package was left intact.
 - Pocket signer matched before in-place replacement. Installed bytes matched the signed file. Cold launch took 1327 ms. The test pairing and reverse forward were removed. Background login serving is opt-in and was not enabled in the user profile.
 - Evidence includes tests/wireless.py, tests/reader_library.py, tests/daily_pdf.py, tests/academic_slides.py and the local .dev/final logs and captures. The desktop wrapper flagged an Xvfb DRI3 warning because it contained the word “error”. GTK logs contained only the two software-rendering warnings. No hardware acceleration claim.
+- This session found the Android SDK at the prior runtime path, compiled the Kotlin code, built and signed a release APK, installed it over the matching certificate and observed a 1024 ms cold launch. Before the legacy PPT device check, ADB reported the phone as unauthorized, so no new on-device checks ran. The final signed APK in `release/` is newer than the installed build and is not yet installed.
 - The remaining acceptance work is in I and P above. Advanced authoring, other ports, Creative Studio and Nexus remain deferred. No stable release was published.

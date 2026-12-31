@@ -5,6 +5,7 @@ import contextlib
 import ctypes as ct
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import os
@@ -289,6 +290,28 @@ def serve(root):
     return server
 
 
+def local_host():
+    candidates = []
+    try:
+        out = subprocess.check_output(['ip', '-4', '-o', 'addr', 'show', 'scope', 'global'],
+                                      stderr=subprocess.DEVNULL).decode()
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) < 4 or parts[1] == 'lo': continue
+            iface, addr = parts[1], parts[3].split('/')[0]
+            if iface.startswith(('docker', 'br-', 'veth', 'virbr', 'lxcbr', 'lxdbr')): continue
+            ip = ipaddress.ip_address(addr)
+            if ip.version == 4:
+                overlay = ip in ipaddress.ip_network('100.64.0.0/10') or iface.startswith(('tailscale', 'wg', 'tun', 'tap'))
+                candidates.append((0 if overlay else 1 if ip.is_private and not ip.is_loopback else 2, addr))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    if candidates:
+        return min(candidates)[1]
+    ips = [ip for ip in subprocess.check_output(['hostname', '-I']).decode().split() if ':' not in ip]
+    return ips[0] if ips else '127.0.0.1'
+
+
 def qr(text, path):
     class Code(ct.Structure):
         _fields_ = [('version',ct.c_int),('width',ct.c_int),('data',ct.POINTER(ct.c_ubyte))]
@@ -424,8 +447,9 @@ def main():
             return
         root = Path(dialog('--file-selection','--directory')).resolve()
         check(root!=Path.home() and not STATE.is_relative_to(root))
-        relay = dialog('--entry','--text=Optional encrypted TCP forward (host:port). Leave blank for direct only.')
-        check(not relay or re.fullmatch(r'[a-zA-Z0-9.-]+:[0-9]{1,5}',relay))
+        relay = dialog('--entry','--text=Optional encrypted TCP forwards (host:port, comma separated). Leave blank for direct only.')
+        check(not relay or (len(relay) <= 240 and all(re.fullmatch(r'[a-zA-Z0-9.-]+:[0-9]{1,5}', x)
+                                            for x in relay.split(','))))
         dialog('--question','--no-markup','--text=Allow Pocket to read and write visible files and reading layers in '+str(root)+'?')
         config.write_text(json.dumps([str(root),relay]))
     check(root.is_dir())
@@ -437,7 +461,7 @@ def main():
         return
     with tempfile.TemporaryDirectory() as tmp:
         if not trust.exists():
-            host = next((ip for ip in subprocess.check_output(['hostname','-I']).decode().split() if ':' not in ip),'127.0.0.1')
+            host = local_host()
             code = '|'.join(['PS3',host,server.pin,server.invite,relay])
             image = Path(tmp)/'pair.pgm'
             qr(code,image)

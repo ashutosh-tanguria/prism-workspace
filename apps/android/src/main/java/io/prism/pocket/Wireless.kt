@@ -134,7 +134,7 @@ internal class Wireless(private val context: Context) {
     fun pair(value: String) {
         val parts = value.trim().split('|')
         require(parts.size==5 && parts[0]=="PS3" && parts.slice(2..3).all { it.matches(Regex("[a-f0-9]{64}")) })
-        require(parts[1].isNotBlank() && value.length<=300)
+        require(parts[1].isNotBlank() && value.length<=1024)
         check(code.isEmpty())
         val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         check(config.edit().putString("peer",value.trim()).putString("client",key.hex()).commit())
@@ -231,11 +231,27 @@ internal class Wireless(private val context: Context) {
         for (part in parts) {
             val existing = findChild(tree, parent, part, true)
             if (existing != null) { parent = existing; continue }
-            val created = cr.createDocument(Docs.buildDocumentUriUsingTree(tree, parent),
+            val created = Docs.createDocument(cr, Docs.buildDocumentUriUsingTree(tree, parent),
                 Docs.Document.MIME_TYPE_DIR, part) ?: return null
             parent = Docs.getDocumentId(created) ?: return null
         }
         return parent
+    }
+
+    private fun providerHash(cr: android.content.ContentResolver, uri: Uri): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        requireNotNull(cr.openInputStream(uri)).use { input ->
+            val buf = ByteArray(65536)
+            var total = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                require(total <= (2L shl 30))
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().hex()
     }
 
     private fun writeBack(tree: Uri, root: File): Pair<Int,Int> {
@@ -263,12 +279,16 @@ internal class Wireless(private val context: Context) {
                 }
                 val ext = name.substringAfterLast('.', "").lowercase()
                 val type = mime.getMimeTypeFromExtension(ext) ?: "application/octet-stream"
-                val uri = cr.createDocument(Docs.buildDocumentUriUsingTree(tree, parent), type, name)
+                val uri = Docs.createDocument(cr, Docs.buildDocumentUriUsingTree(tree, parent), type, name)
                     ?: error("Provider refused new file")
                 val doc = Docs.getDocumentId(uri) ?: error("Missing document id")
                 requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
                     file.inputStream().use { input -> input.copyTo(out, 65536) }
                     out.flush()
+                }
+                if (providerHash(cr, uri) != local) {
+                    runCatching { Docs.deleteDocument(cr, uri) }
+                    error("Provider write verification failed")
                 }
                 val after = runCatching {
                     cr.query(uri, arrayOf("last_modified"), null, null, null)?.use { c ->
@@ -294,19 +314,25 @@ internal class Wireless(private val context: Context) {
             val stamp = snapshot["stamp:$path"] as? String
             runCatching {
                 val uri = Docs.buildDocumentUriUsingTree(tree, doc)
+                val backupDir = File(context.cacheDir, "provider-backups").apply { mkdirs() }
+                val backup = File(backupDir, "${doc.take(24)}-${System.nanoTime()}.bak")
                 val remote = MessageDigest.getInstance("SHA-256")
                 requireNotNull(cr.openInputStream(uri)).use { input ->
-                    val buf = ByteArray(65536)
-                    var total = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        total += n
-                        require(total <= (2L shl 30))
-                        remote.update(buf, 0, n)
+                    backup.outputStream().use { saved ->
+                        val buf = ByteArray(65536)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            require(total <= (2L shl 30))
+                            remote.update(buf, 0, n)
+                            saved.write(buf, 0, n)
+                        }
                     }
                 }
                 if (remote.digest().hex() != value) {
+                    backup.delete()
                     preserve(file, local)
                     config.edit().remove("source:$path").apply()
                     conflicts++
@@ -316,6 +342,18 @@ internal class Wireless(private val context: Context) {
                     file.inputStream().use { input -> input.copyTo(out, 65536) }
                     out.flush()
                 }
+                if (providerHash(cr, uri) != local) {
+                    val restored = runCatching {
+                        requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
+                            backup.inputStream().use { it.copyTo(out, 65536) }
+                            out.flush()
+                        }
+                        providerHash(cr, uri) == value
+                    }.getOrDefault(false)
+                    if (restored) backup.delete()
+                    error("Provider write verification failed")
+                }
+                backup.delete()
                 val after = runCatching {
                     cr.query(uri, arrayOf("last_modified"), null, null, null)?.use { c ->
                         if (c.moveToFirst()) c.getString(0) else null
@@ -344,7 +382,7 @@ internal class Wireless(private val context: Context) {
         val snapshot = prefs.all
         for ((key,value) in snapshot) if (key.startsWith(prefix) && value is String)
             ink.put(key.removePrefix(prefix),JSONArray(value))
-        val prior = JSONObject(config.getString("ink:$hash","{}"))
+        val prior = JSONObject(config.getString("ink:$hash","{}") ?: "{}")
         val page = if (snapshot["identity.$uri"]==hash) prefs.getInt(pageKey,-1)+1 else 0
         channel.send(request.put("op","read").put("page",page).put("previous",config.getInt("page:$hash",0)).put("ink",ink).put("prior",prior))
         val result = JSONObject(channel.line())
@@ -385,12 +423,13 @@ internal class Wireless(private val context: Context) {
         val session = code
         if (session.isEmpty()) return "No paired library"
         val (_,host,pin,token,relay) = session.split('|')
+        val relays = relay.split(',').map(String::trim).filter(String::isNotEmpty)
         val root = library.apply { mkdirs() }
         try {
             val treeError = runCatching { config.getString("tree",null)?.let { collect(Uri.parse(it),root) } }.isFailure
-            val addresses = sequence { yield(host); yield(discover(pin)); yield(relay) }.filterNotNull().filter { it.isNotBlank() }.distinct()
+            val addresses = sequence { yield(host); yield(discover(pin)); yieldAll(relays) }.filterNotNull().filter { it.isNotBlank() }.distinct()
             val (address,socket) = addresses.mapNotNull { addr -> runCatching { addr to connect(addr,pin) }.getOrNull() }
-                .firstOrNull() ?: error("Offline · retry scheduled")
+                .firstOrNull() ?: error("Offline · direct, discovery and ${relays.size} forward routes failed")
             socket.use {
                 check(code==session)
                 val peer = Channel(socket)
@@ -431,7 +470,11 @@ internal class Wireless(private val context: Context) {
                 }.getOrDefault(0 to 0)
                 peer.send(JSONObject().put("op","done"))
                 check(peer.line()=="true")
-                val route = if (address==relay) "Forward" else "Direct"
+                val route = when {
+                    relays.contains(address) -> "Forward"
+                    address == host -> "Direct"
+                    else -> "Nearby"
+                }
                 "$route · $changed transferred · ${names.size} files" +
                     (if (written > 0) " · $written saved to phone folder" else "") +
                     (if (conflicts > 0) " · $conflicts kept as copies" else "") +
