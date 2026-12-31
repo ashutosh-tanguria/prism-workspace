@@ -2,7 +2,7 @@
 
 ## Active · 2026-12-31 · resumed from 118a263
 
-STOP revoked. Origin main already contained 118a263. Continuous annotation history now uses bounded page and file-version keys, rolls back cancelled gestures and clears stale surfaces during single-page loading. Ubuntu GTK on Xvfb reopened the prior two strokes, edited both columns, undid page 1 independently after page 2, cancelled a drag, zoomed and scrolled to page 3, then drew and undid/redid in single-page mode. SQLite counts checked after edits. tests/ink_history.c passed. Weighted implementation 3.57%, verification 3.22%. Phone absent from adb. Next implement shared XLSX formulas and verify native round trip. No public release.
+STOP revoked. Origin main already contained 118a263. Continuous annotation history now uses bounded page and file-version keys, rolls back cancelled gestures and clears stale surfaces during single-page loading. Ubuntu GTK on Xvfb reopened the prior two strokes, edited both columns, undid page 1 independently after page 2, cancelled a drag, zoomed and scrolled to page 3, then drew and undid/redid in single-page mode. SQLite counts checked after edits. tests/ink_history.c passed. Weighted implementation 3.57%, verification 3.22%. Reader commit 8df325e. ADB reconnected. Board view, slide motion and sheet range C checks passed. Native shared XLSX formula expansion passed tests/typed_sheets.py with openpyxl and PATH disabled for PRISM. Next finish date format interoperability. No public release.
 
 ## Historical STOP · 2026-12-31 · Zenith Infinity handoff
 

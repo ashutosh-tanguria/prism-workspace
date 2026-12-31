@@ -90,7 +90,7 @@ Native spreadsheet data model. | In progress | src/office and ui/create · nativ
 OOXML container and relationship handling. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Native DOCX import. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
 Native PPTX import. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
-Native XLSX import. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Shared formulas and styled dates pending.
+Native XLSX import. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Local shared formula expansion verified with mixed references and sparse ranges. Styled dates pending.
 Styles and themes. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 Embedded images and resources. | In progress | tests/word_pictures.py and tests/native_office.py · inline Word and slide PNG/JPEG, shared media on export. Cropping and grouped transforms pending.
 Text layout and typography. | In progress | —
@@ -169,7 +169,7 @@ Freeze panes. | Not implemented | —
 Row and column operations. | Not implemented | —
 Charts. | Not implemented | —
 CSV interoperability. | In progress | tests/typed_sheets.py · sparse CSV and literal text. Large output rectangles capped.
-Supported XLSX interoperability. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Shared formulas and styled dates pending.
+Supported XLSX interoperability. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Local shared formula expansion verified with mixed references and sparse ranges. Styled dates pending.
 Print and PDF export. | In progress | —
 
 ## G. Creative Studio and graphics (4) · `ui/create/pictures.h`

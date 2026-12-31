@@ -31,7 +31,116 @@ fn coordinates(s: &str) -> Option<(usize, usize)> {
     (col <= COLS && row <= ROWS).then_some((row, col))
 }
 
+type Position = (usize, usize);
+
+struct SharedFormula<'a> {
+    origin: Position,
+    end: Position,
+    expression: &'a str,
+}
+
+impl SharedFormula<'_> {
+    // Only expand the local grammar the writer can safely round-trip. Never
+    // expand a declared rectangle, which can cover billions of empty cells.
+    fn expand(&self, target: Position) -> Result<String> {
+        let (r, c) = self.origin;
+        if !(r..=self.end.0).contains(&target.0) || !(c..=self.end.1).contains(&target.1) {
+            return Err("Cell outside shared formula range".into());
+        }
+        let mut out = String::from("=");
+        let mut rest = self.expression;
+        while !rest.is_empty() {
+            let n = rest
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'$')
+                .count();
+            if n == 0 {
+                out.push(rest.as_bytes()[0] as char);
+                rest = &rest[1..];
+                continue;
+            }
+            let (word, tail) = rest.split_at(n);
+            rest = tail;
+            if !word.contains('$')
+                && (word.bytes().all(|b| b.is_ascii_digit()) || tail.trim_start().starts_with('('))
+            {
+                out.push_str(word);
+                continue;
+            }
+            let token = word.strip_prefix('$').unwrap_or(word);
+            let cols = token.bytes().take_while(u8::is_ascii_alphabetic).count();
+            let (column, row) = token.split_at(cols);
+            let digits = row.strip_prefix('$').unwrap_or(row);
+            let address_token = format!("{}{digits}", column.to_ascii_uppercase());
+            let (y, x) = coordinates(&address_token).ok_or("Invalid shared reference")?;
+            let x = if word.starts_with('$') {
+                out.push('$');
+                x
+            } else {
+                x + (target.1 - c)
+            };
+            let y = if row.starts_with('$') {
+                y
+            } else {
+                y + (target.0 - r)
+            };
+            if y > ROWS || x > COLS {
+                return Err("Shifted reference outside worksheet".into());
+            }
+            let shifted = address(x - 1, y - 1);
+            let split = shifted.bytes().take_while(u8::is_ascii_uppercase).count();
+            out.push_str(&shifted[..split]);
+            if row.starts_with('$') {
+                out.push('$');
+            }
+            out.push_str(&shifted[split..]);
+        }
+        Ok(out)
+    }
+}
+
+fn shared_formulas<'a>(sheet: Node<'a, '_>) -> Result<BTreeMap<u32, SharedFormula<'a>>> {
+    let mut groups = BTreeMap::new();
+    for f in sheet
+        .descendants()
+        .filter(|n| named(*n, "f") && n.attribute("t") == Some("shared"))
+    {
+        let id = f.attribute("si").ok_or("Missing formula index")?.parse()?;
+        let Some(expression) = f.text() else {
+            if f.has_attribute("ref") {
+                return Err("Empty shared formula master".into());
+            }
+            continue;
+        };
+        if expression.len() >= 1024 || !local_formula(expression) {
+            return Err("Unsupported shared formula".into());
+        }
+        let range = f.attribute("ref").ok_or("Missing shared formula range")?;
+        let (start, end) = range.split_once(':').unwrap_or((range, range));
+        if f.parent().and_then(|c| c.attribute("r")) != Some(start) || groups.len() >= MAX_CELLS {
+            return Err("Invalid shared formula master".into());
+        }
+        let origin = coordinates(start).ok_or("Invalid shared formula start")?;
+        let end = coordinates(end).ok_or("Invalid shared formula end")?;
+        if groups
+            .insert(
+                id,
+                SharedFormula {
+                    origin,
+                    end,
+                    expression,
+                },
+            )
+            .is_some()
+        {
+            return Err("Duplicate shared formula master".into());
+        }
+    }
+    Ok(groups)
+}
+
 pub(super) fn read(p: &mut Value, n: Node, shared: &[String], styles: &[u8]) -> Result<()> {
+    let groups = shared_formulas(n)?;
     let mut types = json!({});
     let mut remaining = 24usize << 20;
     for c in n.descendants().filter(|n| named(*n, "c")) {
@@ -45,10 +154,21 @@ pub(super) fn read(p: &mut Value, n: Node, shared: &[String], styles: &[u8]) -> 
         let child = |k| c.children().find(|x| named(*x, k));
         let raw = child("v").and_then(|x| x.text()).unwrap_or("");
         let (kind, value) = if let Some(f) = child("f") {
-            if f.attribute("t").unwrap_or("normal") != "normal" {
-                return Err("Shared or array formula unsupported".into());
-            }
-            ("formula", format!("={}", f.text().ok_or("Empty formula")?))
+            let formula = match f.attribute("t").unwrap_or("normal") {
+                "normal" => format!("={}", f.text().ok_or("Empty formula")?),
+                "shared" => {
+                    let id = f
+                        .attribute("si")
+                        .ok_or("Missing formula index")?
+                        .parse::<u32>()?;
+                    groups
+                        .get(&id)
+                        .ok_or("Missing shared formula master")?
+                        .expand(coordinates(addr).unwrap())?
+                }
+                _ => return Err("Unsupported formula type".into()),
+            };
+            ("formula", formula)
         } else {
             match c.attribute("t").unwrap_or("n") {
                 "s" => (

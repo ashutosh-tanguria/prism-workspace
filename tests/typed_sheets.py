@@ -59,3 +59,32 @@ with TemporaryDirectory() as tmp:
     convert('office-export', 'table.xlsx', 'table.prism')
     sheet = load_workbook(root / 'table.xlsx').active
     assert [sheet[k].value for k in ('AA251', 'AB251', 'AC251')] == ['=literal', '0001', 9]
+
+    # Excel shared formulas have one expression and sparse follower cells.
+    from zipfile import ZipFile
+    shared = Workbook()
+    for address in ['Z5', 'AA5', 'AA6']:
+        shared.active[address] = '=1'
+    shared.save(root / 'base.xlsx')
+
+    def group(master, follower):
+        with ZipFile(root / 'base.xlsx') as src, ZipFile(root / 'group.xlsx', 'w') as dst:
+            for name in src.namelist():
+                data = src.read(name)
+                if name == 'xl/worksheets/sheet1.xml':
+                    data = data.replace(b'<f>1</f>', master, 1).replace(b'<f>1</f>', follower)
+                dst.writestr(name, data)
+
+    master = b'<f t="shared" ref="Z5:AA6" si="3">SUM($A5:Y$5)+$B$1+Z4+1.25</f>'
+    follower = b'<f t="shared" si="3"/>'
+    group(master, follower)
+    convert('office-import', 'group.prism', 'group.xlsx')
+    convert('office-export', 'expanded.xlsx', 'group.prism')
+    expanded = load_workbook(root / 'expanded.xlsx').active
+    assert expanded['AA6'].value == '=SUM($A6:Z$5)+$B$1+AA5+1.25'
+    assert expanded['AA5'].value == '=SUM($A5:Z$5)+$B$1+AA4+1.25'
+    assert expanded['Z6'].value is None
+    for invalid in [master.replace(b'AA6', b'AA5'), master.replace(b'Z4', b'XFD4'),
+                    master.replace(b'SUM', b'WEBSERVICE'), follower]:
+        group(invalid, follower)
+        convert('office-import', 'invalid.prism', 'group.xlsx', False)
