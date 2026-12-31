@@ -1216,7 +1216,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     APP(layers,effects);
     btn(effects,NULL,"Adjust picture",adjust_picture,s);
     if (s->kind == ART) btn(layers,NULL,"Shape",vector_editor,s);
-    if (s->kind == ART) btn(effects,NULL,"Lock / unlock",toggle_layer_lock,s);
+    if (s->kind == ART || s->kind == SLIDES) btn(effects,NULL,"Lock / unlock",toggle_layer_lock,s);
     W *imagebar = box(0, 2);
     APP(layers, imagebar);
     btn(imagebar, NULL, "Image", image_select, s);

@@ -163,6 +163,9 @@ fn worker(a: &[String]) -> Result<()> {
         "pdf-forms" => pdf_tools::list_forms(src, &staged)?,
         "pdf-fill" => pdf_tools::fill_forms(src, &staged, arg)?,
         "pdf-info" => pdf_tools::read_metadata(src, &staged)?,
+        "pdf-resize" => pdf_tools::resize_pages(src, &staged, arg)?,
+        "pdf-bookmarks-get" => pdf_tools::read_bookmarks(src, &staged)?,
+        "pdf-bookmarks-set" => pdf_tools::write_bookmarks(src, &staged, arg)?,
         "engine-diagnostics" => {
             let has = |cmd: &str| {
                 Command::new("which")
@@ -432,9 +435,34 @@ fn worker(a: &[String]) -> Result<()> {
             }
         }
         "text" => run(Command::new("pdftotext").args([src, out]))?,
-        "ocr" => run(Command::new("tesseract")
-            .args([src, "stdout"])
-            .stdout(writer()?))?,
+        "ocr" => {
+            if file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+                let dir = tempfile::tempdir()?;
+                let prefix = dir.path().join("page");
+                run(Command::new("pdftoppm")
+                    .args(["-png", "-r", "150", src])
+                    .arg(&prefix))?;
+                let mut imgs: Vec<_> = fs::read_dir(dir.path())?
+                    .filter_map(|e| e.ok().map(|x| x.path()))
+                    .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("png"))
+                    .collect();
+                imgs.sort();
+                let mut combined = String::new();
+                for (idx, img) in imgs.iter().enumerate() {
+                    let out_cmd = Command::new("tesseract").arg(img).arg("stdout").output()?;
+                    if out_cmd.status.success() {
+                        if idx > 0 { combined.push_str("\n\n"); }
+                        combined.push_str(&format!("--- Page {} ---\n", idx + 1));
+                        combined.push_str(&String::from_utf8_lossy(&out_cmd.stdout));
+                    }
+                }
+                fs::write(&staged, combined)?;
+            } else {
+                run(Command::new("tesseract")
+                    .args([src, "stdout"])
+                    .stdout(writer()?))?;
+            }
+        }
         "mp3" | "wav" => run(Command::new("ffmpeg").args([
             "-nostdin",
             "-v",

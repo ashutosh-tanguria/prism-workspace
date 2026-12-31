@@ -712,3 +712,187 @@ pub fn fill_forms(src: &str, staged: &Path, patch_path: &str) -> Result<()> {
         .arg(format!("--update-from-json={}", update_file.display()))
         .arg(staged))
 }
+
+/// Resize all pages' MediaBox (and CropBox if present) to a standard preset or WxH in points.
+pub fn resize_pages(src: &str, staged: &Path, spec: &str) -> Result<()> {
+    let source = fs::canonicalize(src)?;
+    if fs::metadata(&source)?.len() > 512 << 20 {
+        return Err("PDF exceeds 512 MiB".into());
+    }
+    let trimmed = spec.trim();
+    let (w, h) = match trimmed.to_ascii_lowercase().as_str() {
+        "a4" => (595.0, 842.0),
+        "letter" => (612.0, 792.0),
+        "a3" => (842.0, 1191.0),
+        "legal" => (612.0, 1008.0),
+        _ => {
+            let parts: Vec<&str> = trimmed.split(['x', 'X', ':', ',']).collect();
+            if parts.len() != 2 {
+                return Err("Use A4, Letter, A3, Legal, or WxH in points".into());
+            }
+            let pw: f64 = parts[0].trim().parse()?;
+            let ph: f64 = parts[1].trim().parse()?;
+            if !pw.is_finite() || !ph.is_finite() || !(72.0..=14400.0).contains(&pw) || !(72.0..=14400.0).contains(&ph) {
+                return Err("Page dimensions must be 72–14400 pt".into());
+            }
+            (pw, ph)
+        }
+    };
+    let meta = staged.with_extension("resize-meta.json");
+    run(Command::new("qpdf")
+        .args(["--json=2", "--json-key=qpdf", "--json-key=pages", "--json-stream-data=none"])
+        .arg(&source)
+        .stdout(File::create(&meta)?))?;
+    let mut doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
+    if !doc["qpdf"][1]["trailer"]["value"]["/Encrypt"].is_null() {
+        return Err("Encrypted documents require an unlocked copy first".into());
+    }
+    let pages = doc["pages"].as_array().ok_or("Missing pages")?.clone();
+    let objects = doc["qpdf"][1].as_object().ok_or("Missing qpdf objects")?.clone();
+    let mut updates = json!({});
+    let mbox = json!([0, 0, w, h]);
+    for page in &pages {
+        let Some(key) = page["object"].as_str() else { continue };
+        let obj_key = format!("obj:{key}");
+        if let Some(mut entry) = objects.get(&obj_key).cloned() {
+            if let Some(dict) = entry["value"].as_object_mut() {
+                dict.insert("/MediaBox".into(), mbox.clone());
+                if dict.contains_key("/CropBox") {
+                    dict.insert("/CropBox".into(), mbox.clone());
+                }
+            }
+            updates[obj_key] = entry;
+        }
+    }
+    doc["qpdf"][1] = updates;
+    let patch = staged.with_extension("resize-patch.json");
+    serde_json::to_writer(File::create(&patch)?, &doc)?;
+    run(Command::new("qpdf")
+        .arg(&source)
+        .arg(format!("--update-from-json={}", patch.display()))
+        .arg(staged))
+}
+
+fn collect_outlines(items: &[Value], out: &mut Vec<Value>) {
+    for item in items {
+        let title = item["title"].as_str().unwrap_or("").trim();
+        let page = item["destpageposfrom1"].as_u64().unwrap_or(1);
+        if !title.is_empty() {
+            out.push(json!({"title": title, "page": page}));
+        }
+        if let Some(kids) = item["kids"].as_array() {
+            collect_outlines(kids, out);
+        }
+    }
+}
+
+/// Read PDF outline bookmarks into a compact JSON file.
+pub fn read_bookmarks(src: &str, staged: &Path) -> Result<()> {
+    let source = fs::canonicalize(src)?;
+    let meta = staged.with_extension("bm-meta.json");
+    run(Command::new("qpdf")
+        .args(["--json=2", "--json-key=outlines", "--json-stream-data=none"])
+        .arg(&source)
+        .stdout(File::create(&meta)?))?;
+    let doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
+    let mut bookmarks = Vec::new();
+    if let Some(items) = doc["outlines"].as_array() {
+        collect_outlines(items, &mut bookmarks);
+    }
+    serde_json::to_writer(File::create(staged)?, &json!({ "bookmarks": bookmarks }))?;
+    Ok(())
+}
+
+/// Write flat PDF outline bookmarks from a JSON file `{ "bookmarks": [{ "title": ..., "page": 1 }] }`.
+pub fn write_bookmarks(src: &str, staged: &Path, patch_path: &str) -> Result<()> {
+    let source = fs::canonicalize(src)?;
+    if fs::metadata(&source)?.len() > 512 << 20 || fs::metadata(patch_path)?.len() > (1 << 20) {
+        return Err("Input exceeds limits".into());
+    }
+    let patch_doc: Value = serde_json::from_slice(&fs::read(patch_path)?)?;
+    let items = patch_doc["bookmarks"].as_array().ok_or("Missing bookmarks array")?;
+    let meta = staged.with_extension("bm-src.json");
+    run(Command::new("qpdf")
+        .args(["--json=2", "--json-key=qpdf", "--json-key=pages", "--json-stream-data=none"])
+        .arg(&source)
+        .stdout(File::create(&meta)?))?;
+    let mut doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
+    if !doc["qpdf"][1]["trailer"]["value"]["/Encrypt"].is_null() {
+        return Err("Encrypted documents require an unlocked copy first".into());
+    }
+    let pages = doc["pages"].as_array().ok_or("Missing pages")?.clone();
+    let page_count = pages.len();
+    if page_count == 0 {
+        return Err("PDF has no pages".into());
+    }
+    let root_ref = doc["qpdf"][1]["trailer"]["value"]["/Root"]
+        .as_str()
+        .ok_or("Missing /Root")?
+        .to_string();
+    let root_key = format!("obj:{root_ref}");
+    let mut root_entry = doc["qpdf"][1][&root_key].clone();
+    let mut next_id = doc["qpdf"][0]["maxobjectid"]
+        .as_u64()
+        .filter(|n| *n < i32::MAX as u64)
+        .ok_or("Invalid PDF object count")?
+        + 1;
+    let mut updates = json!({});
+    let filtered: Vec<(String, usize)> = items
+        .iter()
+        .filter_map(|it| {
+            let t = it["title"].as_str()?.trim();
+            let p = it["page"].as_u64().unwrap_or(1) as usize;
+            if t.is_empty() { None } else { Some((t.to_string(), p.clamp(1, page_count))) }
+        })
+        .take(500)
+        .collect();
+    if filtered.is_empty() {
+        if let Some(m) = root_entry["value"].as_object_mut() {
+            m.remove("/Outlines");
+        }
+        updates[root_key] = root_entry;
+    } else {
+        let outlines_id = next_id;
+        next_id += 1;
+        let first_id = next_id;
+        let last_id = next_id + (filtered.len() as u64) - 1;
+        next_id += filtered.len() as u64;
+        let outlines_ref = format!("{outlines_id} 0 R");
+        updates[format!("obj:{outlines_ref}")] = json!({
+            "value": {
+                "/Type": "/Outlines",
+                "/First": format!("{first_id} 0 R"),
+                "/Last": format!("{last_id} 0 R"),
+                "/Count": filtered.len()
+            }
+        });
+        for (idx, (title, page)) in filtered.iter().enumerate() {
+            let id = first_id + idx as u64;
+            let page_ref = pages[*page - 1]["object"].as_str().ok_or("Missing page ref")?;
+            let mut item = json!({
+                "/Title": format!("u:{title}"),
+                "/Parent": outlines_ref,
+                "/Dest": [page_ref, "/Fit"]
+            });
+            if idx > 0 {
+                item["/Prev"] = json!(format!("{} 0 R", id - 1));
+            }
+            if idx + 1 < filtered.len() {
+                item["/Next"] = json!(format!("{} 0 R", id + 1));
+            }
+            updates[format!("obj:{id} 0 R")] = json!({ "value": item });
+        }
+        if let Some(m) = root_entry["value"].as_object_mut() {
+            m.insert("/Outlines".into(), json!(outlines_ref));
+        }
+        updates[root_key] = root_entry;
+        doc["qpdf"][0]["maxobjectid"] = json!(next_id - 1);
+    }
+    doc["qpdf"][1] = updates;
+    let patch = staged.with_extension("bm-patch.json");
+    serde_json::to_writer(File::create(&patch)?, &doc)?;
+    run(Command::new("qpdf")
+        .arg(&source)
+        .arg(format!("--update-from-json={}", patch.display()))
+        .arg(staged))
+}

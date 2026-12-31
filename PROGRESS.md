@@ -1,5 +1,14 @@
 # PRISM — Engineering Progress
 
+## Phase I functional closure · 1 January 2027 · development/prism-integration-1231
+
+Resumed from local checkpoint `cf1ec1e` (7 commits ahead of `1b846d5` on `development/prism-integration-1231`). Completed remaining Phase I functional closures without UI polishing, benchmarks, packaging or installation:
+
+- **PDF Studio Pro (`src/pdf_tools.rs`, `src/main.rs`, `ui/pdf_pro.h`):** Wired `compress` optimization, added `pdf-resize` (A4, Letter, A3, Legal, or custom `WxH` pt via `qpdf --update-from-json`), upgraded `ocr` to render PDF pages via `pdftoppm` and run `tesseract` across all pages into a text file, and added `pdf-bookmarks-get` / `pdf-bookmarks-set` outline editor in PDF Studio Pro. Previously in `609e753`..`cf1ec1e`: AcroForm filling, extended PDF link destinations, page tools, and `/Info` metadata inspector.
+- **Docs, Slides, Sheets & Creative Studio:** Enabled object `Lock / unlock` on Slides alongside Artboards (`ui/create/studio.h`). Previously in `df90f7d`, `92748f7`, `cf1ec1e`: Sheets text/date/lookup formulas synced across C/Rust/Android, Docs paragraph alignment + header/footer `{{page}}`/`{{total}}` tokens, all-pages PNG export, multi-series bar/line/pie PPTX charts, graceful merged-cell DOCX table import, DOCX table header shading, ODT tables, and Android DOCX underline/strike.
+- **Spaces, Files, Connect & Engine Diagnostics:** Previously in `67661f7`, `1d27b4d`, `0fcf4db`: Spaces multi-selection, nested sub-board hierarchy, rolling backup recovery, portable `.prismspace` bundles, multi-peer trusted devices & revocation, duplicate handling & transfer history, batch rename, folder size/SHA-256 properties, and `engine-diagnostics`.
+- **Verification:** `cargo check --locked`, `cargo build --locked` (debug), Android `compileReleaseKotlin` (`--offline`), `python3 scripts/coverage.py`, `python3 -m py_compile scripts/prism-wireless scripts/prism-relay`, and CLI round-trip smoke tests for `pdf-resize` and `pdf-bookmarks-set` / `pdf-bookmarks-get` on `.dev/PRISM-Apex-QA.pdf` all passed.
+
 ## Development paused · Packaged & installed · 1 January 2027 · development/prism-integration-1231
 
 Built and installed checkpoint `d85e5d9` (source unchanged; zero code edits, no feature work, no testing). Development remains **paused**. Repository remains public and experimental; no stable release published.

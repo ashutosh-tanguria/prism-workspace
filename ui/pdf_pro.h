@@ -344,6 +344,93 @@ static void pdf_pro_inspect_meta(W *w, Doc *d) {
     S(out) = scratch("json");
     job(d->s, d, "pdf-info", out, (char *[]){d->pdf, NULL}, pdf_pro_meta_ready);
 }
+static void pdf_pro_run_compress(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    if (!*TXT(out_w)) { msg(d->s, "Enter an output PDF path"); return; }
+    job(d->s, NULL, "compress", TXT(out_w), (char *[]){d->pdf, NULL}, NULL);
+}
+static void pdf_pro_run_resize(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    W *spec_w = g_object_get_data(G_OBJECT(box), "resize_spec");
+    if (!*TXT(out_w) || !*TXT(spec_w)) { msg(d->s, "Enter output PDF path and target size (e.g. A4, Letter, 600x800)"); return; }
+    job(d->s, NULL, "pdf-resize", TXT(out_w), (char *[]){d->pdf, (char *)TXT(spec_w), NULL}, NULL);
+}
+static void pdf_pro_run_ocr(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *ocr_w = g_object_get_data(G_OBJECT(box), "ocr_out");
+    if (!*TXT(ocr_w)) { msg(d->s, "Enter a new .txt path for OCR output"); return; }
+    job(d->s, d, "ocr", TXT(ocr_w), (char *[]){d->pdf, NULL}, NULL);
+}
+static void pdf_pro_save_bookmarks(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    W *tv = g_object_get_data(G_OBJECT(box), "bm_view");
+    if (!*TXT(out_w) || !tv) { msg(d->s, "Enter a new output PDF path"); return; }
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv));
+    GtkTextIter a, z;
+    gtk_text_buffer_get_bounds(buf, &a, &z);
+    S(text) = gtk_text_buffer_get_text(buf, &a, &z, FALSE);
+    g_auto(GStrv) lines = g_strsplit(text, "\n", -1);
+    J *root = json_object_new_object(), *arr = json_object_new_array();
+    for (int i = 0; lines[i]; i++) {
+        S(line) = g_strdup(lines[i]);
+        g_strstrip(line);
+        if (!*line) continue;
+        char *colon = strchr(line, ':');
+        int pg = colon ? atoi(line) : 1;
+        const char *title = colon ? colon + 1 : line;
+        while (*title == ' ' || *title == '\t') title++;
+        if (!*title) continue;
+        J *item = json_object_new_object();
+        json_object_object_add(item, "page", json_object_new_int(MAX(1, pg)));
+        json_object_object_add(item, "title", json_object_new_string(title));
+        json_object_array_add(arr, item);
+    }
+    json_object_object_add(root, "bookmarks", arr);
+    S(tmp) = scratch("json");
+    gboolean ok = pdf_pro_write_private(tmp, json_object_to_json_string(root));
+    json_object_put(root);
+    if (!ok) { msg(d->s, "Could not stage bookmarks"); return; }
+    job(d->s, NULL, "pdf-bookmarks-set", TXT(out_w), (char *[]){d->pdf, tmp, NULL}, NULL);
+    dismiss(w);
+}
+static void pdf_pro_bookmarks_ready(Doc *d, const char *path) {
+    J *data = json_object_from_file(path);
+    g_unlink(path);
+    if (!data) return;
+    W *host = dialog(d->s, "PDF Bookmarks / Outline", 480, 440);
+    W *b = pad(box(1, 8), 16);
+    APP(host, grow(b));
+    W *out = entry("New output PDF path (never overwrites original)");
+    if (d->export && *TXT(d->export)) gtk_editable_set_text(GTK_EDITABLE(out), TXT(d->export));
+    APP(b, out);
+    APP(b, cl(label("One bookmark per line: page: Title (e.g. 1: Introduction)"), "muted"));
+    W *tv = gtk_text_view_new();
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(tv), GTK_WRAP_WORD_CHAR);
+    GString *gs = g_string_new(NULL);
+    J *bms = json_object_object_get(data, "bookmarks");
+    for (size_t i = 0; bms && i < json_object_array_length(bms); i++) {
+        J *bm = json_object_array_get_idx(bms, i);
+        g_string_append_printf(gs, "%d: %s\n",
+            MAX(1, json_object_get_int(json_object_object_get(bm, "page"))),
+            json_object_get_string(json_object_object_get(bm, "title")) ?: "");
+    }
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv)), gs->str, -1);
+    g_string_free(gs, TRUE);
+    json_object_put(data);
+    APP(b, grow(scroll(tv)));
+    g_object_set_data(G_OBJECT(b), "out", out);
+    g_object_set_data(G_OBJECT(b), "bm_view", tv);
+    cl(btn(b, NULL, "Save bookmarks to PDF copy", pdf_pro_save_bookmarks, d), "suggested-action");
+}
+static void pdf_pro_open_bookmarks(W *w, Doc *d) {
+    (void)w;
+    if (!d->pdf) return;
+    S(path) = scratch("json");
+    job(d->s, d, "pdf-bookmarks-get", path, (char *[]){d->pdf, NULL}, pdf_pro_bookmarks_ready);
+}
 static void pdf_pro_open(W *w, Doc *d) {
     (void)w;
     if (!d->pdf) return;
@@ -436,6 +523,22 @@ static void pdf_pro_open(W *w, Doc *d) {
 
     APP(b, cl(label("Forms (AcroForm)"), "section"));
     btn(b, NULL, "Inspect & fill PDF form fields…", pdf_pro_open_forms, d);
+
+    APP(b, cl(label("Compress, resize & offline OCR"), "section"));
+    btn(b, NULL, "Compress / optimize PDF", pdf_pro_run_compress, d);
+    W *resize_spec = entry("Page size: A4, Letter, A3, Legal, or WxH pt");
+    gtk_editable_set_text(GTK_EDITABLE(resize_spec), "A4");
+    APP(b, resize_spec);
+    g_object_set_data(G_OBJECT(b), "resize_spec", resize_spec);
+    btn(b, NULL, "Resize all pages", pdf_pro_run_resize, d);
+    W *ocr_out = entry("New .txt path for offline OCR output");
+    if (d->pdf) { S(ocr_def) = F("%s.ocr.txt", d->pdf); gtk_editable_set_text(GTK_EDITABLE(ocr_out), ocr_def); }
+    APP(b, ocr_out);
+    g_object_set_data(G_OBJECT(b), "ocr_out", ocr_out);
+    btn(b, NULL, "Run offline OCR to text file", pdf_pro_run_ocr, d);
+
+    APP(b, cl(label("Bookmarks / Outline"), "section"));
+    btn(b, NULL, "Edit PDF bookmarks / outline…", pdf_pro_open_bookmarks, d);
 
     APP(b, cl(label("Extract, reorder, duplicate & insert pages"), "section"));
     W *page_spec = entry("Pages e.g. 1,3,2,2,4-z");
