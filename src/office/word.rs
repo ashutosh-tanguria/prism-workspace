@@ -326,6 +326,20 @@ impl Section {
             p["header"] = self.header.clone().into();
             p["footer"] = self.footer.clone().into();
             p["margin"] = margin.into();
+            if let Some(size)=node.children().find(|n|named(*n,"pgSz")) {
+                let dim=|key|attr(size,key)?.parse::<u32>().ok().filter(|v|(3600..=32000).contains(v)).map(|v|(v+10)/20);
+                if let (Some(width),Some(height))=(dim("w"),dim("h")) {
+                    p["pageWidth"]=width.into();
+                    p["pageHeight"]=height.into();
+                    if let Some(m)=node.children().find(|n|named(*n,"pgMar")) {
+                        let read=|key|attr(m,key)?.parse::<u32>().ok();
+                        if let Some(t)=read("top") && ["bottom","left","right"].iter().all(|k|read(k)==Some(t))
+                            && t<=width.min(height)*10-1440 {
+                            p["inset"]=(t as f64/20.).into();
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }

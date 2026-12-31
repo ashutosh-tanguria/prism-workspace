@@ -147,6 +147,7 @@ static void option(W *w, GParamSpec *p, Studio *s) {
         return;
     remember_state(s);
     int n = gtk_drop_down_get_selected(GTK_DROP_DOWN(w));
+    if (n<0) return;
     if (s->kind == SLIDES)
         slide_stop(s->area);
     if (w == s->object_effect) {
@@ -165,10 +166,16 @@ static void option(W *w, GParamSpec *p, Studio *s) {
         slide_sync_controls(s);
     } else if (w == s->slide_layout)
         setj(s->p, "slideLayout", jd(n));
-    else if (w == s->margin)
+    else if (w == s->margin) {
+        json_object_object_del(s->p,"inset");
         setj(s->p, "margin", jd(n));
-    else if (w == s->layout)
-        setj(s->root, "layout", jd(n));
+    } else if (w == s->layout) {
+        if (s->kind==DOCUMENT || s->kind==ART) {
+            setj(s->p,"pageWidth",jd(sizes[n][0]));
+            setj(s->p,"pageHeight",jd(sizes[n][1]));
+            json_object_object_del(s->p,"inset");
+        } else setj(s->root, "layout", jd(n));
+    }
     else
         setj(s->p, w == s->paper ? "paper" : "font", jd(n));
     s->part = 0;
@@ -187,7 +194,12 @@ static void studio_load(Studio *s) {
     gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->notes)), str(s->p, "notes"), -1);
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->paper), integer(s->p, "paper"));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->face), integer(s->p, "font"));
-    gtk_drop_down_set_selected(GTK_DROP_DOWN(s->layout), integer(s->root, "layout"));
+    guint preset=integer(s->root,"layout");
+    if (field(s->p,"pageWidth")) {
+        preset=GTK_INVALID_LIST_POSITION;
+        for (int j=0;j<8;j++) if (sizes[j][0]==integer(s->p,"pageWidth") && sizes[j][1]==integer(s->p,"pageHeight")) preset=j;
+    }
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(s->layout),preset);
     if (s->slide_layout) {
         slide_sync_controls(s);
         gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_layout), integer(s->p, "slideLayout"));
@@ -198,7 +210,7 @@ static void studio_load(Studio *s) {
     if (s->header) {
         gtk_editable_set_text(GTK_EDITABLE(s->header), str(s->p, "header") ?: "");
         gtk_editable_set_text(GTK_EDITABLE(s->footer), str(s->p, "footer") ?: "");
-        gtk_drop_down_set_selected(GTK_DROP_DOWN(s->margin), integer(s->p, "margin"));
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(s->margin), field(s->p,"inset")?GTK_INVALID_LIST_POSITION:integer(s->p, "margin"));
     }
     S(n) = F("%d / %d", s->index + 1, (int)len(s->pages));
     gtk_label_set_text(GTK_LABEL(s->page), n);
@@ -426,6 +438,12 @@ static void insert_render(Doc *d, const char *file) {
         return;
     }
     J *l = image_object(t, NULL, integer(s->root, "layout"), FALSE);
+    if (l && field(s->p,"pageWidth")) {
+        double w=page_dimension(s->root,s->p,0),h=page_dimension(s->root,s->p,1);
+        double scale=.48*MIN(w/val(l,"pw"),h/val(l,"ph"));
+        setj(l,"w",jd(MAX(1.,val(l,"pw")*scale))); setj(l,"h",jd(MAX(1.,val(l,"ph")*scale)));
+        setj(l,"x",jd((w-val(l,"w"))/2)); setj(l,"y",jd((h-val(l,"h"))/2));
+    }
     if (!l)
         return;
     remember_state(s);
@@ -460,6 +478,7 @@ static void image_select(W *w, Studio *s) {
     gtk_native_dialog_show(GTK_NATIVE_DIALOG(n));
 }
 #include "adjustments.h"
+#include "page_size.h"
 #include "slide_data_editor.h"
 static void transform_image(W *w, Studio *s) {
     J *layers = field(s->p, "layers");
@@ -473,11 +492,10 @@ static void transform_image(W *w, Studio *s) {
     const char *t = gtk_widget_get_tooltip_text(w);
     if (EQ(t, "Rotate")) {
         double width = val(l, "w"), height = val(l, "h");
-        int layout = integer(s->root, "layout");
-        double scale = MIN(1., MIN(sizes[layout][0] / height, sizes[layout][1] / width));
+        double scale = MIN(1., MIN(page_dimension(s->root,s->p,0) / height, page_dimension(s->root,s->p,1) / width));
         double nw = height * scale, nh = width * scale;
-        setj(l, "x", jd(CLAMP(val(l, "x") + (width - nw) / 2, 0, sizes[layout][0] - nw)));
-        setj(l, "y", jd(CLAMP(val(l, "y") + (height - nh) / 2, 0, sizes[layout][1] - nh)));
+        setj(l, "x", jd(CLAMP(val(l, "x") + (width - nw) / 2, 0, page_dimension(s->root,s->p,0) - nw)));
+        setj(l, "y", jd(CLAMP(val(l, "y") + (height - nh) / 2, 0, page_dimension(s->root,s->p,1) - nh)));
         setj(l, "w", jd(MAX(nw, 1)));
         setj(l, "h", jd(MAX(nh, 1)));
     }
@@ -536,11 +554,10 @@ static void align_object(W *w, Studio *s) {
     if (s->selected < 0)
         return;
     J *l = at(field(s->p, "layers"), s->selected);
-    int layout = integer(s->root, "layout");
     if (integer(l,"locked")) return;
     remember_state(s);
     gboolean x = EQ(gtk_widget_get_tooltip_text(w), "Center horizontally");
-    setj(l, x ? "x" : "y", jd((sizes[layout][!x] - val(l, x ? "w" : "h")) / 2));
+    setj(l, x ? "x" : "y", jd((page_dimension(s->root,s->p,!x) - val(l, x ? "w" : "h")) / 2));
     studio_save(s);
 }
 static void layer_order(W *w, Studio *s) {
@@ -640,13 +657,12 @@ static void move_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
     if (!l || integer(l,"locked"))
         return;
     double x = s->ox + dx / s->scale, y = s->oy + dy / s->scale;
-    int layout = integer(s->root, "layout");
     if (s->resizing) {
-        setj(l, "w", jd(CLAMP(x, 24, 1200)));
-        setj(l, "h", jd(CLAMP(y, 12, 1200)));
+        setj(l, "w", jd(CLAMP(x, 24, 1600)));
+        setj(l, "h", jd(CLAMP(y, 12, 1600)));
     } else {
-        setj(l, "x", jd(CLAMP(x, 0, sizes[layout][0] - 18)));
-        setj(l, "y", jd(CLAMP(y, 0, sizes[layout][1] - 16)));
+        setj(l, "x", jd(CLAMP(x, 0, page_dimension(s->root,s->p,0) - 18)));
+        setj(l, "y", jd(CLAMP(y, 0, page_dimension(s->root,s->p,1) - 16)));
     }
     gtk_widget_queue_draw(s->area);
 }
@@ -738,6 +754,8 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     APP(choices, wide(s->layout));
     APP(choices, wide(s->paper));
     APP(sidebar, s->face);
+    if (s->kind==DOCUMENT || s->kind==ART)
+        btn(sidebar,NULL,"Page size and margins",page_size_dialog,s);
     ON(s->layout, "notify::selected", option, s);
     ON(s->paper, "notify::selected", option, s);
     ON(s->face, "notify::selected", option, s);

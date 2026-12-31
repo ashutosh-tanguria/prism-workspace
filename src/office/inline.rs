@@ -123,11 +123,20 @@ pub(super) fn section(
         w.part(&format!("word/{path}"),&format!("wordprocessingml.{kind}"),&format!(r#"<w:{tag} xmlns:w="{NS}/wordprocessingml/2006/main"><w:p><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p></w:{tag}>"#))?;
     }
     let (width, height) = slides::size(layout)?;
-    let (width, height) = (width * 20, height * 20);
+    let dimension=|key:&str,default:i64|->Result<i64>{
+        if p.get(key).is_none() {return Ok(default*20);}
+        let points=p[key].as_i64().filter(|v|(180..=1600).contains(v)).ok_or("Invalid page dimensions")?;
+        Ok(points*20)
+    };
+    let (width,height)=(dimension("pageWidth",width)?,dimension("pageHeight",height)?);
     let ratio = [0.085, 0.055, 0.125]
         .get(p["margin"].as_f64().unwrap_or_default() as usize)
         .ok_or("Invalid document margin")?;
-    let m = (width.min(height) as f64 * ratio).round() as i64;
+    let m=match p["inset"].as_f64() {
+        Some(v) if v>=0. && v*40.<=width.min(height) as f64-2880. => (v*20.).round() as i64,
+        Some(_)=>return Err("Invalid inset".into()),
+        None=>(width.min(height) as f64 * ratio).round() as i64,
+    };
     let edge = m / 2;
     out += &format!(
         r#"<w:pgSz w:w="{width}" w:h="{height}"/><w:pgMar w:top="{m}" w:right="{m}" w:bottom="{m}" w:left="{m}" w:header="{edge}" w:footer="{edge}" w:gutter="0"/></w:sectPr>"#

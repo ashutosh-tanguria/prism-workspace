@@ -34,6 +34,15 @@ static J *project(int kind, int layout, const char *body, int paper) {
     push(pages, new_page(body, paper));
     return o;
 }
+static int page_dimension(J *root,J *page,int axis) {
+    const char *key=axis?"pageHeight":"pageWidth";
+    return field(page,key)?integer(page,key):sizes[integer(root,"layout")][axis];
+}
+static double page_inset(J *root,J *page) {
+    if (field(page,"inset")) return val(page,"inset");
+    return MIN(page_dimension(root,page,0),page_dimension(root,page,1))*
+        (double[]){.085,.055,.125}[integer(page,"margin")];
+}
 static gboolean bounded_text(J *o, const char *k, int max) {
     J *v = field(o, k);
     return json_object_is_type(v, json_type_string) && json_object_get_string_len(v) <= max &&
@@ -64,6 +73,12 @@ static gboolean valid_project(J *root) {
             !json_object_is_type(layers, json_type_array) || len(layers) > 64 ||
             !json_object_is_type(cells, json_type_object))
             return FALSE;
+        if (field(p,"pageWidth") || field(p,"pageHeight") || field(p,"inset")) {
+            if ((integer(root,"kind")!=DOCUMENT && integer(root,"kind")!=ART) ||
+                !ordinal(p,"pageWidth",1600) || integer(p,"pageWidth")<180 ||
+                !ordinal(p,"pageHeight",1600) || integer(p,"pageHeight")<180 ||
+                (field(p,"inset") && !numeric(p,"inset",0,MIN(integer(p,"pageWidth"),integer(p,"pageHeight"))/2.-72))) return FALSE;
+        }
         if (field(p,"sourceUrl") && !bounded_text(p,"sourceUrl",2048)) return FALSE;
         if ((field(p, "header") && !bounded_text(p, "header", 512)) ||
             (field(p, "footer") && !bounded_text(p, "footer", 512)) ||
@@ -104,7 +119,7 @@ static gboolean valid_project(J *root) {
                     if (json_object_object_get_ex(l, keys[z], NULL) && !ordinal(l, keys[z], z ? 1 : 3))
                         return FALSE;
             }
-            if (!numeric(l, "x", -1200, 1200) || !numeric(l, "y", -1200, 1200) ||
+            if (!numeric(l, "x", -1200, 1600) || !numeric(l, "y", -1200, 1600) ||
                 !numeric(l, "w", 1, 1600) || !numeric(l, "h", 1, 1600) || !ordinal(l, "type", 6) ||
                 !bounded_text(l, "text", 4096))
                 return FALSE;

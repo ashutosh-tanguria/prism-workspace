@@ -167,7 +167,7 @@ Cell and range selection. | In progress | GTK selection and bounded range operat
 Keyboard editing. | In progress | GTK live edit and jump to AA5000 passed. Full shortcut coverage pending.
 Clipboard operations. | In progress | tests/genesis.c · bounded TSV, literal formulas, out-of-range paste rejection. OS clipboard interaction pending.
 Cell formatting. | In progress | ui/create/sheet_styles.h and src/office/sheet_styles.rs · emphasis, fill and number styles in progress. openpyxl verified bold, fill, decimal, percent and two date systems. Arbitrary formats pending.
-Common formula library. | In progress | —
+Common formula library. | In progress | Arithmetic, comparisons, percentage, IF, logical and numeric functions, multi-argument aggregates. Numeric samples checked. Text, dates and lookup functions pending.
 Dependency tracking. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
 Automatic recalculation. | Verified | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
 Formula error handling. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
@@ -185,7 +185,7 @@ Print and PDF export. | In progress | —
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Native artboards. | In progress | —
-Custom canvas dimensions. | In progress | —
+Custom canvas dimensions. | In progress | Current or all pages, 180–1600 points. PDF and PNG use page dimensions. Pointer and output verification pending.
 Text, images and vector objects. | In progress | —
 Layers and grouping. | In progress | —
 Object locking. | In progress | Art object lock prevents transforms, text edits, stacking and deletion. Interaction pending.

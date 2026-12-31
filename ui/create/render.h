@@ -276,10 +276,9 @@ static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
 #include "caret.h"
 static int page_layout(cairo_t *c, J *root, int index, int target, int selected, PageCaret *caret) {
     J *p = at(field(root, "pages"), index);
-    int paper = integer(p, "paper"), face = integer(p, "font"), kind = integer(root, "kind"),
-        layout = integer(root, "layout");
-    int w = sizes[layout][0], h = sizes[layout][1];
-    double m = MIN(w, h) * (double[]){.085, .055, .125}[integer(p, "margin")];
+    int paper = integer(p, "paper"), face = integer(p, "font"), kind = integer(root, "kind");
+    int w=page_dimension(root,p,0), h=page_dimension(root,p,1);
+    double m=page_inset(root,p);
     cairo_save(c);
     cairo_rectangle(c, 0, 0, w, h);
     cairo_clip(c);
@@ -389,8 +388,7 @@ static int draw_page(cairo_t *c, J *root, int index, int target, int selected) {
 #include "slide_motion.h"
 static void preview_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, void *data) {
     Studio *s = data;
-    int layout = integer(s->root, "layout");
-    double w = sizes[layout][0], h = sizes[layout][1];
+    double w=page_dimension(s->root,s->p,0), h=page_dimension(s->root,s->p,1);
     double margin = s->present || s->d->s->zen ? 0 : 26;
     s->scale = MAX(.01, MIN((width - margin) / w, (height - margin) / h));
     s->x0 = (width - w * s->scale) / 2;
@@ -443,7 +441,8 @@ static gboolean author_export(J *root, int index, int type, const char *path) {
     if (!o)
         return FALSE;
     Sink sink = {G_OUTPUT_STREAM(o)};
-    int l = integer(root, "layout"), w = sizes[l][0], h = sizes[l][1];
+    J *page=at(field(root,"pages"),index);
+    int w=page_dimension(root,page,0), h=page_dimension(root,page,1);
     gboolean ok = TRUE;
     if (type <= 1) {
         cairo_surface_t *surface = type ? cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w * 2, h * 2)
@@ -455,6 +454,8 @@ static gboolean author_export(J *root, int index, int type, const char *path) {
             ok = cairo_surface_write_to_png_stream(surface, send_bytes, &sink) == CAIRO_STATUS_SUCCESS;
         } else
             for (size_t i = 0; i < len(field(root, "pages")) && ok; i++) {
+                J *current=at(field(root,"pages"),i);
+                cairo_pdf_surface_set_size(surface,page_dimension(root,current,0),page_dimension(root,current,1));
                 int count = 1;
                 for (int part = 0; part < count; part++) {
                     count = draw_page(c, root, i, part, -1);
