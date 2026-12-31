@@ -6,6 +6,7 @@ import ctypes as ct
 import hashlib
 import hmac
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -91,6 +92,7 @@ def reading(path, request):
             if n.isdigit():
                 layers[n] = json.loads(v)
         out = {}
+        objects = {}
         for n in layers.keys() | request['ink'].keys():
             check(n.isdigit() and 1 <= int(n) <= 100000)
             original = layers.get(n, [])
@@ -124,7 +126,34 @@ def reading(path, request):
                 write(prefix+n,json.dumps(lines,separators=(',',':')))
             if marks:
                 out[n] = marks
-        return {'page':desktop,'ink':out}
+            native = []
+            native_points = 0
+            for line in lines:
+                if not isinstance(line,list) or len(line)<3: continue
+                meta = line[0] if isinstance(line[0],dict) else {}
+                tool = meta.get('tool', 1)
+                if tool not in (5,6,7,8,9,10,11): continue
+                coords = line[1:]
+                check(len(coords) >= 2 and len(coords) % 2 == 0 and len(coords) <= 4096)
+                check(all(isinstance(x,(int,float)) and not isinstance(x,bool)
+                                                   and math.isfinite(x) for x in coords))
+                native_points += len(coords)//2
+                check(native_points <= 8192)
+                note = meta.get('note','')
+                check(isinstance(note,str) and len(note)<=2000)
+                native.append({'t':int(tool),
+                    'p':[max(0,min(10000,round(x*10000))) for x in coords],
+                    'c':max(0,min(6,int(meta.get('color',0)))),
+                    'w':max(1,min(100,int(meta.get('width',4)))),
+                    'o':max(10,min(100,int(meta.get('opacity',100)))),
+                    'f':1 if meta.get('fill') else 0,'n':note})
+                check(len(native)<=256)
+            if native:
+                objects[n] = native
+        result = {'page':desktop,'ink':out}
+        if objects:
+            result['objects'] = objects
+        return result
 
 
 class Peer(socketserver.StreamRequestHandler):

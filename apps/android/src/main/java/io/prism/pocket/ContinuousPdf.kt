@@ -85,12 +85,13 @@ internal fun ContinuousPdf(
                         Column(Modifier.fillMaxWidth()) {
                             val image = bitmap
                             if (image != null) {
-                                val marks = remember(source,page) {
-                                    val layer = store.getString("identity.$source",null)?.let { "paired.$it.${page+1}" }
+                                val layer = remember(source,page) {
+                                    store.getString("identity.$source",null)?.let { "paired.$it.${page+1}" }
                                         ?: store.getString("preview.$source.$page",null)
-                                    layer?.let { loadMarks(store,it) }.orEmpty()
                                 }
-                                ZoomPage(image, page, marks)
+                                val marks = remember(source,page) { layer?.let { loadMarks(store,it) }.orEmpty() }
+                                val objects = remember(source,page) { layer?.let { loadObjects(store,it) }.orEmpty() }
+                                ZoomPage(image, page, marks, objects)
                             }
                             else Box(Modifier.fillMaxWidth().aspectRatio(.707f).background(MaterialTheme.colorScheme.surface),
                                 contentAlignment = Alignment.Center) {

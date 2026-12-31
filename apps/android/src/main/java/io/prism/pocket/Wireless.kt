@@ -364,6 +364,19 @@ internal class Wireless(private val context: Context) {
             validateMarks(marks, 250000)
             if (prefs.all[prefix+n]==snapshot[prefix+n]) edit.putString(prefix+n,marks.toString())
         }
+        val objects = result.optJSONObject("objects") ?: JSONObject()
+        val objectPrefix = "objects.$prefix"
+        for ((key,value) in snapshot) if (key.startsWith(objectPrefix) && value is String) {
+            val n = key.removePrefix(objectPrefix)
+            if (!objects.has(n) && prefs.all[key]==snapshot[key]) edit.remove(key)
+        }
+        for (n in objects.keys()) {
+            require(n.toInt() in 1..100000)
+            val rows = objects.getJSONArray(n)
+            validateObjects(rows)
+            val key = objectPrefix+n
+            if (prefs.all[key]==snapshot[key]) edit.putString(key,rows.toString())
+        }
         check(edit.commit())
         config.edit().putInt("page:$hash",next).putString("ink:$hash",layers.toString()).apply()
     }

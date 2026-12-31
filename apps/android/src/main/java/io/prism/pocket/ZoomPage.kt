@@ -17,7 +17,7 @@ import kotlin.math.max
 
 /** Single fingers belong to the list at fit. A pinch takes ownership until release. */
 @Composable
-internal fun ZoomPage(image: Bitmap, page: Int, marks: List<Mark>) {
+internal fun ZoomPage(image: Bitmap, page: Int, marks: List<Mark>, objects: List<RichMark> = emptyList()) {
     val ratio = image.width.toFloat() / image.height
     var view by remember(page, ratio) { mutableStateOf(ReaderTransform()) }
     Box(Modifier.fillMaxWidth().aspectRatio(ratio).clipToBounds()
@@ -70,6 +70,7 @@ internal fun ZoomPage(image: Bitmap, page: Int, marks: List<Mark>) {
                         style = Stroke(size.width * if (mark.highlight) .024f else .004f,
                             cap=StrokeCap.Round,join=StrokeJoin.Round))
                 }
+                drawRichMarks(objects)
             }
         }
     }

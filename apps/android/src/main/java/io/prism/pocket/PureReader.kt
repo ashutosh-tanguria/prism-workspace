@@ -100,6 +100,7 @@ internal fun PureReader(
     val marks = remember(key) { mutableStateListOf<Mark>().apply {
         if (key != null) addAll(loadMarks(store, key))
     } }
+    val objects = remember(key) { key?.let { loadObjects(store, it) }.orEmpty() }
     val redo = remember(key) { mutableStateListOf<Mark>() }
     val draft = remember(key) { mutableStateListOf<Offset>() }
     var controls by remember { mutableStateOf(true) }
@@ -259,6 +260,7 @@ internal fun PureReader(
                         }
                         marks.forEach { stroke(it.highlight, it.points) }
                         stroke(highlight, draft)
+                        drawRichMarks(objects)
                     }
                 }
             }

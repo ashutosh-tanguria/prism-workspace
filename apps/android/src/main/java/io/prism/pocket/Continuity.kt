@@ -103,6 +103,23 @@ internal fun ContentResolver.bundle(target: File, files: List<Uri>, tree: Uri?) 
     }
 }
 
+internal fun validateObjects(rows: JSONArray) {
+    require(rows.length() <= 256)
+    var points = 0
+    repeat(rows.length()) { i ->
+        val o = rows.getJSONObject(i)
+        require(o.getInt("t") in 5..11)
+        val p = o.getJSONArray("p")
+        require(p.length() in 2..4096 && p.length() % 2 == 0)
+        points += p.length() / 2
+        require(points <= 250000)
+        for (k in 0 until p.length()) require(p.get(k) is Int && p.getInt(k) in 0..10000)
+        require(o.getInt("c") in 0..6 && o.getInt("w") in 1..100 && o.getInt("o") in 10..100)
+        require(o.getInt("f") in 0..1)
+        require(o.getString("n").length <= 2000)
+    }
+}
+
 internal fun validateMarks(marks: JSONArray, limit: Int) {
     var points = 0
     repeat(marks.length()) { i ->

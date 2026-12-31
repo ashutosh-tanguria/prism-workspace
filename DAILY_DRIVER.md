@@ -8,13 +8,13 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 |---|---:|---:|---:|
 | PDF | 6 | 3 | 0 |
 | Lectures | 3 | 2 | 1 |
-| Wireless | 3 | 9 | 2 |
+| Wireless | 3 | 10 | 1 |
 | Interface | 6 | 6 | 0 |
 | Pocket | 4 | 4 | 0 |
 | Spaces and files | 6 | 4 | 0 |
-| Total | 28 | 28 | 3 |
+| Total | 28 | 29 | 2 |
 
-**Implementation 56/59 (94.9%) · verification 28/59 (47.5%).** The counts include retained baseline evidence identified below. No score represents a general performance, fidelity or security guarantee.
+**Implementation 57/59 (96.6%) · verification 28/59 (47.5%).** The counts include retained baseline evidence identified below. No score represents a general performance, fidelity or security guarantee.
 
 ### PDF
 
@@ -45,7 +45,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 4. V — Interrupted PS3 upload continued from actual saved bytes. Offset download matched. Baseline PR2 still resumed matching data and restarted mismatches.
 5. I — Scheduled Android sync, explicit phone folder selection, conflict-preserving write-back to the selected provider tree and optional paired-only desktop login service. One library per profile. Device qualification remains open.
 6. V — The phone received the fixture, restored page 2 of 3, displayed Ubuntu ink and returned a second stroke over an ADB forward.
-7. P — Freehand layers merge by normalized geometry per page. Previous common strokes propagate erasures. Concurrent additions survive. Rich desktop shapes and comments stay local.
+7. I — Freehand layers merge by normalized geometry per page. Previous common strokes propagate erasures. Concurrent additions survive. Desktop rectangles, ellipses, arrows, underlines, strikethroughs, comments and sticky notes arrive as bounded read-only normalized objects and render in the paired library. Rich objects stay editable only on desktop; device qualification pending.
 8. I — Handoff over the paired library is implemented. Physical wireless handoff remains unverified.
 9. I — Divergent contents retain a Pocket-hash sibling and desktop history. New conflict paths need physical qualification.
 10. I — Persistent hashes, source stamps and page baselines detect offline changes at reconciliation.
