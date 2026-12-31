@@ -30,12 +30,12 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
 | L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 13 | 0 | 4 |
 | M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 26 | 1 | 0 |
-| N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 24 | 0 | 1 |
-| O. Cross-platform architecture | 14 | 0.00% | 0.00% | 0 | 0 | 12 | 0 | 2 |
+| N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 25 | 0 | 0 |
+| O. Cross-platform architecture | 14 | 0.00% | 0.00% | 0 | 0 | 14 | 0 | 0 |
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 0 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 308 | 3 | 32 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 311 | 3 | 29 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -390,7 +390,7 @@ Safe receive destinations. | In progress | PR1 temporary sessions only. See docs
 Transfer history. | In progress | Desktop and Pocket paired transfer journals with revision recovery. Temporary transfer history open.
 Duplicate handling. | In progress | —
 Different-network connectivity. | In progress | Private VPN address support. No configured pair available for verification.
-Authenticated internet P2P. | Not implemented | —
+Authenticated internet P2P. | In progress | PR2W with explicit endpoint and pinned invitation approval, requires preconfigured port mapping. No WAN evidence.
 NAT traversal. | In progress | STUN discovery and configured candidates. Automatic traversal and WAN acceptance open.
 Encrypted relay fallback where configured. | In progress | Authenticated relay v2 with inner pinned TLS. WAN qualification open.
 Network-change recovery. | In progress | Pocket network callback and scheduled retry. Device verification open.
@@ -415,8 +415,8 @@ Portable networking protocols. | In progress | —
 Portable design tokens and motion models. | In progress | —
 Conditional platform capabilities. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
 Separated compilation and packaging. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
-Extensible Windows integration. | Not implemented | —
-Extensible macOS integration. | Not implemented | —
+Extensible Windows integration. | In progress | Portable command host and user data locations. Target compilation and native shells pending.
+Extensible macOS integration. | In progress | Portable command host and user data locations. Target compilation and native shells pending.
 Extensible Linux distribution packaging. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
 Accurate PORTABILITY.md. | In progress | README.md and PORTABILITY.md · Linux and Android only
 
@@ -457,7 +457,7 @@ Atomic saves. | In progress | SECURITY.md and tests/native_office.py · expand h
 Appropriate file overwrite protections. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
 Database recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 Scoped permissions. | In progress | —
-Secure credential handling. | In progress | Linux relay uses Secret Service with session fallback. Keyring lifecycle, older configs and Pocket credentials need further work.
+Secure credential handling. | In progress | Linux relay uses Secret Service with session fallback. Pocket pairing uses Android Keystore AES-GCM with readback before removing legacy preferences. Real vault lifecycle and migration evidence pending.
 Sandboxed compatibility engines. | In progress | —
 Safe network authorization. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Resource exhaustion protections. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests

@@ -123,8 +123,9 @@ private class Channel(socket: SSLSocket) {
 internal class Wireless(private val context: Context) {
     private val prefs = context.getSharedPreferences("local",0)
     private val config = context.getSharedPreferences("wireless",0)
-    val code get() = config.getString("peer","").orEmpty()
-    val library get() = File(context.filesDir,"Libraries/"+code.split('|').getOrNull(2).orEmpty())
+    private val vault = PairingVault(config)
+    val code get() = vault.pin
+    val library get() = File(context.filesDir,"Libraries/"+code)
     val status get() = config.getString("status","Waiting for desktop").orEmpty()
     private val scheduler get() = context.getSystemService(JobScheduler::class.java)
 
@@ -153,7 +154,7 @@ internal class Wireless(private val context: Context) {
         require(parts[1].isNotBlank() && value.length<=1024)
         check(code.isEmpty())
         val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
-        check(config.edit().putString("peer",value.trim()).putString("client",key.hex()).commit())
+        try { vault.save(value.trim(),key.hex()) } finally { key.fill(0) }
         // An OS scheduling restriction must never invalidate a saved credential.
         ensureScheduled()
     }
@@ -184,6 +185,7 @@ internal class Wireless(private val context: Context) {
         val old = config.getString("tree",null)
         archivePending()
         check(config.edit().clear().commit()) { "Could not clear pairing" }
+        runCatching { vault.clearKey() }
         scheduler.cancel(39471)
         release(old)
     }
@@ -601,10 +603,12 @@ internal class Wireless(private val context: Context) {
     fun run(): String = synchronized(lock) {
         val session = code
         if (session.isEmpty()) return "No paired library"
-        val (_,host,pin,token,relay) = session.split('|')
-        val relays = relay.split(',').map(String::trim).filter(String::isNotEmpty)
-        val root = library.apply { mkdirs() }
         try {
+            val (client,invitation)=vault.read()
+            val (_,host,pin,token,relay) = invitation.split('|')
+            check(pin==session)
+            val relays = relay.split(',').map(String::trim).filter(String::isNotEmpty)
+            val root = library.apply { mkdirs() }
             val treeUri = config.getString("tree", null)?.let { Uri.parse(it) }
             val treeError = runCatching {
                 treeUri?.let { tree ->
@@ -623,7 +627,7 @@ internal class Wireless(private val context: Context) {
             socket.use {
                 check(code==session)
                 val peer = Channel(socket)
-                peer.send(JSONObject().put("token",token).put("client",config.getString("client",null)))
+                peer.send(JSONObject().put("token",token).put("client",client))
                 val remote = JSONObject(peer.line())
                 val names = remote.keys().asSequence().toMutableSet()
                 root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.filter(::validPath).forEach { names.add(it) }
