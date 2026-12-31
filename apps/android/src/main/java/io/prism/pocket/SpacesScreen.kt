@@ -1,6 +1,9 @@
 package io.prism.pocket
 
 import android.net.Uri
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
@@ -104,6 +107,7 @@ internal fun SpacesScreen(
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var drawing by remember(boardId) { mutableStateOf(false) }
+    var connector by remember(boardId) { mutableStateOf<CardLink?>(null) }
     var linking by remember(boardId) { mutableStateOf<String?>(null) }
     var area by remember { mutableStateOf(IntSize.Zero) }
     val stroke = remember(boardId) { mutableStateListOf<Offset>() }
@@ -236,14 +240,45 @@ internal fun SpacesScreen(
                     x += grid
                 }
                 fun screen(o: Offset) = o*viewport.scale + viewport.offset
-                val centers = board.cards.associate { card ->
+                val cards = board.cards.associate { card ->
                     val c = dragging?.takeIf { it.id == card.id } ?: card
-                    c.id to screen(Offset((c.x+c.width/2)*140,(c.y+c.height/2)*110))
+                    c.id to c
+                }
+                fun SpaceCard.center() = screen(Offset((x+width/2)*140,(y+height/2)*110))
+                val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = colors.onSurface.toArgb()
+                    textSize = 13.sp.toPx()
+                    textAlign = android.graphics.Paint.Align.CENTER
                 }
                 board.links.forEach { edge ->
-                    val a = centers[edge.from]
-                    val b = centers[edge.to]
-                    if (a != null && b != null) drawLine(colors.primary,a,b,4f)
+                    val from = cards[edge.from] ?: return@forEach
+                    val to = cards[edge.to] ?: return@forEach
+                    val delta = to.center()-from.center()
+                    val axis = if (kotlin.math.abs(delta.x)>kotlin.math.abs(delta.y))
+                        Offset(kotlin.math.sign(delta.x),0f) else Offset(0f,kotlin.math.sign(delta.y))
+                    val normal = Offset(-axis.y,axis.x)
+                    fun SpaceCard.radius() = (if (axis.x == 0f) height*55 else width*70)*viewport.scale
+                    val a = from.center()+axis*from.radius()
+                    val b = to.center()-axis*to.radius()
+                    val bend = axis*((b-a).getDistance()*.45f).coerceIn(12f,260f)
+                    val shift = if (board.links.any { it.from==edge.to && it.to==edge.from }) normal*24.dp.toPx() else Offset.Zero
+                    val c = a+bend+shift
+                    val d = b-bend+shift
+                    drawPath(Path().apply {
+                        moveTo(a.x,a.y)
+                        cubicTo(c.x,c.y,d.x,d.y,b.x,b.y)
+                    }, colors.primary, style=Stroke(2.dp.toPx()))
+                    for (side in listOf(-1f,1f))
+                        drawLine(colors.primary,b,b-axis*10.dp.toPx()+normal*(side*5.dp.toPx()),2.dp.toPx())
+                    if (edge.label.isNotEmpty()) {
+                        val mid = (a+b)*.5f+shift*.75f
+                        val caption = android.text.TextUtils.ellipsize(edge.label,paint,150.dp.toPx(),
+                            android.text.TextUtils.TruncateAt.END).toString()
+                        val w = paint.measureText(caption)/2+4.dp.toPx()
+                        val h = paint.textSize*.8f
+                        drawRect(colors.surface,mid-Offset(w,h),Size(2*w,2*h))
+                        drawContext.canvas.nativeCanvas.drawText(caption,mid.x,mid.y-(paint.ascent()+paint.descent())/2,paint)
+                    }
                 }
                 board.ink.forEach { ink ->
                     val origin = ink.origin()
@@ -297,11 +332,8 @@ internal fun SpacesScreen(
                         if (from != null) {
                             linking = null
                             if (from != card.id) {
-                                store.editBoard(boardId) { current ->
-                                    val remaining = current.links.filterNot { setOf(it.from,it.to) == setOf(from,card.id) }
-                                    current.copy(links=if (remaining.size == current.links.size) remaining+CardLink(from,card.id) else remaining)
-                                }
-                                reload()
+                                connector = board.links.find { it.from == from && it.to == card.id }
+                                    ?: CardLink(from,card.id)
                             }
                         } else if (selectedId == card.id) focus = card else selectedId = card.id
                     }.padding(10.dp)) {
@@ -331,7 +363,7 @@ internal fun SpacesScreen(
                 reload()
             }
             ActionButton("Fit") { fit() }
-            if (chosen != null) SmallChip(if (linking == null) "Connect" else "Tap target to toggle", linking != null) {
+            if (chosen != null) SmallChip(if (linking == null) "Connect" else "Tap target to edit", linking != null) {
                 linking = if (linking == null) chosen.id else null
                 drawing = false
             }
@@ -368,6 +400,36 @@ internal fun SpacesScreen(
                 Text("Pinch to zoom · drag cards · tap twice to open", style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant)
             }
+        }
+        connector?.let { edge ->
+            var label by remember(edge) { mutableStateOf(edge.label) }
+            val existing = edge in board.links
+            fun applyLink(remove: Boolean) {
+                runCatching {
+                    store.editBoard(boardId) { current ->
+                        val i = current.links.indexOf(edge)
+                        val links = current.links.toMutableList()
+                        require(current.cards.any { it.id == edge.from } && current.cards.any { it.id == edge.to })
+                        if (existing) {
+                            require(i >= 0) { "Connector changed" }
+                            if (remove) links.removeAt(i) else links[i] = edge.copy(label=label)
+                        } else {
+                            require(links.none { it.from == edge.from && it.to == edge.to })
+                            links.add(edge.copy(label=label))
+                        }
+                        current.copy(links=links)
+                    }
+                    connector = null
+                    reload()
+                }.onFailure { message = it.message ?: "Could not save connector" }
+            }
+            AlertDialog(onDismissRequest = { connector = null }, title = { Text("Directed connector") },
+                text = { OutlinedTextField(label, { label = it }, singleLine=true, label={ Text("Label") }) },
+                confirmButton = { TextButton(onClick={ applyLink(false) }) { Text("Save") } },
+                dismissButton = { Row {
+                    if (existing) TextButton(onClick={ applyLink(true) }) { Text("Remove") }
+                    TextButton(onClick={ connector = null }) { Text("Cancel") }
+                } })
         }
         pageCard?.let { card ->
             val number = pageText.toIntOrNull()

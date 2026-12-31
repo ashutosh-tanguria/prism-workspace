@@ -9,8 +9,17 @@ import java.io.InputStream
 import java.util.UUID
 import java.util.zip.*
 
-internal data class CardLink(val from: String, val to: String) {
-    fun json() = JSONObject().put("fromNode",from).put("toNode",to).put("id",UUID.randomUUID().toString())
+internal data class CardLink(val from: String, val to: String, val label: String = "",
+    val id: String = UUID.randomUUID().toString()) {
+    companion object {
+        fun read(e: JSONObject, ids: Map<String,String>? = null): CardLink {
+            fun endpoint(key: String) = e.getString(key).let { ids?.getValue(it) ?: it }
+            return CardLink(endpoint("fromNode"), endpoint("toNode"),
+                if (e.isNull("label")) "" else e.getString("label"),
+                e.optString("id").ifBlank { UUID.randomUUID().toString() })
+        }
+    }
+    fun json() = JSONObject().put("fromNode",from).put("toNode",to).put("id",id).put("label",label)
 }
 
 internal object SpaceBundle {
@@ -166,7 +175,7 @@ internal object SpaceBundle {
             require(used.size == files.size)
             val links = List(edges.length()) { i ->
                 val e = edges.getJSONObject(i)
-                CardLink(ids.getValue(e.getString("fromNode")), ids.getValue(e.getString("toNode")))
+                CardLink.read(e,ids)
             }
             val board = SpaceBoard(id,name.substringBeforeLast('.').take(100),cards,links=links,ink=ink)
             SpacesStore(context).importBoard(board)

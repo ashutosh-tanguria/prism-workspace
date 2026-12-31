@@ -77,6 +77,39 @@ static void checkpoint(Board *b) {
     board_history_push(&b->undo, encode(b->root));
     g_queue_clear_full(&b->redo, g_free);
 }
+static void board_snapshot(W *w, Board *b) {
+    S(key) = F("snapshot:%s", b->d->path);
+    if (!g_object_get_data(G_OBJECT(w),"restore")) {
+        msg(b->d->s, put(key,encode(b->root)) ? "Board snapshot saved • linked files stay in place" : "Snapshot failed");
+        return;
+    }
+    S(saved) = get(key,NULL);
+    J *root = saved ? json_tokener_parse(saved) : NULL;
+    if (!root || !json_object_is_type(field(root,"nodes"),json_type_array) ||
+        !json_object_is_type(field(root,"edges"),json_type_array)) {
+        if (root) json_object_put(root);
+        msg(b->d->s,"No usable snapshot for this Space");
+        return;
+    }
+    if (strlen(encode(b->root))+1 > BOARD_HISTORY_BYTES) {
+        json_object_put(root);
+        msg(b->d->s,"Board exceeds Undo capacity • export a portable copy instead");
+        return;
+    }
+    if (!put(b->d->path,saved)) {
+        json_object_put(root);
+        msg(b->d->s,"Restore failed");
+        return;
+    }
+    checkpoint(b);
+    json_object_put(b->root);
+    b->root = root;
+    b->nodes = field(root,"nodes");
+    b->first = b->item = NULL;
+    board_redraw(b);
+    board_schedule_previews(b);
+    msg(b->d->s,"Snapshot restored • Undo returns to the preceding board");
+}
 static void history(W *w, Board *b) {
     gboolean undo = EQ(gtk_widget_get_tooltip_text(w), "Undo");
     GQueue *q = undo ? &b->undo : &b->redo;
@@ -413,6 +446,14 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
         }
         cairo_stroke(c);
         cairo_restore(c);
+        if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->connect))) {
+            cairo_arc(c,x+cw,y+ch/2,(n==b->first ? 9 : 6)/z,0,2*G_PI);
+            cairo_set_source_rgb(c,.88,.39,.28);
+            cairo_fill_preserve(c);
+            cairo_set_source_rgb(c,1,1,1);
+            cairo_set_line_width(c,2/z);
+            cairo_stroke(c);
+        }
     }
     board_schedule_previews(b);
 }
@@ -422,6 +463,8 @@ static J *hit(Board *b, double x, double y) {
     for (int i = (int)len(b->nodes) - 1; i >= 0; i--) {
         J *n = at(b->nodes, i);
         double a = x - val(n, "x"), c = y - val(n, "y");
+        if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->connect)) && !field(n,"prismInk") &&
+            hypot(a-card_width(n),c-card_height(n)/2)*b->z <= 11) return n;
         if (!field(n, "prismInk") && a >= 0 && c >= 0 && a <= card_width(n) && c <= card_height(n))
             return n;
     }
@@ -602,11 +645,18 @@ static W *board_toggle(W *r, const char *icon, const char *hint, Board *b) {
     return t;
 }
 #include "edge_editor.h"
+static void board_link_mode(W *w, Board *b) {
+    b->first = NULL;
+    board_redraw(b);
+}
 static void board_press(GtkGestureClick *g, int count, double x, double y, Board *b) {
     J *n = hit(b, x, y);
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->connect))) {
-        if (!n)
+        board_redraw(b);
+        if (!n || n == b->first) {
+            b->first = NULL;
             return;
+        }
         if (!b->first) {
             b->first = n;
             msg(b->d->s, "Choose the second card");
@@ -700,8 +750,16 @@ static void links(Board *b, cairo_t *c) {
         x += dx * card_width(from)/2; u -= dx * card_width(to)/2;
         y += dy * card_height(from)/2; v -= dy * card_height(to)/2;
         double bend = CLAMP(hypot(u-x,v-y)*.45,28.,260.);
+        double shift = 0;
+        for (size_t k=0; k<len(edges); k++) {
+            J *other = at(edges,k);
+            if (EQ(str(other,"fromNode"),tid) && EQ(str(other,"toNode"),fid)) {
+                shift = 28;
+                break;
+            }
+        }
         cairo_move_to(c,x,y);
-        cairo_curve_to(c,x+dx*bend,y+dy*bend,u-dx*bend,v-dy*bend,u,v);
+        cairo_curve_to(c,x+dx*bend-dy*shift,y+dy*bend+dx*shift,u-dx*bend-dy*shift,v-dy*bend+dx*shift,u,v);
         cairo_stroke(c);
         cairo_arc(c,x,y,3.5,0,2*G_PI);
         cairo_fill(c);
@@ -709,7 +767,7 @@ static void links(Board *b, cairo_t *c) {
         cairo_line_to(c,u,v);
         cairo_line_to(c,u-10*dx-5*dy,v-10*dy+5*dx);
         cairo_stroke(c);
-        draw_edge_label(c,str(edge,"label"),(x+u)/2,(y+v)/2);
+        draw_edge_label(c,str(edge,"label"),(x+u)/2-dy*shift*.75,(y+v)/2+dx*shift*.75);
     }
 }
 #include "collections.h"
@@ -772,6 +830,9 @@ static void board_open(Shell *s, const char *name) {
     btn(controls, "zoom-in-symbolic", "Zoom in", board_zoom, b);
     btn(controls, "zoom-fit-best-symbolic", "Fit Space", board_zoom, b);
     collection_button(controls,b);
+    btn(controls,"document-save-symbolic","Save or replace local board snapshot",board_snapshot,b);
+    W *restore = btn(controls,"document-revert-symbolic","Restore board snapshot (undoable)",board_snapshot,b);
+    g_object_set_data(G_OBJECT(restore),"restore",b);
     btn(controls,"document-save-as-symbolic","Export Space with linked files",board_bundle,b);
     btn(controls, "view-grid-symbolic", "Toggle minimap", board_map_toggle, b);
     b->map = gtk_drawing_area_new();
@@ -791,6 +852,7 @@ static void board_open(Shell *s, const char *name) {
     ON(hover, "motion", board_hover, b);
     gtk_widget_add_controller(a, hover);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a), paint_board, b, NULL);
+    ON(b->connect,"toggled",board_link_mode,b);
     persist(b);
     GtkGesture *g = gtk_gesture_drag_new();
     ON(g, "drag-begin", drag_begin, b);

@@ -19,7 +19,7 @@ static gboolean edge_edit(Board *b, J *from, J *to) {
         if (!EQ(str(e,"fromNode"),str(from,"id")) || !EQ(str(e,"toNode"),str(to,"id"))) continue;
         W *body = dialog(b->d->s,"Edit connector",380,160);
         W *input = entry("Connector label");
-        gtk_entry_set_max_length(GTK_ENTRY(input),160);
+        gtk_entry_set_max_length(GTK_ENTRY(input),MAX(160,g_utf8_strlen(str(e,"label") ?: "",-1)));
         gtk_editable_set_text(GTK_EDITABLE(input),str(e,"label") ?: "");
         APP(body,input);
         W *actions = box(0,8);

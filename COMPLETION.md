@@ -25,7 +25,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 14 | 0 | 0 |
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 3 |
 | H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 16 | 0 | 1 |
-| I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 21 | 0 | 5 |
+| I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 25 | 0 | 1 |
 | J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 24 | 0 | 0 |
 | K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
 | L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 13 | 0 | 4 |
@@ -35,7 +35,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 294 | 3 | 46 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 298 | 3 | 42 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -236,15 +236,15 @@ Images, videos and folder cards. | In progress | —
 Rich editable notes. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Specific page and slide references. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Direct opening of linked resources. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
-Drag-and-drop imports. | Not implemented | —
+Drag-and-drop imports. | In progress | Existing GTK drop handler links local files at canvas coordinates. External provider coverage pending.
 Multi-selection. | In progress | —
 Nested grouping. | In progress | Collection paths and Shift-drag descendants. Pointer qualification pending.
 Frames and sections. | Not implemented | —
 Layers and locking. | In progress | —
 Resizing. | In progress | ui/canvas.h · card resize work checkpointed. Verify pointer and undo behavior.
-Connection handles. | Not implemented | —
-Curved connectors and arrows. | In progress | Desktop curves, arrows, label editing and removal. Pocket supports straight links. Cross-device label exchange remains open.
-Edge labels. | Not implemented | —
+Connection handles. | In progress | Desktop Connect mode exposes clickable card ports. Manual side selection pending.
+Curved connectors and arrows. | In progress | Desktop curves, arrows, label editing and removal. Pocket draws directed curves and separates reciprocal labels. Exchange unverified.
+Edge labels. | In progress | Directed Pocket and GTK editor, persistent JSON and portable exchange. Round trip pending.
 Drawing and annotations. | In progress | —
 Minimap. | In progress | ui/board_view.h · bounds and miniature view checkpointed. Verify navigation and negative positions.
 Fit-to-content. | In progress | ui/board_view.h · board bounds and fit work checkpointed, interaction unverified.
@@ -252,7 +252,7 @@ Spatial indexing and viewport culling. | In progress | —
 Hierarchical workspaces. | In progress | Pocket parent and child boards. Portable nesting pending.
 Portable workspace bundles. | In progress | GTK and Pocket v1 ZIP import/export, Connect snapshots. Nested references pending. Cross-device behavior unverified.
 Missing-resource relinking. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
-Backup and recovery. | Not implemented | —
+Backup and recovery. | In progress | Desktop snapshot and undoable restore plus portable copies. Automatic recovery pending.
 
 ## J. File management and Spotlight (5) · `ui/browser.h`
 

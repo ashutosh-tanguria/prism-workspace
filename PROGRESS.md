@@ -1,5 +1,9 @@
 # PRISM — Engineering Progress
 
+## Phase I · 31 December 2026
+
+Resumed from 359221f. Directed labels and IDs survive Pocket JSON and portable remapping in code. Repeat Connect in the same direction to edit or remove. Reciprocal links render separately. Desktop adds connector handles and one replaceable SQLite snapshot per board with undoable restore. Existing local drop support recorded. Kotlin and native compilation passed. No device, exchange or restore verification. Continue with creative adjustments and layer locking.
+
 ## Paused · 31 December 2026 · development/prism-integration-1231
 
 Source `6e2f129` includes the outstanding desktop connector editor. Repeating a directed link opens label editing or removal. Recent work also covers PDF certificate and pixel tools, OpenDocument copies, workbook formulas and charts, paired revision recovery, portable boards and Pocket search, scanning and batch operations.

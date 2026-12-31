@@ -87,7 +87,7 @@ internal class SpacesStore(private val context: Context) {
             out.add(SpaceBoard(b.optString("id", UUID.randomUUID().toString()),
                 b.optString("name", "Space"), cards, b.optString("parent", ""),
                 (b.optJSONArray("edges") ?: JSONArray()).let { edges ->
-                    List(edges.length()) { edges.getJSONObject(it).run { CardLink(getString("fromNode"), getString("toNode")) } }
+                    List(edges.length()) { CardLink.read(edges.getJSONObject(it)) }
                 },
                 (b.optJSONArray("ink") ?: JSONArray()).let { ink -> List(ink.length()) { ink.getJSONObject(it) } }))
         }
