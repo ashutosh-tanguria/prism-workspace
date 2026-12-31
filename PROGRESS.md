@@ -1,5 +1,15 @@
 # PRISM — Engineering Progress
 
+## Development paused · Packaged & installed · 1 January 2027 · development/prism-integration-1231
+
+Built and installed checkpoint `d85e5d9` (source unchanged; zero code edits, no feature work, no testing). Development remains **paused**. Repository remains public and experimental; no stable release published.
+
+- **Ubuntu DEB:** `~/Downloads/prism_0.1.0-d85e5d9_amd64.deb` (SHA-256 `79ae422b800085df84dbc5dfeb3c27736f5a43b7e4820bdee2c555045ee2eb1f`). Built with `cargo build --release --locked` and `scripts/package-deb`. Release binary and extracted DEB `/usr/bin/prism` match (`adc7439d1fb4f77c7614176b32ca243e35bc1717d04e806e26f83c45450364a0`).
+- **Laptop install:** User-local binaries (`~/.local/bin/prism`, `prism-sync`, `prism-wireless`, `prism-relay`), official icons (PNG 16–512 + scalable SVG `io.prism.Workspace`), MIME definition, app launchers (`~/.local/share/applications/io.prism.Workspace.desktop`, `io.prism.Sync.desktop`), and desktop shortcut (`~/Desktop/io.prism.Workspace.desktop`, trusted) updated and validated. `~/.local/share/prism/workspace.sqlite` preserved untouched. System-wide `/usr/bin/prism` DEB package upgrade requires interactive `sudo`: run `sudo dpkg -i ~/Downloads/prism_0.1.0-d85e5d9_amd64.deb`.
+- **Android APK:** `~/Downloads/PRISM-Pocket-d85e5d9.apk` (SHA-256 `9697d2d09021b5abd2493e4920c4b1b693e88955b340f035c81da95f6c2fed22`). Built offline (`assembleRelease`, `-Xmx1536m --max-workers=1` to avoid default 768 MiB heap OOM during R8/lint) and signed with the existing v3 identity (cert SHA-256 `6cd0bffdc9cf65e6f9fec1c59f18920f4c001c08b812c4eb29499eb9ebee77de`).
+- **Phone install:** Installed in place (`adb install --no-incremental -r`) on connected device `BDNPHU25IB047518` (`LAVA_LZX419`) without uninstalling or clearing data (`firstInstallTime=2026-12-30 23:59:13` preserved; `lastUpdateTime=2027-01-01 01:38:11`). Pulled APK bytes match staged APK.
+- **Checksums:** `~/Downloads/PRISM-d85e5d9.sha256`, `~/Downloads/prism_0.1.0-d85e5d9_amd64.deb.sha256`, `~/Downloads/PRISM-Pocket-d85e5d9.apk.sha256` (all verified).
+
 ## Phase I stopped by request · 1 January 2027 · development/prism-integration-1231
 
 Stopped after checkpoint `273ba37` on top of `5b9c1d7`. Preserved all prior work and pushed four meaningful checkpoints: `a36fcd9`, `cb65586`, `c404d41` and `273ba37`. No features, builds or tests were run after the stop instruction.
