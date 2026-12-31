@@ -69,6 +69,35 @@ static void pdf_pro_run_crypt(W *w, Doc *d, const char *op) {
 }
 static void pdf_pro_encrypt(W *w, Doc *d) { pdf_pro_run_crypt(w, d, "encrypt"); }
 static void pdf_pro_decrypt(W *w, Doc *d) { pdf_pro_run_crypt(w, d, "decrypt"); }
+#include "redaction_dialog.h"
+
+static void certificate_report(Doc *d, const char *path) {
+    S(report) = NULL;
+    if (!g_file_get_contents(path, &report, NULL, NULL)) return;
+    g_unlink(path);
+    S(text) = g_utf8_make_valid(report, -1);
+    W *panel = dialog(d->s, "Poppler certificate report", 720, 480);
+    APP(panel, label("Check signature coverage and certificate trust separately. Online OCSP checks are off."));
+    W *view = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(view)), text, -1);
+    APP(panel, scroll(view));
+}
+static void certificate_query(W *w, Doc *d) {
+    S(path) = scratch("txt");
+    const char *op = g_object_get_data(G_OBJECT(w), "op");
+    job(d->s, d, op, path, (char *[]){d->pdf, NULL}, certificate_report);
+    gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(w)));
+}
+static void certificate_sign(W *w, Doc *d) {
+    W *b = gtk_widget_get_parent(w);
+    W *name = g_object_get_data(G_OBJECT(b), "certificate");
+    W *out = g_object_get_data(G_OBJECT(b), "out");
+    if (!*TXT(name) || !*TXT(out)) { gtk_widget_grab_focus(*TXT(name) ? out : name); return; }
+    job(d->s, NULL, "pdf-sign", TXT(out), (char *[]){d->pdf, (char *)TXT(name), NULL}, NULL);
+    gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(w)));
+}
 static void pdf_pro_open(W *w, Doc *d) {
     (void)w;
     if (!d->pdf) return;
@@ -118,4 +147,15 @@ static void pdf_pro_open(W *w, Doc *d) {
     g_object_set_data(G_OBJECT(prow), "out", out);
     btn(prow, NULL, "Encrypt PDF (AES-256)", pdf_pro_encrypt, d);
     btn(prow, NULL, "Unlock PDF", pdf_pro_decrypt, d);
+    APP(b, cl(label("Certificates · Poppler"), "section"));
+    W *cert = entry("Certificate nickname from the configured store");
+    APP(b, cert);
+    g_object_set_data(G_OBJECT(b), "certificate", cert);
+    W *queries = box(0, 6); APP(b, queries);
+    W *list = btn(queries, NULL, "List certificates", certificate_query, d);
+    W *verify = btn(queries, NULL, "Verify signatures", certificate_query, d);
+    g_object_set_data(G_OBJECT(list), "op", "pdf-certificates");
+    g_object_set_data(G_OBJECT(verify), "op", "pdf-verify");
+    btn(b, NULL, "Sign new copy with certificate (CAdES)", certificate_sign, d);
+    btn(b, NULL, "Remove pixels on current page…", redaction_start, d);
 }

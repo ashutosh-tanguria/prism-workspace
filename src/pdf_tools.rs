@@ -240,3 +240,50 @@ pub fn unlock(src: &str, staged: &Path, secret_file: &str) -> Result<()> {
         json!({"password": password.trim_end_matches(['\r','\n']), "decrypt": ""}),
     )
 }
+
+/// Delegate to Poppler's configured certificate store. Never request a PIN on argv.
+pub fn sign(src: &str, staged: &Path, nickname: &str) -> Result<()> {
+    if nickname.is_empty() || nickname.len() > 512 || nickname.chars().any(char::is_control) {
+        return Err("Enter a certificate nickname".into());
+    }
+    run(Command::new("pdfsig")
+        .args([
+            "-add-signature",
+            "-etsi",
+            "-digest",
+            "SHA256",
+            "-nick",
+            nickname,
+            src,
+        ])
+        .arg(staged)
+        .stdin(std::process::Stdio::null()))?;
+    if fs::metadata(staged)?.len() == 0 {
+        return Err("Signing did not produce a document".into());
+    }
+    Ok(())
+}
+
+pub fn report(src: &str, staged: &Path, list: bool) -> Result<()> {
+    let mut command = Command::new("pdfsig");
+    if list {
+        command.arg("-list-nicks");
+    } else {
+        command.args(["-no-ocsp", src]);
+    }
+    let status = command
+        .stdin(std::process::Stdio::null())
+        .stdout(File::create(staged)?)
+        .status()?;
+    let size = fs::metadata(staged)?.len();
+    if size == 0 || size > 1 << 20 {
+        return Err("Certificate report unavailable or too large".into());
+    }
+    if !status.success() {
+        writeln!(
+            fs::OpenOptions::new().append(true).open(staged)?,
+            "\nPoppler exited with {status}. Do not assume a valid signature."
+        )?;
+    }
+    Ok(())
+}

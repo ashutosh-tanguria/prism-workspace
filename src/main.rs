@@ -97,6 +97,20 @@ fn worker(a: &[String]) -> Result<()> {
     match op {
         "format-json" | "csv-json" | "json-csv" => prism::data(op, &file, &staged)?,
         "bundle" => bundle::pack(&a[2..], &staged)?,
+        "redact-preview" => {
+            let page = arg.parse::<u32>()?.to_string();
+            if native(&["pdf-native".into(), out.into(), src.into(), page, "1600".into()], false) != 0 {
+                return Err("Cannot render the redaction preview".into());
+            }
+        }
+        "redact-pixels" => {
+            let regions = a.get(4).ok_or("Select at least one region")?;
+            if native(&[op.into(), out.into(), src.into(), arg.into(), regions.clone()], false) != 0 {
+                return Err("Redaction failed or page changed. Reopen the preview.".into());
+            }
+        }
+        "pdf-sign" => pdf_tools::sign(src, &staged, a.get(3).ok_or("Choose a signing certificate")?)?,
+        "pdf-verify" | "pdf-certificates" => pdf_tools::report(src, &staged, op == "pdf-certificates")?,
         "annotated-pdf" => {
             let original = a.get(3).map_or(a[2].as_str(), String::as_str);
             if native(&[op.into(), out.into(), src.into(), original.into()], false) != 0 {

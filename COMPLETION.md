@@ -20,7 +20,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
 | F. PRISM Sheets | 18 | 11.11% | 11.11% | 2 | 0 | 13 | 0 | 3 |
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 3 |
-| H. PDF Studio Pro | 19 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 4 |
+| H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 16 | 0 | 1 |
 | I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 19 | 0 | 7 |
 | J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 6 |
 | K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
@@ -31,7 +31,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **3.86%** | **3.51%** | 15 | 4 | 278 | 3 | 66 |
+| **Weighted overall** | **366** | **4.49%** | **3.51%** | 15 | 6 | 279 | 3 | 63 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -208,16 +208,16 @@ Replace, rotate and crop. | In progress | qpdf page rotation and selective CropB
 Resize and compression. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Text and image overlays. | In progress | —
 Watermarks and backgrounds. | In progress | —
-Page numbering. | In progress | Desktop position and prefix export, unverified.
+Page numbering. | Implemented but unverified | Desktop position and prefix export, unverified.
 Metadata and bookmarks. | In progress | Desktop Info and Pocket metadata and bookmark editing, unverified.
 Links. | Not implemented | —
 Password protection. | In progress | Desktop qpdf and Pocket PDFBox AES-256. Interoperability and security review outstanding.
 Forms and form filling. | In progress | Pocket AcroForm text, choices and buttons. XFA excluded. Unverified.
 Offline OCR where supported. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
-Print. | Not implemented | —
+Print. | Implemented but unverified | GTK print dialog for the source PDF. Local ink must be exported first.
 Visual signatures. | In progress | —
-Certificate signing and validation where supported. | Not implemented | —
-Verified secure redaction. | Not implemented | —
+Certificate signing and validation where supported. | In progress | Poppler CAdES signing and offline reports wired. NSS database unavailable here. Credentialed workflow unverified.
+Verified secure redaction. | In progress | Pixel removal with image-only reconstruction for selected regions on one page. Security qualification pending.
 
 ## I. Spaces 2.0 (6) · `ui/canvas.h`
 
@@ -490,4 +490,4 @@ GitHub Releases. | Not implemented | —
 Beginner-friendly contribution opportunities. | Not implemented | —
 
 ### Functional integration addendum
-The weighted 366-row baseline stays at 3.86% implemented and 3.51% accepted. Subsequent additions are tracked separately and receive no new acceptance credit from compilation. Desktop sheet shifts, home changes, platform contracts, watermark, numbering, Info metadata and AES-256 export/unlock are implemented but unverified end to end. Certificate workflows, secure redaction qualification, broader fidelity, WAN, motion, performance, accessibility, distribution and earlier open requirements remain in scope.
+The weighted 366-row snapshot is 4.49% implemented and 3.51% accepted. Subsequent additions are tracked separately and receive no new acceptance credit from compilation. Desktop sheet shifts, home changes, platform contracts, watermark, numbering, Info metadata and AES-256 export/unlock are implemented but unverified end to end. Certificate workflows, secure redaction qualification, broader fidelity, WAN, motion, performance, accessibility, distribution and earlier open requirements remain in scope.

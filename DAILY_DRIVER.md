@@ -107,3 +107,5 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 Historical daily-only counts and installed artifacts apply to the previous build. The new Desktop Studio and sheet changes are development source, unverified in the UI. No new installation or device verification.
 
 Pocket integration is compile-checked only. Use Home or Tools to enter the scanner and PDF Studio. Search opens matching Notebook, Spaces, scans and reader targets. Files manages local imports and restore. Connect supplies the existing paired library for queued copies. No new device, LAN, WAN or offline acceptance evidence.
+
+Desktop output now includes direct printing without local ink, offline signature reports and a separate pixel removal workflow. End-to-end printing, certificate trust and redaction security remain unverified. Use an exported marked PDF when printing annotations.

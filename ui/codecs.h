@@ -56,9 +56,11 @@ static int unpack(char **v) {
 }
 static int index_dir(const char *, gboolean);
 #include "pdf_worker.h"
+#include "redaction.h"
 #include "pdf_words.h"
 static int annotated_pdf(const char *, const char *, const char *);
 int codec(int argc, char **v) {
+    if (argc == 5 && !strcmp(v[0], "redact-pixels")) return redact_pixels(v[1], v[2], v[3], v[4]);
     if (argc == 4 && !strcmp(v[0], "annotated-pdf")) return annotated_pdf(v[1],v[2],v[3]);
     if (argc == 5 && !strcmp(v[0], "pdf-words")) return pdf_words_native(v[2], v[1], atoi(v[3]), atoi(v[4]));
     if ((argc == 3 || argc == 5) && !strcmp(v[0], "pdf-native")) return pdf_convert_native(argc,v);

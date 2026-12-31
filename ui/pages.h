@@ -43,6 +43,31 @@ static void mini_ready(Doc *d, const char *p) {
     }
     g_unlink(p);
 }
+static void print_pdf_done(GObject *source, GAsyncResult *result, gpointer data) {
+    GWeakRef *parent = data;
+    g_autoptr(GObject) window = g_weak_ref_get(parent);
+    g_autoptr(GError) error = NULL;
+    if (!gtk_print_dialog_print_file_finish(GTK_PRINT_DIALOG(source), result, &error)
+        && window && error && !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)
+        && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        GtkAlertDialog *alert = gtk_alert_dialog_new("Printing failed");
+        gtk_alert_dialog_set_detail(alert, error->message);
+        gtk_alert_dialog_show(alert, GTK_WINDOW(window));
+        g_object_unref(alert);
+    }
+    g_weak_ref_clear(parent);
+    g_free(parent);
+}
+static void print_pdf(W *w, Doc *d) {
+    if (!d->pdf) return;
+    g_autoptr(GFile) file = g_file_new_for_path(d->pdf);
+    GtkPrintDialog *print = gtk_print_dialog_new();
+    GWeakRef *parent = g_new0(GWeakRef, 1);
+    g_weak_ref_init(parent, d->s->win);
+    gtk_print_dialog_print_file(print, GTK_WINDOW(d->s->win), NULL, file, NULL, print_pdf_done, parent);
+    g_object_unref(print);
+}
+
 static void pages_batch(Doc *d, int start);
 static void pages_batch_button(W *w, Doc *d) {
     int start=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"start"));
@@ -105,6 +130,7 @@ static void pages_batch(Doc *d, int start) {
     btn(d->strip, NULL, "Export checked pages", page_export, d);
     W *marked = btn(d->strip,NULL,"Export PDF with ink",export_marked,d);
     gtk_widget_set_tooltip_text(marked,"All pages · flatten visible annotations into a new PDF. Links, forms and signatures are not preserved.");
+    btn(d->strip, NULL, "Print PDF without local ink…", print_pdf, d);
     btn(d->strip,NULL,"PDF Studio Pro…",pdf_pro_open,d);
     if (EQ(d->kind,"Office")) btn(d->strip,NULL,"Export entire preview PDF",pages_all,d);
 }
