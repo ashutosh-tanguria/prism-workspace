@@ -144,6 +144,9 @@ class Pocket:ComponentActivity(){
         }
         LaunchedEffect(paired,cycle) {
             if (paired) {
+                // Re-register after app updates or OS job cleanup so periodic sync
+                // remains available without re-pairing.
+                wireless.ensureScheduled()
                 library=withContext(Dispatchers.IO) { wireless.files() }
                 syncing=true
                 try {
@@ -212,6 +215,14 @@ class Pocket:ComponentActivity(){
             photo.getPixels(pixels,0,photo.width,0,0,photo.width,photo.height)
             invitation=MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(photo.width,photo.height,pixels)))).text
         }}
+        // Persist the visible page as soon as navigation occurs, without waiting
+        // for a render to finish, so sync/handoff never sends a stale page.
+        LaunchedEffect(uri, page, pages) {
+            val u = uri
+            if (u != null && pages > 0) {
+                prefs.edit().putInt("reader.page.$u", page.coerceIn(0, pages - 1)).apply()
+            }
+        }
         LaunchedEffect(uri,page){
             val u=uri?:return@LaunchedEffect
             val requestedPage=page
@@ -299,7 +310,11 @@ class Pocket:ComponentActivity(){
                 }
             }
             PureReader(uri.toString(), filename, bitmap, page, pages, prefs,
-                turn = { if(it!=page) bitmap=null; page = it }, exit = { pure = false })
+                turn = { next ->
+                    if (next != page) bitmap = null
+                    page = next
+                    uri?.let { target -> prefs.edit().putInt("reader.page.$target", next).apply() }
+                }, exit = { pure = false })
             return
         }
         Scaffold(bottomBar={

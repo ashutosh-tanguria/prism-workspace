@@ -47,8 +47,14 @@ internal fun ContinuousPdf(
                 }?.index ?: state.firstVisibleItemIndex.coerceIn(0, pages - 1)
             }
         }
+        var touched by remember { mutableStateOf(false) }
         LaunchedEffect(current, state.isScrollInProgress) {
-            if (!state.isScrollInProgress) rememberPage(current)
+            if (state.isScrollInProgress) {
+                touched = true
+            } else if (touched) {
+                touched = false
+                rememberPage(current)
+            }
         }
         Column(modifier.padding(horizontal = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

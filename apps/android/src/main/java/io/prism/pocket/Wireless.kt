@@ -131,6 +131,14 @@ internal class Wireless(private val context: Context) {
     val scheduled get() = scheduler.getPendingJob(39471)!=null
     fun files() = library.walkTopDown().filter { it.isFile && !it.name.startsWith('.') }.sortedBy { it.path }.toList()
 
+    fun ensureScheduled() {
+        if (code.isEmpty() || scheduled) return
+        runCatching {
+            scheduler.schedule(JobInfo.Builder(39471,ComponentName(context,WirelessJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000L).build())
+        }
+    }
+
     fun pair(value: String) {
         val parts = value.trim().split('|')
         require(parts.size==5 && parts[0]=="PS3" && parts.slice(2..3).all { it.matches(Regex("[a-f0-9]{64}")) })
@@ -139,10 +147,7 @@ internal class Wireless(private val context: Context) {
         val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         check(config.edit().putString("peer",value.trim()).putString("client",key.hex()).commit())
         // An OS scheduling restriction must never invalidate a saved credential.
-        runCatching {
-            scheduler.schedule(JobInfo.Builder(39471,ComponentName(context,WirelessJob::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000L).build())
-        }
+        ensureScheduled()
     }
 
     fun forget() {
