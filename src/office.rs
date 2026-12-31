@@ -296,3 +296,25 @@ mod write;
 pub use write::export;
 mod odf;
 pub use odf::export as export_odf;
+
+// GTK v1 predates typed integer fields and serializes ordinals as 1.0, 2.0, etc.
+// Only canonicalize exact decimal integers. Never round fractional geometry.
+fn read_project(input: &Path) -> Result<Value> {
+    fn canonicalize(v: &mut Value) {
+        match v {
+            Value::Array(a) => a.iter_mut().for_each(canonicalize),
+            Value::Object(m) => m.values_mut().for_each(canonicalize),
+            Value::Number(n) if n.is_f64() => {
+                if let Some(raw) = n.as_str().strip_suffix(".0")
+                    && let Ok(i) = raw.parse::<i64>()
+                {
+                    *v = i.into();
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut root = serde_json::from_reader(File::open(input)?)?;
+    canonicalize(&mut root);
+    Ok(root)
+}

@@ -111,3 +111,5 @@ Pocket integration is compile-checked only. Use Home or Tools to enter the scann
 Desktop output now includes direct printing without local ink, offline signature reports and a separate pixel removal workflow. End-to-end printing, certificate trust and redaction security remain unverified. Use an exported marked PDF when printing annotations.
 
 Desktop OpenDocument editing and export now support explicit content-only copies. Compatibility preview and source retention remain necessary for layout-sensitive documents.
+
+Desktop Sheets now supports references such as =SUM('Actual cost'!A1:A8), explicit Rename, and Freeze at the selected cell. Filters temporarily suspend frozen rows. UI verification is deferred.

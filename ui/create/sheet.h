@@ -22,8 +22,8 @@ static void sheet_extent(J *p, int *cols, int *rows) {
         }
     }
 }
-static int sheet_draw(cairo_t *c, J *p, int w, int h, int paper, int part) {
-    g_auto(SheetBatch) batch = {.remaining = 1048576};
+static int sheet_draw(cairo_t *c, J *pages, J *p, int w, int h, int paper, int part) {
+    g_auto(SheetBatch) batch = {.remaining = 1048576, .pages = pages};
     int cols, rows;
     sheet_extent(p, &cols, &rows);
     int across = (cols + 7) / 8, left = part % across * 8, top = part / across * 20;
@@ -52,8 +52,8 @@ static int sheet_draw(cairo_t *c, J *p, int w, int h, int paper, int part) {
     }
     return across * ((rows + 19) / 20);
 }
-static gboolean sheet_csv(J *p, const char *path) {
-    g_auto(SheetBatch) batch = {.remaining = 1048576};
+static gboolean sheet_csv_book(J *pages, J *p, const char *path) {
+    g_auto(SheetBatch) batch = {.remaining = 1048576, .pages = pages};
     int cols, rows;
     sheet_extent(p, &cols, &rows);
     if ((gint64)cols * rows > 2000000) return FALSE;
@@ -78,18 +78,26 @@ static gboolean sheet_csv(J *p, const char *path) {
     return o && g_output_stream_write_all(G_OUTPUT_STREAM(o), t->str, t->len, NULL, NULL, NULL) &&
            g_output_stream_close(G_OUTPUT_STREAM(o), NULL, NULL);
 }
+static G_GNUC_UNUSED gboolean sheet_csv(J *p, const char *path) {
+    return sheet_csv_book(NULL, p, path);
+}
 static void studio_schedule_save(Studio *s);
 static void remember_state(Studio *s);
 enum { CELL_W = 124, CELL_H = 34, ROW_LABEL = 78 };
 typedef struct {
     int x, y, ax, ay;
+    J *pages;
     W *address, *type, *filter, *apply;
     int matches, rows[8192];
     GtkAdjustment *left, *top;
     gboolean edited;
     guint generation;
 } SheetView;
-static SheetView *sheet_view(Studio *s) { return g_object_get_data(G_OBJECT(s->grid), "viewport"); }
+static SheetView *sheet_view(Studio *s) {
+    SheetView *v = g_object_get_data(G_OBJECT(s->grid), "viewport");
+    v->pages = s->pages;
+    return v;
+}
 static int sheet_row(SheetView *v, int y) { return v->matches && y >= 0 && y < v->matches ? v->rows[y] : y; }
 static void sheet_unfilter(Studio *s) {
     SheetView *v = sheet_view(s);
@@ -121,6 +129,35 @@ static void sheet_refresh(Studio *s) {
     gtk_widget_queue_draw(s->grid);
     s->loading = loading;
 }
+// Keep a scrolling cell visible even when an imported pane is larger than this window.
+static int sheet_frozen(Studio *s, gboolean columns) {
+    SheetView *v = sheet_view(s);
+    if (!columns && v->matches) return 0;
+    int visible = columns ? (gtk_widget_get_width(s->grid) - ROW_LABEL) / CELL_W
+                          : gtk_widget_get_height(s->grid) / CELL_H - 1;
+    return CLAMP(integer(s->p,columns ? "frozenCols" : "frozenRows"),0,MAX(0,visible-1));
+}
+static int sheet_visible_index(int slot, int offset, int frozen) {
+    return slot < frozen ? slot : offset + slot;
+}
+static void sheet_reveal(GtkAdjustment *scroll, int index, int visible, int frozen) {
+    if (index < frozen) return;
+    int offset = gtk_adjustment_get_value(scroll);
+    if (index < offset+frozen) gtk_adjustment_set_value(scroll,index-frozen);
+    else if (index >= offset+visible) gtk_adjustment_set_value(scroll,index-visible+1);
+}
+static void sheet_freeze(W *w, Studio *s) {
+    SheetView *v = sheet_view(s);
+    if (v->matches) { msg(s->d->s,"Show all rows before freezing panes"); return; }
+    remember_state(s);
+    gboolean clear = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"clear"));
+    setj(s->p,"frozenCols",json_object_new_int(clear ? 0 : v->x));
+    setj(s->p,"frozenRows",json_object_new_int(clear ? 0 : v->y));
+    gtk_adjustment_set_value(v->left,0);
+    gtk_adjustment_set_value(v->top,0);
+    gtk_widget_queue_draw(s->grid);
+    studio_schedule_save(s);
+}
 static void sheet_select(Studio *s, int x, int y, gboolean extend) {
     SheetView *v = sheet_view(s);
     v->x = CLAMP(x, 0, SHEET_COLS - 1);
@@ -128,10 +165,8 @@ static void sheet_select(Studio *s, int x, int y, gboolean extend) {
     if (!extend) { v->ax = v->x; v->ay = v->y; }
     int cols = MAX(1, (gtk_widget_get_width(s->grid) - ROW_LABEL) / CELL_W);
     int rows = MAX(1, gtk_widget_get_height(s->grid) / CELL_H - 1);
-    gtk_adjustment_clamp_page(v->left, v->x, v->x + 1);
-    gtk_adjustment_clamp_page(v->top, v->y, v->y + 1);
-    if (gtk_adjustment_get_value(v->left) + cols <= v->x) gtk_adjustment_set_value(v->left, v->x - cols + 1);
-    if (gtk_adjustment_get_value(v->top) + rows <= v->y) gtk_adjustment_set_value(v->top, v->y - rows + 1);
+    sheet_reveal(v->left,v->x,cols,sheet_frozen(s,TRUE));
+    sheet_reveal(v->top,v->y,rows,sheet_frozen(s,FALSE));
     sheet_refresh(s);
 }
 static void sheet_resize(W *grid, int w, int h, Studio *s) {
@@ -141,17 +176,19 @@ static void sheet_resize(W *grid, int w, int h, Studio *s) {
     if (v->matches) gtk_adjustment_set_upper(v->top, MAX(v->matches, h / CELL_H - 1));
 }
 static void sheet_paint(GtkDrawingArea *area, cairo_t *c, int w, int h, gpointer data) {
-    g_auto(SheetBatch) batch = {.remaining = 262144};
     Studio *s = data;
+    g_auto(SheetBatch) batch = {.remaining = 262144, .pages = s->pages};
     SheetView *v = sheet_view(s);
     int left = gtk_adjustment_get_value(v->left), top = gtk_adjustment_get_value(v->top);
     int paper = integer(s->p, "paper");
+    int fixed_x = sheet_frozen(s,TRUE), fixed_y = sheet_frozen(s,FALSE);
     color(c, fills[paper]);
     cairo_paint(c);
     cairo_set_line_width(c, 1);
     for (int y = -1; (y + 1) * CELL_H < h && top + y < (v->matches ?: SHEET_ROWS); y++)
         for (int x = -1; ROW_LABEL + x * CELL_W < w && left + x < SHEET_COLS; x++) {
-            int col = left + x, visual = top + y, row = sheet_row(v, visual);
+            int col = sheet_visible_index(x,left,fixed_x);
+            int visual = sheet_visible_index(y,top,fixed_y), row = sheet_row(v, visual);
             int px = x < 0 ? 0 : ROW_LABEL + x * CELL_W, py = (y + 1) * CELL_H;
             int width = x < 0 ? ROW_LABEL : CELL_W;
             gboolean header = x < 0 || y < 0;
@@ -165,6 +202,12 @@ static void sheet_paint(GtkDrawingArea *area, cairo_t *c, int w, int h, gpointer
             if (selected || header) {
                 cairo_set_source_rgba(c, .42, .48, .78, selected ? .22 : .09);
                 cairo_paint(c);
+            }
+            if ((fixed_x && x == fixed_x) || (fixed_y && y == fixed_y)) {
+                color(c,tones[paper]);
+                if (fixed_x && x == fixed_x) cairo_rectangle(c,px,py,2,CELL_H);
+                if (fixed_y && y == fixed_y) cairo_rectangle(c,px,py,width,2);
+                cairo_fill(c);
             }
             cairo_set_source_rgba(c, .5, .5, .55, .27);
             cairo_rectangle(c, px + .5, py + .5, width, CELL_H);
@@ -187,8 +230,8 @@ static void sheet_paint(GtkDrawingArea *area, cairo_t *c, int w, int h, gpointer
 static void sheet_click(GtkGestureClick *click, int n, double x, double y, Studio *s) {
     if (x < ROW_LABEL || y < CELL_H) return;
     SheetView *v = sheet_view(s);
-    sheet_select(s, (int)gtk_adjustment_get_value(v->left) + (x - ROW_LABEL) / CELL_W,
-                 (int)gtk_adjustment_get_value(v->top) + y / CELL_H - 1,
+    sheet_select(s, sheet_visible_index((x-ROW_LABEL)/CELL_W,gtk_adjustment_get_value(v->left),sheet_frozen(s,TRUE)),
+                 sheet_visible_index(y/CELL_H-1,gtk_adjustment_get_value(v->top),sheet_frozen(s,FALSE)),
                  gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(click)) & GDK_SHIFT_MASK);
     gtk_widget_grab_focus(n == 2 ? s->formula : s->grid);
 }
@@ -301,8 +344,17 @@ static gboolean sheet_key_press(GtkEventControllerKey *ctrl, guint key, guint co
 }
 static void sheet_rename(W *w, Studio *s) {
     if (s->loading) return;
-    if (!s->timer) remember_state(s);
-    setj(s->p, "body", js(TXT(w)));
+    const char *name = TXT(s->sheet_name);
+    if (EQ(str(s->p,"body"),name)) return;
+    int existing = sheet_lookup(s->pages,name);
+    if (!*name || strlen(name) > 128 || strpbrk(name,"[]*/?:\\") || existing == -2 ||
+        (existing >= 0 && existing != s->index) ||
+        !sheet_change(s,(SheetChange){.sheet = s->index, .rename = name})) {
+        msg(s->d->s,"Use a unique sheet name and check formulas before renaming");
+        gtk_editable_set_text(GTK_EDITABLE(s->sheet_name),str(s->p,"body"));
+        return;
+    }
+    sheet_refresh(s);
     studio_schedule_save(s);
 }
 static W *sheet_ui(Studio *s) {
@@ -313,17 +365,21 @@ static W *sheet_ui(Studio *s) {
     g_object_set_data_full(G_OBJECT(g), "viewport", v, g_free);
     APP(bar, s->sheet_name = entry("Sheet name"));
     gtk_entry_set_max_length(GTK_ENTRY(s->sheet_name), 128);
-    ON(s->sheet_name, "changed", sheet_rename, s);
+    ON(s->sheet_name, "activate", sheet_rename, s);
+    btn(bar, NULL, "Rename", sheet_rename, s);
     APP(bar, v->address = entry("A1"));
     gtk_editable_set_width_chars(GTK_EDITABLE(v->address), 10);
     gtk_editable_set_max_width_chars(GTK_EDITABLE(v->address), 10);
     gtk_widget_set_tooltip_text(v->address, "Jump to cell · A1 to XFD1048576");
     ON(v->address, "activate", sheet_jump, s);
     APP(bar, v->type = cl(label("auto"), "muted"));
-    APP(bar, wide(s->formula = entry("Type a value or =SUM(A1:A8) · prefix text with '")));
+    APP(bar, wide(s->formula = entry("Try =SUM(Sheet1!A1:A8) · prefix text with '")));
     ON(s->formula, "changed", sheet_edit, s);
     ON(s->formula, "activate", sheet_enter, s);
-    APP(b, sheet_toolbar(s));
+    W *tools = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(tools),GTK_POLICY_AUTOMATIC,GTK_POLICY_NEVER);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(tools),sheet_toolbar(s));
+    APP(b, tools);
     W *row = box(0, 2);
     APP(b, grow(row));
     APP(row, wide(g));

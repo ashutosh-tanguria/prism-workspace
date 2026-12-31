@@ -420,7 +420,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     if input.metadata()?.len() > 32 << 20 {
         return Err("Project too large".into());
     }
-    let root: Value = serde_json::from_reader(File::open(input)?)?;
+    let root = super::read_project(input)?;
     let pages = root["pages"].as_array().ok_or("Missing pages")?;
     if root["prism"] != 1 || !(1..=100).contains(&pages.len()) {
         return Err("Expected PRISM v1".into());

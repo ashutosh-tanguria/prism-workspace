@@ -6,7 +6,7 @@ static gboolean sheet_range_ok(SheetView *v) {
 }
 static char *sheet_tsv(J *p, SheetView *v) {
     if (!sheet_range_ok(v)) return NULL;
-    g_auto(SheetBatch) batch = {.remaining = 1048576};
+    g_auto(SheetBatch) batch = {.remaining = 1048576, .pages = v->pages};
     g_autoptr(GString) out = g_string_new(NULL);
     for (int y = MIN(v->y, v->ay); y <= MAX(v->y, v->ay); y++) {
         if (y != MIN(v->y, v->ay)) g_string_append_c(out, '\n');

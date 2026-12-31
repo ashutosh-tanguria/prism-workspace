@@ -221,6 +221,20 @@ static void page_command(W *w, Studio *s) {
         step_page(s, EQ(cmd, "Next") ? 1 : -1);
         return;
     }
+    if (s->kind == SHEET) {
+        if (EQ(cmd,"Remove page") && sheet_referenced(s)) {
+            msg(s->d->s,"Other sheets reference this sheet. Update those formulas before deleting it.");
+            return;
+        }
+        // Stabilize implicit titles before reordering or removing sheets.
+        for (int j = 0; j < n; j++) {
+            J *page = at(a,j);
+            if (!*str(page,"body")) {
+                S(name) = F("Sheet%d",j+1);
+                setj(page,"body",js(name));
+            }
+        }
+    }
     remember_state(s);
     if (EQ(cmd, "New page") || EQ(cmd, "Duplicate")) {
         if (EQ(cmd, "Duplicate") &&
@@ -234,6 +248,12 @@ static void page_command(W *w, Studio *s) {
         }
         J *p = EQ(cmd, "Duplicate") ? json_tokener_parse(encode(s->p))
                                     : new_page("", integer(s->p, "paper"));
+        if (s->kind == SHEET) {
+            char title[32];
+            int suffix = n + 1;
+            do { g_snprintf(title,sizeof title,"Sheet%d",suffix++); } while (sheet_lookup(a,title) != -1);
+            setj(p,"body",js(title));
+        }
         if (s->kind == SHEET && integer(s->p, "date1904"))
             setj(p, "date1904", json_object_new_int(1));
         if (s->kind == SLIDES && EQ(cmd, "New page")) {
@@ -301,7 +321,7 @@ static void export_click(W *w, Studio *s) {
         dismiss(w);
         return;
     }
-    gboolean ok = type == 5 ? sheet_csv(s->p, p) : author_export(s->root, s->index, type, p);
+    gboolean ok = type == 5 ? sheet_csv_book(s->pages, s->p, p) : author_export(s->root, s->index, type, p);
     if (!ok) {
         gtk_label_set_text(GTK_LABEL(NEXT(NEXT(CHILD(b)))),
                            "Cannot write • choose a new, writable destination");
@@ -320,7 +340,7 @@ static void studio_export(W *w, Studio *s) {
                              s->kind == SHEET ? "CSV  ·  Current sheet values" :
                              s->kind == DOCUMENT ? "DOCX  ·  Text, headings and inline pictures" :
                              s->kind == SLIDES ? "PPTX  ·  Layouts, objects and notes" : NULL,
-                             s->kind == SHEET ? "XLSX  ·  Cells and local formulas" :
+                             s->kind == SHEET ? "XLSX  ·  Cells and workbook formulas" :
                              s->kind == DOCUMENT ? "ODT · Text and headings only" :
                              s->kind == SLIDES ? "ODP · Text and notes only" : NULL,
                              s->kind == SHEET ? "ODS · Values and local formulas only" : NULL,

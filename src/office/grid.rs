@@ -140,6 +140,20 @@ fn shared_formulas<'a>(sheet: Node<'a, '_>) -> Result<BTreeMap<u32, SharedFormul
 }
 
 pub(super) fn read(p: &mut Value, n: Node, shared: &[String], styles: &[u8]) -> Result<()> {
+    if let Some(pane) = n.descendants().find(|x| {
+        named(*x, "pane") && matches!(x.attribute("state"), Some("frozen" | "frozenSplit"))
+    }) {
+        for (attr, key, limit) in [
+            ("xSplit", "frozenCols", COLS),
+            ("ySplit", "frozenRows", ROWS),
+        ] {
+            let value = pane.attribute(attr).unwrap_or("0").parse::<f64>()?;
+            if !(0.0..limit as f64).contains(&value) || value.fract() != 0.0 {
+                return Err("Invalid frozen pane".into());
+            }
+            p[key] = (value as usize).into();
+        }
+    }
     let groups = shared_formulas(n)?;
     let mut types = json!({});
     let mut remaining = 24usize << 20;
@@ -250,7 +264,68 @@ pub(super) fn local_formula(f: &str) -> bool {
     }
     true
 }
-pub(super) fn rows(p: &Value) -> Result<String> {
+// Only permit qualifiers resolving to worksheets in this workbook. Keep external
+// books, DDE and unfamiliar functions out of executable export expressions.
+fn workbook_formula(raw: &str, names: &std::collections::HashSet<String>) -> bool {
+    if !raw.contains('!') {
+        return local_formula(raw);
+    }
+    let mut reduced = String::new();
+    let mut rest = raw;
+    while !rest.is_empty() {
+        let (name, tail) = if rest.starts_with('\'') {
+            let mut chars = rest[1..].chars();
+            let mut name = String::new();
+            loop {
+                match chars.next() {
+                    None => return false,
+                    Some('\'') if chars.as_str().starts_with('\'') => {
+                        chars.next();
+                        name.push('\'');
+                    }
+                    Some('\'') => break,
+                    Some(c) => name.push(c),
+                }
+            }
+            (name, chars.as_str())
+        } else {
+            let n: usize = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+                .map(char::len_utf8)
+                .sum();
+            if n == 0 {
+                let c = rest.chars().next().unwrap();
+                reduced.push(c);
+                rest = &rest[c.len_utf8()..];
+                continue;
+            }
+            (rest[..n].to_owned(), &rest[n..])
+        };
+        if let Some(after) = tail.strip_prefix('!') {
+            if !names.contains(&name.to_lowercase()) {
+                return false;
+            }
+            let len = after
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'$')
+                .count();
+            if coordinates(&after[..len].replace('$', "").to_ascii_uppercase()).is_none() {
+                return false;
+            }
+            rest = after;
+        } else {
+            if rest.starts_with('\'') {
+                return false;
+            }
+            reduced += &name;
+            rest = tail;
+        }
+    }
+    local_formula(&reduced)
+}
+
+pub(super) fn rows(p: &Value, names: &std::collections::HashSet<String>) -> Result<String> {
     use super::write::escape;
     let cells = p["cells"].as_object().ok_or("Expected cells")?;
     if cells.len() > MAX_CELLS {
@@ -307,7 +382,11 @@ pub(super) fn rows(p: &Value) -> Result<String> {
         let style = p["cellStyles"][key].as_u64().unwrap_or_default();
         let value = escape(raw)?;
         let body = match kind {
-            "formula" if raw.strip_prefix('=').is_some_and(local_formula) => {
+            "formula"
+                if raw
+                    .strip_prefix('=')
+                    .is_some_and(|f| workbook_formula(f, names)) =>
+            {
                 format!(r#"<c r="{key}" s="{style}"><f>{}</f></c>"#, &value[1..])
             }
             "number" if number(raw) => format!(r#"<c r="{key}" s="{style}"><v>{value}</v></c>"#),

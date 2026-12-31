@@ -18,7 +18,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 1 |
 | D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
-| F. PRISM Sheets | 18 | 11.11% | 11.11% | 2 | 0 | 13 | 0 | 3 |
+| F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 13 | 0 | 1 |
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 3 |
 | H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 16 | 0 | 1 |
 | I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 19 | 0 | 7 |
@@ -31,7 +31,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **4.49%** | **3.51%** | 15 | 6 | 279 | 3 | 63 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 279 | 3 | 61 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -99,7 +99,7 @@ Styles and themes. | In progress | src/office and ui/create · native subset in 
 Embedded images and resources. | In progress | tests/word_pictures.py and tests/native_office.py · inline Word and slide PNG/JPEG, shared media on export. Cropping and grouped transforms pending.
 Text layout and typography. | In progress | —
 Tables and charts. | In progress | tests/word_pictures.py · simple rectangular Word tables supported, merged tables reject import. Chart editing pending.
-Formula parsing and evaluation. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
+Formula parsing and evaluation. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
 Native rendering of supported imported content. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 Native editing of supported imported content. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 Native export and round-trip verification. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
@@ -164,13 +164,13 @@ Keyboard editing. | In progress | GTK live edit and jump to AA5000 passed. Full 
 Clipboard operations. | In progress | tests/genesis.c · bounded TSV, literal formulas, out-of-range paste rejection. OS clipboard interaction pending.
 Cell formatting. | In progress | ui/create/sheet_styles.h and src/office/sheet_styles.rs · emphasis, fill and number styles in progress. openpyxl verified bold, fill, decimal, percent and two date systems. Arbitrary formats pending.
 Common formula library. | In progress | —
-Dependency tracking. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
-Automatic recalculation. | Verified | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
-Formula error handling. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
-Cycle detection. | Verified | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet formulas pending.
+Dependency tracking. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
+Automatic recalculation. | Verified | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
+Formula error handling. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
+Cycle detection. | Verified | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
 Sorting and filtering. | In progress | ui/create/sheet_ops.h · selected-row sorting and filtering checkpointed. Formula movement intentionally restricted. Verify range integrity.
-Freeze panes. | Not implemented | —
-Row and column operations. | Not implemented | —
+Freeze panes. | Implemented but unverified | Desktop grid selection, scrolling, hit testing and XLSX pane exchange.
+Row and column operations. | Implemented but unverified | Insert and delete with transactional formula rewriting. Refuse removal of referenced endpoints or unsupported expressions.
 Charts. | Not implemented | —
 CSV interoperability. | In progress | tests/typed_sheets.py · sparse CSV and literal text. Large output rectangles capped.
 Supported XLSX interoperability. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Local shared formula expansion verified with mixed references and sparse ranges. Built-in and common custom date formats reopened in both calendar systems. Custom style fidelity pending.
@@ -490,6 +490,6 @@ GitHub Releases. | Not implemented | —
 Beginner-friendly contribution opportunities. | Not implemented | —
 
 ### Functional integration addendum
-The weighted 366-row snapshot is 4.49% implemented and 3.51% accepted. Subsequent additions are tracked separately and receive no new acceptance credit from compilation. Desktop sheet shifts, home changes, platform contracts, watermark, numbering, Info metadata and AES-256 export/unlock are implemented but unverified end to end. Certificate workflows, secure redaction qualification, broader fidelity, WAN, motion, performance, accessibility, distribution and earlier open requirements remain in scope.
+The weighted 366-row snapshot is 5.27% implemented and 3.51% accepted. Subsequent additions are tracked separately and receive no new acceptance credit from compilation. Desktop sheet shifts, home changes, platform contracts, watermark, numbering, Info metadata and AES-256 export/unlock are implemented but unverified end to end. Certificate workflows, secure redaction qualification, broader fidelity, WAN, motion, performance, accessibility, distribution and earlier open requirements remain in scope.
 
 OpenDocument addition · Implemented but unverified content-copy workflows for ODT, ODP and ODS in src/office/odf.rs. Full styling, layouts, embedded resources and comprehensive formula exchange remain partial. No independent interoperability acceptance claimed.

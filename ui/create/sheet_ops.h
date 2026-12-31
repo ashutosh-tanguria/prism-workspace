@@ -70,7 +70,7 @@ static gboolean sheet_format(J *p, SheetView *v, int action) {
 static int sheet_filter(J *p, SheetView *v, const char *query, int *rows) {
     if (!sheet_range_ok(v) || !*query || v->matches) return 0;
     S(needle) = g_utf8_casefold(query, -1);
-    g_auto(SheetBatch) batch = {.remaining = 1048576};
+    g_auto(SheetBatch) batch = {.remaining = 1048576, .pages = v->pages};
     int n = 0;
     for (int y = MIN(v->ay,v->y); y <= MAX(v->ay,v->y); y++)
         for (int x = MIN(v->ax,v->x); x <= MAX(v->ax,v->x); x++) {
@@ -84,22 +84,19 @@ static int sheet_filter(J *p, SheetView *v, const char *query, int *rows) {
         }
     return n;
 }
-// Shift sparse row/col maps safely. Rejects moves when formulas exist in the shifted region
-// until relative formula reference rewriting is enabled.
+// References are rewritten transactionally by sheet_change before moving sparse maps.
 static gboolean sheet_shift(J *p, gboolean is_row, int at, int delta) {
     J *cells = field(p, "cells");
     if (!cells) return TRUE;
     int limit = is_row ? SHEET_ROWS : SHEET_COLS;
     if (at < 0 || at >= limit || (delta != 1 && delta != -1)) return FALSE;
     // Validate bounds and protect formulas in the affected region.
-    J *types = field(p, "cellTypes");
     json_object_object_foreach(cells, k, v) {
         (void)v;
         int x, y;
         if (!sheet_address(k, &x, &y)) return FALSE;
         int coord = is_row ? y : x;
         if (coord >= at) {
-            if (types && EQ(str(types, k), "formula")) return FALSE;
             if (delta > 0 && coord + delta >= limit) return FALSE;
         }
     }
@@ -125,6 +122,7 @@ static gboolean sheet_shift(J *p, gboolean is_row, int at, int delta) {
     }
     return TRUE;
 }
+#include "sheet_refs.h"
 static void sheet_operate(W *w, Studio *s) {
     SheetView *v = sheet_view(s);
     int action = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "action"));
@@ -153,13 +151,13 @@ static void sheet_operate(W *w, Studio *s) {
             msg(s->d->s, "Show all rows and select up to 8192 cells");
             return;
         }
-        remember_state(s);
+        if (action > -10) remember_state(s);
         if (action <= -10) {
             gboolean is_row = action == -10 || action == -11;
             int delta = (action == -10 || action == -12) ? 1 : -1;
             int at = is_row ? v->y : v->x;
-            if (!sheet_shift(s->p, is_row, at, delta)) {
-                msg(s->d->s, "Cannot shift rows/columns when formulas exist at or after the selection");
+            if (!sheet_change(s, (SheetChange){s->index, at, delta, is_row, NULL})) {
+                msg(s->d->s, "Cannot shift a referenced cell out of the sheet or rewrite an unsupported formula");
                 return;
             }
         } else if (action < 0) {
@@ -188,6 +186,10 @@ static W *sheet_toolbar(Studio *s) {
         gtk_widget_set_tooltip_text(tool, tips[i]);
         g_object_set_data(G_OBJECT(tool), "action", GINT_TO_POINTER(actions[i]));
     }
+    W *freeze = btn(bar,NULL,"Freeze",sheet_freeze,s);
+    gtk_widget_set_tooltip_text(freeze,"Freeze rows above and columns left of the selected cell");
+    W *clear = btn(bar,NULL,"Unfreeze",sheet_freeze,s);
+    g_object_set_data(G_OBJECT(clear),"clear",GINT_TO_POINTER(1));
     APP(bar, wide(v->filter = entry("Filter selection")));
     gtk_entry_set_max_length(GTK_ENTRY(v->filter), 128);
     v->apply = btn(bar, NULL, "Filter", sheet_operate, s);

@@ -32,6 +32,8 @@ static gboolean sheet_valid(J *p, J *cells) {
     json_object_object_foreach(cells, k, v) {
         if (!sheet_address(k, &x, &y) || !bounded_text(cells, k, 1024)) return FALSE;
     }
+    if (field(p, "frozenRows") && !ordinal(p, "frozenRows", SHEET_ROWS-1)) return FALSE;
+    if (field(p, "frozenCols") && !ordinal(p, "frozenCols", SHEET_COLS-1)) return FALSE;
     if (field(p, "date1904") && !ordinal(p, "date1904", 1)) return FALSE;
     J *styles = field(p, "cellStyles");
     if (styles) {

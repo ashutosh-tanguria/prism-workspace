@@ -176,7 +176,7 @@ static gboolean slide_poly_path(cairo_t *c, J *l, double x, double y, double w, 
     cairo_close_path(c);
     return TRUE;
 }
-static int sheet_draw(cairo_t *, J *, int, int, int, int);
+static int sheet_draw(cairo_t *, J *, J *, int, int, int, int);
 enum { SLIDE_BACKGROUND = -2 };
 static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t first, size_t end) {
     if (selected == SLIDE_BACKGROUND)
@@ -294,7 +294,7 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
         return 1;
     }
     if (kind == SHEET) {
-        int count = sheet_draw(c, p, w, h, paper, target);
+        int count = sheet_draw(c, field(root, "pages"), p, w, h, paper, target);
         cairo_restore(c);
         return count;
     }

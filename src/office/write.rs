@@ -43,10 +43,36 @@ impl PackageWriter {
 fn link(i: usize, ty: &str, path: &str) -> String {
     format!(r#"<Relationship Id="rId{i}" Type="{REL}/{ty}" Target="{path}"/>"#)
 }
-fn sheet(p: &Value) -> Result<String> {
-    let rows = grid::rows(p)?;
+fn sheet(p: &Value, names: &HashSet<String>) -> Result<String> {
+    let rows = grid::rows(p, names)?;
+    let split = |key: &str, max: usize| -> Result<usize> {
+        match p.get(key) {
+            None => Ok(0),
+            Some(v) => v
+                .as_u64()
+                .filter(|n| *n < max as u64)
+                .map(|n| n as usize)
+                .ok_or_else(|| "Invalid frozen pane".into()),
+        }
+    };
+    let x = split("frozenCols", grid::COLS)?;
+    let y = split("frozenRows", grid::ROWS)?;
+    let mut views = String::new();
+    if x != 0 || y != 0 {
+        let active = if x == 0 {
+            "bottomLeft"
+        } else if y == 0 {
+            "topRight"
+        } else {
+            "bottomRight"
+        };
+        let cell = grid::address(x, y);
+        views = format!(
+            r#"<sheetViews><sheetView workbookViewId="0"><pane xSplit="{x}" ySplit="{y}" topLeftCell="{cell}" activePane="{active}" state="frozen"/><selection pane="{active}" activeCell="{cell}" sqref="{cell}"/></sheetView></sheetViews>"#
+        );
+    }
     Ok(format!(
-        r#"<worksheet xmlns="{NS}/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#
+        r#"<worksheet xmlns="{NS}/spreadsheetml/2006/main">{views}<sheetData>{rows}</sheetData></worksheet>"#
     ))
 }
 fn notes(w: &mut PackageWriter, i: usize, raw: &str) -> Result<()> {
@@ -142,7 +168,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     if input.metadata()?.len() > 32 << 20 {
         return Err("Project too large".into());
     }
-    let root: Value = serde_json::from_reader(File::open(input)?)?;
+    let root = super::read_project(input)?;
     let pages = root["pages"].as_array().ok_or("Missing pages")?;
     if root["prism"] != 1 || !(1..=100).contains(&pages.len()) {
         return Err("Expected PRISM v1".into());
@@ -157,6 +183,14 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     let mut links = String::new();
     let mut media = HashMap::new();
     let mut drawing_id = 0;
+    let sheet_names: HashSet<String> = pages
+        .iter()
+        .enumerate()
+        .map(|(index, page)| match page["body"].as_str() {
+            Some(name) if !name.is_empty() => name.to_lowercase(),
+            _ => format!("sheet{}", index + 1),
+        })
+        .collect();
     let mut names = HashSet::new();
     let kind = root["kind"].as_u64().ok_or("Missing kind")?;
     for (index, p) in pages.iter().enumerate() {
@@ -225,7 +259,11 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                     r#"<sheet name="{}" sheetId="{i}" r:id="rId{i}"/>"#,
                     escape(&name)?
                 );
-                w.part(&format!("xl/{path}"), "spreadsheetml.worksheet", &sheet(p)?)?;
+                w.part(
+                    &format!("xl/{path}"),
+                    "spreadsheetml.worksheet",
+                    &sheet(p, &sheet_names)?,
+                )?;
             }
             _ => return Err("Unsupported project type".into()),
         }
