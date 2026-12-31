@@ -394,7 +394,7 @@ static void native_edit(W *w, Doc *d) {
         d->serial = ++sequence;
     }
     S(path) = scratch("prism");
-    job(d->s, d, "office-import", path, (char *[]){d->path, NULL}, native_ready);
+    job(d->s, d, g_object_get_data(G_OBJECT(w),"archive") ? "office-archive" : "office-import", path, (char *[]){d->path, NULL}, native_ready);
 }
 static void picture(Doc *d) {
     W *b = d->bar;
@@ -449,6 +449,9 @@ static void picture(Doc *d) {
             gboolean legacy = g_str_has_suffix(lower, ".ppt");
             gboolean odf = g_regex_match_simple("\\.od[pts]$", lower, 0, 0);
             W *edit = btn(b, NULL, odf ? "Edit content copy" : legacy ? "Open text copy" : "Edit copy", native_edit, d);
+            W *archive=btn(b,NULL,"Edit + keep original",native_edit,d);
+            g_object_set_data(G_OBJECT(archive),"archive",d);
+            gtk_widget_set_tooltip_text(archive,"Embed the entire source, including hidden data, in the PRISM copy. 32 MiB combined limit.");
             gtk_widget_set_tooltip_text(edit, odf ? "Text, notes and supported cells only. Styles and original positions are not retained." : legacy ? "Bounded legacy PPT text view. Original layouts, media and animations are not imported. Keep the original."
                 : "Import text, inline pictures, slides, notes or typed cells. Charts and complex styles may be omitted. Keep the original.");
         }

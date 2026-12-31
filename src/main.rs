@@ -101,7 +101,7 @@ fn worker(a: &[String]) -> Result<()> {
                 matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))
         }) => prism::convert::staged(op,&a[2..],&staged)?,
         "format-json" | "csv-json" | "json-csv" | "office-import" | "office-export"
-        | "odf-export" | "csv-sheet" => prism::convert::staged(op,&[&file],&staged)?,
+        | "office-archive" | "office-original" | "odf-export" | "csv-sheet" => prism::convert::staged(op,&[&file],&staged)?,
         "space-pack" => space_bundle::pack(&file,&staged)?,
         "space-unpack" => space_bundle::unpack(&file,&staged,dest)?,
         "bundle" => bundle::pack(&a[2..], &staged)?,
@@ -468,7 +468,7 @@ fn main() {
         }
         Some("--version") => println!("PRISM 0.1.0"),
         Some("--help") => println!(
-            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\noffice-import office-export odf-export slide-preview merge pages insert replace rotate crop compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr mp3 wav"
+            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\noffice-import office-archive office-original office-export odf-export slide-preview merge pages insert replace rotate crop compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr mp3 wav"
         ),
         Some("convert") => {
             if let Err(e) = worker(&a[2..]) {

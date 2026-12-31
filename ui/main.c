@@ -353,7 +353,7 @@ static void job(Shell *s, Doc *d, const char *op, const char *out, char **inputs
     j->s = s;
     j->finish = fn;
     j->priority = prism_job_priority(op);
-    j->notify_failure = EQ(op, "words") || EQ(op, "office-import") || EQ(op, "space-mini") || EQ(op, "space-thumb") || EQ(op,"space-office");
+    j->notify_failure = EQ(op, "words") || EQ(op, "office-import") || EQ(op,"office-archive") || EQ(op, "space-mini") || EQ(op, "space-thumb") || EQ(op,"space-office");
     j->serial = d ? d->serial : 0;
     g_weak_ref_init(&j->owner, d ? d->root : s->win);
     j->argv = g_new0(char *, 5 + g_strv_length(inputs));

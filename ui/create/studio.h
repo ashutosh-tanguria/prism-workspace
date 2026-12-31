@@ -324,13 +324,14 @@ static void export_click(W *w, Studio *s) {
         return;
     }
     guint office_index = s->kind == SHEET ? 6 : 5;
-    if (type == office_index || type == office_index + 1) {
+    gboolean original = g_object_get_data(G_OBJECT(w),"original") != NULL;
+    if (original || type == office_index || type == office_index + 1) {
         S(snapshot) = scratch("prism");
         if (!author_export(s->root, s->index, 2, snapshot)) {
             msg(s->d->s, "Cannot prepare Office export");
             return;
         }
-        job(s->d->s, NULL, type == office_index ? "office-export" : "odf-export", p, (char *[]){snapshot, NULL}, NULL);
+        job(s->d->s, NULL, original ? "office-original" : type == office_index ? "office-export" : "odf-export", p, (char *[]){snapshot, NULL}, NULL);
         dismiss(w);
         return;
     }
@@ -362,6 +363,12 @@ static void studio_export(W *w, Studio *s) {
     APP(b, entry("Full output path including extension"));
     APP(b, cl(label("Only PRISM preserves every editable layer."), "muted"));
     cl(btn(b, NULL, "Export", export_click, s), "suggested-action");
+    if (field(s->root,"officeSource")) {
+        APP(b,label("PRISM copies include the entire original, including hidden data."));
+        W *extract=btn(b,NULL,"Save unedited original to path above",export_click,s);
+        g_object_set_data(G_OBJECT(extract),"original",s);
+        gtk_widget_set_tooltip_text(extract,"Use the original Office extension. Treat embedded files as untrusted.");
+    }
 }
 static void toggle_present(W *w, Studio *s) {
     slide_stop(s->area);

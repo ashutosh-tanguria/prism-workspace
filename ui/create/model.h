@@ -52,6 +52,7 @@ static gboolean ordinal(J *o, const char *k, int max) {
 static gboolean valid_project(J *root) {
     if (!numeric(root, "prism", 1, 1) || !ordinal(root, "kind", 3) || !ordinal(root, "layout", 7))
         return FALSE;
+    if (field(root,"officeSource") && !bounded_text(root,"officeSource",PROJECT_LIMIT)) return FALSE;
     J *pages = field(root, "pages");
     if (!json_object_is_type(pages, json_type_array) || !len(pages) || len(pages) > 100)
         return FALSE;
