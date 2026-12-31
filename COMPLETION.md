@@ -5,6 +5,8 @@ Baseline da2a784. Each section shares its implementation or target path and prio
 
 Execution priority changed to daily reading, presentation, interface, Pocket and continuity (P0), then Spaces, files and search (P1), then advanced authoring (P2). All original requirements remain.
 
+Daily-driver delivery and open limitations are tracked in [DAILY_DRIVER.md](DAILY_DRIVER.md). All deferred scope remains suspended.
+
 ### Engineering snapshot · 2026-12-31
 
 All 366 rows retain their original names and weights. Each row below has one disposition. Partial means In progress. Pending means Not implemented. Built includes Verified and Implemented but unverified only. Partial work receives no completion credit. Percentages within a subsystem use its own row count. Overall scores use the original section weights.
@@ -12,24 +14,24 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | Subsystem | Rows | Built | Verified | Verified rows | Built only | Partial | Blocked | Pending |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | A. Native foundation | 17 | 11.76% | 11.76% | 2 | 0 | 15 | 0 | 0 |
-| B. Independent PDF engine and reader | 24 | 12.50% | 12.50% | 3 | 0 | 18 | 2 | 1 |
+| B. Independent PDF engine and reader | 24 | 12.50% | 12.50% | 3 | 0 | 19 | 2 | 0 |
 | C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 1 |
 | D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
 | F. PRISM Sheets | 18 | 11.11% | 11.11% | 2 | 0 | 13 | 0 | 3 |
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 3 |
 | H. PDF Studio Pro | 19 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 8 |
-| I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 8 |
+| I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 19 | 0 | 7 |
 | J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 6 |
 | K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
 | L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 13 | 0 | 4 |
-| M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 24 | 1 | 2 |
-| N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 7 | 0 | 18 |
+| M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 25 | 1 | 1 |
+| N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 17 | 0 | 8 |
 | O. Cross-platform architecture | 14 | 0.00% | 0.00% | 0 | 0 | 12 | 0 | 2 |
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **3.86%** | **3.51%** | 15 | 4 | 260 | 3 | 84 |
+| **Weighted overall** | **366** | **3.86%** | **3.51%** | 15 | 4 | 273 | 3 | 71 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -73,14 +75,14 @@ Smooth panning. | In progress | —
 Double-tap zoom. | In progress | —
 Accurate page indicators. | In progress | —
 Thumbnail navigation. | In progress | —
-Bookmarks. | Not implemented | —
+Bookmarks. | In progress | Ctrl+D add/remove and GTK menu checked. Migration and large collections pending.
 Reading-position restoration. | In progress | —
 Text selection and copying. | Verified | GTK continuous drag, Ctrl+C and paste of Orbital mechanics on a generated 620-page PDF. Page-local selection only.
-In-document search. | In progress | Native Poppler boxes, off-thread indexing, normalized whitespace, jumped to a visible match on page 620. Index capped at 100,000 words and 16 MiB.
+In-document search. | In progress | Bounded 32-page windows. GTK matched page 520 beyond 100,000 words. Oversized windows report failure.
 Continuous-mode annotations. | Verified | Ubuntu GTK synthetic three-page reopen, two-column targeting, zoom, scroll, cancelled drag, page-specific undo/redo and single-page edits. tests/ink_history.c checks bounds.
 Previous/next file navigation. | In progress | —
 Previous/next page navigation. | In progress | —
-Fullscreen and Pure Mode. | In progress | —
+Fullscreen and Pure Mode. | In progress | F5, previous page and Escape verified in GTK. Phone immersive PDF and PPTX tested.
 
 ## C. Native Office engines (12) · `src/office.rs`
 
@@ -202,7 +204,7 @@ Images to PDF. | In progress | —
 Merge and split. | In progress | —
 Extract and insert pages. | In progress | —
 Reorder and duplicate. | In progress | —
-Replace, rotate and crop. | In progress | —
+Replace, rotate and crop. | In progress | qpdf page rotation and selective CropBox verified. See tests/daily_pdf.py. Replacement regression still open.
 Resize and compression. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Text and image overlays. | In progress | —
 Watermarks and backgrounds. | In progress | —
@@ -232,7 +234,7 @@ Specific page and slide references. | In progress | ui/card_links.h and tests/ca
 Direct opening of linked resources. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Drag-and-drop imports. | Not implemented | —
 Multi-selection. | In progress | —
-Nested grouping. | Not implemented | —
+Nested grouping. | In progress | Collection paths and Shift-drag descendants. Pointer qualification pending.
 Frames and sections. | Not implemented | —
 Layers and locking. | In progress | —
 Resizing. | In progress | ui/canvas.h · card resize work checkpointed. Verify pointer and undo behavior.
@@ -350,7 +352,7 @@ Pure Mode. | In progress | —
 Annotations. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Image viewing and editing. | In progress | —
 Media playback. | In progress | —
-Supported Office viewing. | Not implemented | —
+Supported Office viewing. | In progress | Physical PPTX swipe and ink passed. Simplified rendering, no binary PPT on Pocket.
 Document scanning. | Not implemented | —
 PDF creation and utilities. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Notes and drawing. | In progress | Notebook.kt and tests/NotebookChecks.kt · history, recovery and bounded UTF-8 import. Signed device UI observed. Recovery interaction and drawing still pending.
@@ -362,7 +364,7 @@ Offline functionality. | In progress | Notebook.kt · installed archive and rest
 Rotation and responsive layouts. | In progress | —
 Accessibility. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Efficient Compose state management. | In progress | —
-Physical-device verification. | In progress | Pocket signed update and installed byte comparison passed, launch 1313 ms. Notebook controls visible. Physical gestures remain open.
+Physical-device verification. | In progress | Signed replacement, APK byte match, PDF/PPTX swipe, undo/redo and continuity checks passed. Physical pinch remains open.
 
 ## N. Connect and Continuity (6) · `src/connect.rs`
 
@@ -371,29 +373,29 @@ Requirement | Status | Evidence and remaining work
 Authenticated QR pairing. | In progress | —
 Trusted-device management. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
 Device revocation. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
-Local network discovery. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
+Local network discovery. | In progress | Untrusted UDP hints during invitation. Discovery on Wi-Fi unverified.
 Manual connection fallback. | In progress | —
 Bidirectional transfers. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
-Multi-file transfers. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
-Folder transfers. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
+Multi-file transfers. | In progress | Explicit ZIP bundles. Desktop integrity checked. Mobile end-to-end batch pending.
+Folder transfers. | In progress | Desktop ZIP and Pocket SAF selection. Physical ADB folder sync passed.
 Streaming large files. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Transfer cancellation. | In progress | —
-Resume after interruption. | Not implemented | —
-Integrity verification. | In progress | PR1 digest and truncation rejection, no-clobber publication and loopback verified. Resumable batches pending.
+Resume after interruption. | In progress | PR2 matching and mismatched prefix checks passed. Physical retry still pending.
+Integrity verification. | In progress | PR1 and PR2 digest checks. See tests/connect_resume.py and DAILY_DRIVER.md.
 Safe receive destinations. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Transfer history. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
 Duplicate handling. | In progress | —
-Different-network connectivity. | Not implemented | —
+Different-network connectivity. | In progress | Private VPN address support. No configured pair available for verification.
 Authenticated internet P2P. | Not implemented | —
 NAT traversal. | Not implemented | —
 Encrypted relay fallback where configured. | Not implemented | —
 Network-change recovery. | Not implemented | —
 Direct-to-Space sharing. | Not implemented | —
-Explicit clipboard sharing. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
-Reading-position handoff. | Not implemented | —
-Annotation handoff. | Not implemented | —
-Selective workspace synchronization. | Not implemented | —
-Stable revisions and conflict preservation. | Not implemented | —
+Explicit clipboard sharing. | In progress | Opt-in text payload up to 64 KiB. End-to-end pending.
+Reading-position handoff. | In progress | Matching document SHA-256 and explicit Continue. Physical PDF restore passed over USB tunnel.
+Annotation handoff. | In progress | Physical phone to GTK 32-point stroke persisted. Current page only. Existing local ink retained.
+Selective workspace synchronization. | In progress | PRISM Sync additive files and folders via authorized ADB. No background sync.
+Stable revisions and conflict preservation. | In progress | Divergent files preserved as siblings on real phone. No general revision graph.
 
 ## O. Cross-platform architecture (3) · `src/platform`
 

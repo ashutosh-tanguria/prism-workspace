@@ -1,5 +1,13 @@
 # PRISM — Engineering Progress
 
+## Daily-driver delivery · 2026-12-31 · stopped
+
+Resumed the four local commits through dd38ede and preserved the unfinished crop, bookmarks and presentation changes. Implemented bounded text windows, keyboard navigation, selective crop and fullscreen in b0131e3. Added PR2, portable reading handoffs, Pocket improvements and selective Android file sync in bd1bcb7. Refined Spaces, reader focus, Office preview export and visual materials in dc8c819. No unrelated work resumed. The detailed daily checklist and outstanding limitations are in [DAILY_DRIVER.md](DAILY_DRIVER.md).
+
+The optimized Ubuntu executable matches the extracted DEB and active user-local installation. Desktop and app launchers updated. The system-owned copy remains older. Pocket was signed with the existing certificate, installed in place and compared with the pulled APK. Local files in Downloads are prism_0.1.0-daily-driver_amd64.deb (SHA-256 de86305f5caf3d0a1beaea8a72907675b76033f185fe2bc3c07bff83a3394763) and PRISM-Pocket-daily-driver.apk (SHA-256 c123cc1a5356e14785f689b382491e1432614cf6931491d9910543902cd99bc2).
+
+Targeted checks covered the 520-page search fixture, qpdf edits, academic slide edit/reopen, native and sandboxed Office preview, phone PDF and PPTX swipe and ink, verified resume, conflict-preserving folder sync, and a physical PDF handoff in both directions over an ADB tunnel. Local evidence is under .dev/daily. Cross-network relay, full diagram fidelity, hardware pinch smoothness, unattended synchronization and remaining visual qualification are open. These are evaluation builds. Do not automatically resume any deferred roadmap.
+
 ## Daily driver · 2026-12-31
 
 Current priorities supersede the old sequence. P0 PDF and academic presentations, desktop polish, Android and trusted continuity. P1 Spaces, files and search. P2 advanced authoring and spreadsheet compatibility retained. Keep sandboxed Office fallback until native fidelity gates pass.
