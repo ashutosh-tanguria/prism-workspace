@@ -53,7 +53,7 @@ static char *extract_text(int fd) {
         if (copy < 0) return NULL;
         g_subprocess_launcher_take_fd(launcher, copy, 3);
         g_autoptr(GSubprocess) proc = g_subprocess_launcher_spawn(
-            launcher, NULL, "timeout", "8", "pdftotext", "-f", "1", "-l", "80",
+            launcher, NULL, "timeout", "8", "pdftotext", "-enc", "UTF-8",
             "/proc/self/fd/3", path, NULL);
         if (!proc || !g_subprocess_wait_check(proc, NULL, NULL)) {
             g_unlink(path);
@@ -62,8 +62,8 @@ static char *extract_text(int fd) {
         FILE *f = fopen(path, "rb");
         g_unlink(path);
         if (!f) return NULL;
-        txt = g_malloc0(524289);
-        n = fread(txt, 1, 524288, f);
+        txt = g_malloc0(4194305);
+        n = fread(txt, 1, 4194304, f);
         fclose(f);
     } else if (n >= 2 && !memcmp(txt, "PK", 2)) {
         g_free(txt);

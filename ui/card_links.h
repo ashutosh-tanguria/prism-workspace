@@ -32,7 +32,7 @@ static gboolean card_replace(Board *b, const char *id, const char *before, const
 typedef struct {
     GWeakRef owner;
     char *id, *path;
-    W *page, *expanded, *note;
+    W *page, *expanded, *note, *collection;
 } CardEditor;
 static CardEditor *card_editor(Board *b, J *n) {
     CardEditor *e = g_new0(CardEditor, 1);
@@ -83,6 +83,10 @@ static void card_apply(W *w, CardEditor *e) {
     J *n = card_find(b, e->id);
     if (n && EQ(str(n, "file"), e->path)) {
         checkpoint(b);
+        S(collection)=g_strdup(TXT(e->collection));
+        g_strstrip(collection);
+        if (*collection) setj(n,"prismCollection",js(collection));
+        else json_object_object_del(n,"prismCollection");
         if (e->page) {
             gtk_spin_button_update(GTK_SPIN_BUTTON(e->page));
             int p = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(e->page));
@@ -132,6 +136,11 @@ static void card_options(Board *b, J *n) {
         gtk_widget_set_size_request(editor, 320, 160);
         APP(sheet, grow(editor));
     }
+    e->collection=entry("Collection path • Course/Week 1");
+    gtk_entry_set_max_length(GTK_ENTRY(e->collection),160);
+    gtk_editable_set_text(GTK_EDITABLE(e->collection),str(n,"prismCollection") ?: "");
+    APP(sheet,e->collection);
+    APP(sheet,cl(label("Shift-drag moves this collection and its subcollections"),"mini"));
     e->expanded = gtk_check_button_new_with_label("Expanded card");
     gtk_check_button_set_active(GTK_CHECK_BUTTON(e->expanded), card_width(n) >= 400);
     APP(sheet, e->expanded);

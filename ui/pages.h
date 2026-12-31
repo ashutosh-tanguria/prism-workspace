@@ -13,6 +13,10 @@ static void move_row(W *w, Doc *d) {
     } else if (NEXT(r))
         gtk_box_reorder_child_after(GTK_BOX(d->list), r, NEXT(r));
 }
+static void pages_all(W *w, Doc *d) {
+    if (!*TXT(d->export)) { gtk_widget_grab_focus(d->export); return; }
+    job(d->s,NULL,"pages",TXT(d->export),(char *[]){d->pdf,"1-z",NULL},NULL);
+}
 static void page_export(W *w, Doc *d) {
     GString *order = g_string_new(NULL);
     for (W *r = CHILD(d->list); r; r = NEXT(r))
@@ -97,6 +101,7 @@ static void pages_batch(Doc *d, int start) {
     if (destination) gtk_editable_set_text(GTK_EDITABLE(d->export),destination);
     APP(d->strip, d->export);
     btn(d->strip, NULL, "Export checked pages", page_export, d);
+    if (EQ(d->kind,"Office")) btn(d->strip,NULL,"Export entire preview PDF",pages_all,d);
 }
 static void pages_toggle(W *w, Doc *d) {
     if (!d->pdf) return;

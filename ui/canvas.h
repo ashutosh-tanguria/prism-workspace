@@ -323,6 +323,11 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
             S(target) = card_page(n) ? F("%s %d · Open ↗", EQ(ext, ".pdf") ? "Page" : "Slide", card_page(n)) : NULL;
             pango_layout_set_text(l, missing ? "Missing · Relink ↗" : target ?: kind, -1);
         } else pango_layout_set_text(l, kind, -1);
+        const char *collection=str(n,"prismCollection");
+        if (collection && *collection) {
+            S(badge)=F("%s  ·  %s",pango_layout_get_text(l),collection);
+            pango_layout_set_text(l,badge,-1);
+        }
         pango_cairo_show_layout(c, l);
         if (dark)
             cairo_set_source_rgb(c, .99, .94, .91);
@@ -338,8 +343,9 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
         double label_x=x+16;
         if (compact && compact->image) {
             double iw=gdk_pixbuf_get_width(compact->image),ih=gdk_pixbuf_get_height(compact->image);
-            double sc=MIN(55./iw,54./ih);
-            cairo_save(c); cairo_translate(c,x+12+(55-iw*sc)/2,y+42+(54-ih*sc)/2);
+            double slot=MIN(54.,ch-52.);
+            double sc=MIN(55./iw,slot/ih);
+            cairo_save(c); cairo_translate(c,x+12+(55-iw*sc)/2,y+42+(slot-ih*sc)/2);
             cairo_scale(c,sc,sc); gdk_cairo_set_source_pixbuf(c,compact->image,0,0); cairo_paint(c); cairo_restore(c);
             label_x=x+76; pango_layout_set_width(l,(cw-90)*PANGO_SCALE);
         }
@@ -454,6 +460,18 @@ static void drag_update(GtkGestureDrag *g, double x, double y, Board *b) {
         } else if (b->resizing) {
             board_card_resize(b, x, y);
         } else {
+            const char *group=str(b->item,"prismCollection");
+            if (group && *group && (gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g)) & GDK_SHIFT_MASK)) {
+                S(prefix)=F("%s/",group);
+                double dx=b->ox+x-val(b->item,"x"),dy=b->oy+y-val(b->item,"y");
+                for(size_t j=0;j<len(b->nodes);j++) {
+                    J *other=at(b->nodes,j);
+                    const char *path=str(other,"prismCollection");
+                    if(other==b->item || !path || (!EQ(path,group) && !g_str_has_prefix(path,prefix))) continue;
+                    setj(other,"x",jd(val(other,"x")+dx));
+                    setj(other,"y",jd(val(other,"y")+dy));
+                }
+            }
             setj(b->item, "x", jd(b->ox + x));
             setj(b->item, "y", jd(b->oy + y));
         }

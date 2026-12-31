@@ -331,6 +331,10 @@ static void render(Doc *d) {
 static void office_ready(Doc *d, const char *path) {
     g_free(d->pdf);
     d->pdf = g_strdup(path);
+    if (pref("history",1) && d->number<=1) {
+        S(k)=reading_key(d,"reading");
+        d->number=MAX(1,pref(k,1));
+    }
     if (d->engine_error) gtk_widget_hide(d->engine_error);
     render(d);
 }
@@ -413,7 +417,7 @@ static void picture(Doc *d) {
         g_object_set_data(G_OBJECT(z), "dir", GINT_TO_POINTER(i));
     }
     APP(b, wide(label("")));
-    cmd(b, d->s, NULL, pdf ? "PDF Studio" : "Convert", "Convert");
+    cmd(b, d->s, NULL, EQ(d->kind,"Office") ? "Export PDF" : pdf ? "PDF Studio" : "Convert", "Convert");
     btn(b, "document-new-symbolic", "Design a raster copy with ink", design_copy, d);
     d->pic = gtk_picture_new();
     gtk_picture_set_content_fit(GTK_PICTURE(d->pic), GTK_CONTENT_FIT_CONTAIN);

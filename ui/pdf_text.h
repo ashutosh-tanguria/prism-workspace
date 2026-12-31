@@ -68,7 +68,7 @@ static void pdf_scan(PdfText *t) {
     }
     S(q) = g_utf8_casefold(TXT(t->query), -1);
     g_strstrip(q);
-    if (!*q) return;
+    if (!*q) { t->remaining=0; gtk_label_set_text(GTK_LABEL(t->status),"Enter search text"); return; }
     char *out = q;
     for (char *p = q; *p; p++) {
         if (g_ascii_isspace(*p)) {
@@ -124,6 +124,7 @@ static void pdf_scan(PdfText *t) {
     } else gtk_label_set_text(GTK_LABEL(t->status), "No match");
 }
 static void pdf_find(W *b, PdfText *t) {
+    if (!t->d->count) { gtk_label_set_text(GTK_LABEL(t->status),"Counting pages • retry shortly"); return; }
     if (!t->needle || !EQ(t->needle, TXT(t->query))) pdf_clear(t);
     g_free(t->needle);
     t->needle = g_strdup(TXT(t->query));
@@ -406,6 +407,8 @@ static void pdf_close(W *w, PdfText *t) {
     pdf_clear(t);
     t->remaining = 0;
     gtk_widget_hide(t->search);
+    Flow *f=t->d->flow;
+    gtk_widget_grab_focus(f && f->columns ? f->area : t->d->scroll);
     pdf_index(t->d);
 }
 static void pdf_attach(Doc *d, W *frame) {
