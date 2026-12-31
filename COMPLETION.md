@@ -22,7 +22,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 3 |
 | H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 16 | 0 | 1 |
 | I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 21 | 0 | 5 |
-| J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 6 |
+| J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 24 | 0 | 0 |
 | K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
 | L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 13 | 0 | 4 |
 | M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 26 | 1 | 0 |
@@ -31,7 +31,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 288 | 3 | 52 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 294 | 3 | 46 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -258,23 +258,23 @@ Professional file browser. | In progress | —
 Grid and list views. | In progress | —
 Efficient directory virtualization. | In progress | —
 Quick Look. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
-Folder breadcrumbs. | Not implemented | —
-Favorites. | Not implemented | —
+Folder breadcrumbs. | In progress | Desktop clickable segments in ui/home.h.
+Favorites. | In progress | Pin folder with GTK sidebar list.
 Multi-selection. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 Copy, move and rename. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
-Bulk operations. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
+Bulk operations. | In progress | Pocket selection, ZIP, copy, move, link, sync and recovery. ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 Safe trash and restore. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 File properties. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
-Drag-and-drop. | Not implemented | —
-Open With integration. | Not implemented | —
+Drag-and-drop. | In progress | GTK row drag provider and file-list drop target.
+Open With integration. | In progress | System app chooser from GTK file selection.
 Adjacent-file navigation. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
-Archive support. | Not implemented | —
-Actual content indexing. | In progress | ui/index.h · text, DOCX and PDF matched. Improve coverage and navigation.
+Archive support. | In progress | Pocket ZIP selection export and bounded staged extraction. Other formats pending.
+Actual content indexing. | In progress | Pocket on-demand local PDF, DOCX, XLSX, PPTX search. ui/index.h · text, DOCX and PDF matched. Improve coverage and navigation.
 Filename/path search. | In progress | —
 Current-document search. | In progress | —
 Spaces and notes search. | In progress | —
 Annotation search. | In progress | —
-Command palette. | Not implemented | —
+Command palette. | In progress | Spotlight command list via Ctrl+K.
 Search-result snippets. | In progress | —
 Direct result-location navigation. | In progress | —
 Incremental indexing and stale-result cleanup. | In progress | tests/index.py · 809 files, two batches and symlink replacement passed. Add failed-item cursor and stronger identity.

@@ -40,7 +40,7 @@ private class CameraController(
     private val context: Context,
     private val texture: TextureView,
     private val onPreviewCorners: (DocumentCorners?) -> Unit,
-    private val onPhoto: (ByteArray, Float) -> Unit,
+    private val onPhoto: (Bitmap, DocumentCorners) -> Unit,
     private val onError: (String) -> Unit
 ) : TextureView.SurfaceTextureListener {
     private val thread = HandlerThread("PrismScannerCamera").also { it.start() }
@@ -51,13 +51,15 @@ private class CameraController(
     @Volatile private var session: CameraCaptureSession? = null
     private var analysisReader: ImageReader? = null
     private var captureReader: ImageReader? = null
-    private var analysisAspect = 4f / 3f
     private var sensorOrientation = 90
     private var lastAnalysis = 0L
     @Volatile private var capturing = false
     @Volatile var flash = false
     @Volatile private var closed = false
     private var previewSizeCache = android.util.Size(640, 480)
+    var needsNewPage by mutableStateOf(false)
+        private set
+    private var emptyFrames = 0
     private val detected = ArrayDeque<Pair<DocumentCorners, Long>>()
 
     fun start() {
@@ -141,7 +143,6 @@ private class CameraController(
                 ?.maxByOrNull { it.width.toLong() * it.height }
                 ?: android.util.Size(1920, 1080)
             sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-            analysisAspect = analysisSize.width.toFloat() / analysisSize.height.coerceAtLeast(1)
             analysisReader = ImageReader.newInstance(analysisSize.width, analysisSize.height,
                 ImageFormat.YUV_420_888, 2).apply {
                 setOnImageAvailableListener({ reader -> analyze(reader) }, handler)
@@ -156,7 +157,15 @@ private class CameraController(
                             buf.get(copy)
                             copy
                         }
-                        main.post { if (!closed) onPhoto(bytes, analysisAspect) }
+                        val bitmap = DocumentImaging.decodeBytes(bytes,2600)
+                        val crop = runCatching { DocumentImaging.detectDocumentCorners(bitmap)?.corners }
+                            .getOrNull() ?: DocumentCorners.FULL
+                        main.post { if (closed) bitmap.recycle() else onPhoto(bitmap,crop) }
+                    } catch (e: Exception) {
+                        main.post {
+                            needsNewPage = false
+                            if (!closed) onError(e.message?.take(120) ?: "Cannot process photo")
+                        }
                     } finally {
                         image.close()
                         capturing = false
@@ -256,12 +265,27 @@ private class CameraController(
             val result = DocumentImaging.detectDocumentCornersFromLuma(data, image.width, image.height, plane.rowStride)
             main.post {
                 if (closed) return@post
-                if (result == null) detected.clear()
-                else {
+                if (result == null) {
+                    detected.clear()
+                    if (++emptyFrames >= 2) needsNewPage = false
+                } else {
+                    emptyFrames = 0
                     detected.addLast(result.corners to now)
                     while (detected.size > 3) detected.removeFirst()
                 }
-                onPreviewCorners(result?.corners)
+                val rotation = (sensorOrientation - (texture.display?.rotation ?: 0)*90 + 360)%360
+                onPreviewCorners(result?.corners?.let { corners ->
+                    val points = corners.points().map { p ->
+                        when (rotation) {
+                            90 -> Offset(1-p.y,p.x)
+                            180 -> Offset(1-p.x,1-p.y)
+                            270 -> Offset(p.y,1-p.x)
+                            else -> p
+                        }
+                    }
+                    val start = (4-rotation/90)%4
+                    DocumentCorners(points[start],points[(start+1)%4],points[(start+2)%4],points[(start+3)%4])
+                })
             }
         } catch (_: Exception) {
         } finally {
@@ -275,6 +299,8 @@ private class CameraController(
         val s = session ?: return
         detected.clear()
         capturing = true
+        emptyFrames = 0
+        needsNewPage = true
         try {
             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
             request.addTarget(captureReader!!.surface)
@@ -294,16 +320,17 @@ private class CameraController(
             s.capture(request.build(), object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) {
                     capturing = false
-                    main.post { if (!closed) onError("Capture failed. Try again.") }
+                    main.post { needsNewPage = false; if (!closed) onError("Capture failed. Try again.") }
                 }
             }, handler)
         } catch (e: Exception) {
             capturing = false
-            main.post { onError("Capture failed") }
+            main.post { needsNewPage = false; if (!closed) onError("Capture failed") }
         }
     }
 
     fun autoReady(): Boolean {
+        if (capturing || needsNewPage) return false
         val now = System.currentTimeMillis()
         while (detected.isNotEmpty() && now - detected.first().second > 2600) detected.removeFirst()
         return detected.size >= 3 && detected.takeLast(3).all { (c, t) ->
@@ -381,17 +408,7 @@ internal fun CameraScanner(
                                     corners = c2
                                     onPreviewCorners(c2)
                                 },
-                                onPhoto = { bytes, aspect ->
-                                    try {
-                                        val bmp = DocumentImaging.decodeBytes(bytes, 2600)
-                                        val detected = runCatching {
-                                            DocumentImaging.detectDocumentCorners(bmp)?.corners
-                                        }.getOrNull() ?: DocumentCorners.FULL
-                                        captureCallback(bmp, detected)
-                                    } catch (e: Exception) {
-                                        onError(e.message?.take(120) ?: "Captured image could not be decoded")
-                                    }
-                                },
+                                onPhoto = { bitmap, crop -> captureCallback(bitmap,crop) },
                                 onError = { msg -> error = msg; onError(msg) })
                             controller = c
                             c.start()
@@ -424,7 +441,8 @@ internal fun CameraScanner(
         if (autoCapture) {
             Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = 108.dp),
                 color = ComposeColor(0xAA111111), shape = MaterialTheme.shapes.small) {
-                Text("Auto capture · hold steady over the document", color = ComposeColor.White,
+                Text(if (controller?.needsNewPage == true) "Lift the page out of view to rearm, or tap capture"
+                    else "Auto capture · hold steady over the document", color = ComposeColor.White,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
             }
         }

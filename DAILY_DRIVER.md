@@ -119,3 +119,5 @@ Sheet chart controls are on the scrollable formatting toolbar. A new selection r
 Wireless → Transfers and previous versions on desktop and Connect → Transfer history on Pocket show paired changes. Restored copies do not rewind the live folder. New Pocket PDF and editor interactions are source-only, without device acceptance.
 
 Spaces exchange (unverified) — Export a Space containing notes, files and strokes, transfer the .prismspace, then import a local copy. Pocket supports Share with files and Send with files. Check links, page targets, connectors, drawing and offline reopening on both platforms during qualification. Snapshots include the linked file contents.
+
+Pocket library changes awaiting qualification include search into Office and PDF contents, bulk copy/sync, Space links, ZIP creation and extraction, Incoming subfolder moves and restore. Moving a file can require relinking. Camera auto capture rearms when the document leaves view. Provider writes save transfer-history revisions. Switching provider folders merges the Phone library into the new tree. Device acceptance remains unchanged.

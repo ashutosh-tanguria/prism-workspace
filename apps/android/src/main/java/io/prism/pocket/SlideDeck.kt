@@ -237,6 +237,7 @@ internal class SlideDeck(input: InputStream) : Deck {
     private val height: Float
     private val order: List<String>
     override val count get() = order.size
+    fun text(index: Int): String = parsePart(files.getValue("ppt/slides/${order[index]}"))["cSld"]?.plain().orEmpty()
 
     init {
         val doc = parsePart(files.getValue("ppt/presentation.xml"))

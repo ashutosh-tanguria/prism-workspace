@@ -85,6 +85,14 @@ static void load_error(GtkDirectoryList *l, GParamSpec *p, Shell *s) {
     if (e)
         msg(s, e->message);
 }
+static void browser_open_with(W *button, Shell *s) {
+    S(path) = file_path_at(s,first_file(s),TRUE);
+    if (!path) { msg(s,"Select a regular file first"); return; }
+    g_autoptr(GFile) file = g_file_new_for_path(path);
+    g_autoptr(GtkFileLauncher) chooser = gtk_file_launcher_new(file);
+    gtk_file_launcher_set_always_ask(chooser,TRUE);
+    gtk_file_launcher_launch(chooser,GTK_WINDOW(s->win),NULL,NULL,NULL);
+}
 static void make_browser(Shell *s) {
     s->dir = gtk_directory_list_new("standard::size,time::modified,standard::name,standard::display-"
                                     "name,standard::type,standard::is-hidden,standard::symbolic-icon",
@@ -109,6 +117,7 @@ static void make_browser(Shell *s) {
     cmd(actions, s, "edit-cut-symbolic", "Cut   Ctrl+X", "Cut");
     cmd(actions, s, "edit-paste-symbolic", "Paste   Ctrl+V", "Paste");
     cmd(actions, s, "document-edit-symbolic", "Rename", "Rename");
+    btn(actions, "document-open-symbolic", "Open with…", browser_open_with, s);
     btn(actions, "document-properties-symbolic", "Properties", file_properties, s);
     cmd(actions, s, "user-trash-symbolic", "Move to Trash", "Trash selected");
     APP(actions, cl(wide(label("Space to preview  •  Ctrl or Shift to select")), "mini"));

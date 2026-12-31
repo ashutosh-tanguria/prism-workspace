@@ -156,7 +156,10 @@ class Pocket:ComponentActivity(){
         var library by remember { mutableStateOf(emptyList<File>()) }
         var cycle by remember { mutableIntStateOf(0) }
         val chooseSync = rememberLauncherForActivityResult(OpenDocumentTree()) { tree ->
-            if (tree!=null) runCatching { wireless.select(tree); cycle++ }.onFailure { status="Folder permission unavailable" }
+            if (tree!=null) work {
+                wireless.select(tree)
+                withContext(Dispatchers.Main) { cycle++ }
+            }
         }
         LaunchedEffect(paired,cycle) {
             if (paired) {
@@ -231,6 +234,12 @@ class Pocket:ComponentActivity(){
             photo.getPixels(pixels,0,photo.width,0,0,photo.width,photo.height)
             invitation=MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(photo.width,photo.height,pixels)))).text
         }}
+        fun launchQrCamera() {
+            runCatching { scan.launch(null) }.onFailure { status = "Camera unavailable" }
+        }
+        val qrPermission = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
+            if (allowed) launchQrCamera() else status = "Camera permission denied. Paste the invitation instead."
+        }
         // Persist the visible page as soon as navigation occurs, without waiting
         // for a render to finish, so sync/handoff never sends a stale page.
         LaunchedEffect(uri, page, pages) {
@@ -695,11 +704,22 @@ class Pocket:ComponentActivity(){
                                 if (paired) {
                                     Text(if (syncing) "Syncing…" else wireless.status)
                                     if (!wireless.scheduled) Text("Automatic sync unavailable. Use Sync now.",color=colors.error)
-                                    Text("Files appear in Files. A selected phone folder is copied to Phone on desktop. Originals stay untouched. Sync can use mobile data.")
+                                    Text("Files appear in Files. Selecting a folder merges its contents with Phone on desktop. With write access, changes sync back and may replace originals. Prior versions are available in transfer history. Sync can use mobile data.")
                                     OutlinedButton(enabled=!syncing,onClick={chooseSync.launch(null)}) { Text("Select phone folder") }
                                     Row {
                                         Button(enabled=!syncing,onClick={cycle++}) { Text("Sync now") }
-                                        TextButton(enabled=!syncing,onClick={wireless.forget(); paired=false; status="Pairing removed"}) { Text("Forget") }
+                                        TextButton(enabled=!syncing,onClick={scope.launch {
+                                            syncing = true
+                                            try {
+                                                withContext(Dispatchers.IO) { wireless.forget() }
+                                                status = "Pairing removed"
+                                            } catch (e: Exception) { status = e.message ?: "Check pairing and folder access" }
+                                            finally {
+                                                paired = wireless.code.isNotEmpty()
+                                                if (!paired) { showLibrary = false; library = emptyList() }
+                                                syncing = false
+                                            }
+                                        }}) { Text("Forget") }
                                     }
                                 } else {
                                     Text("Choose Wireless in PRISM Sync on desktop. Scan or paste its private code below to sync automatically, including on mobile data.")
@@ -739,7 +759,8 @@ class Pocket:ComponentActivity(){
                         OutlinedTextField(invitation,{invitation=it.take(300)},label={Text("Desktop invitation")},
                             modifier=Modifier.fillMaxWidth(),singleLine=true,
                             visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
-                        OutlinedButton(onClick={runCatching{scan.launch(null)}.onFailure{status="Camera unavailable"}}){Text("Scan QR with camera")}
+                        OutlinedButton(onClick={if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            launchQrCamera() else qrPermission.launch(android.Manifest.permission.CAMERA)}){Text("Scan QR with camera")}
                         if (active==null) {
                             val doc = uri
                             val slides = deck

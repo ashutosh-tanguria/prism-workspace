@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,7 +38,8 @@ internal data class SearchHit(
 internal object UniversalSearch {
     private const val MAX_TEXT = 262_144
 
-    fun search(context: Context, rawQuery: String): List<SearchHit> {
+    suspend fun search(context: Context, rawQuery: String): List<SearchHit> {
+        val job = kotlinx.coroutines.currentCoroutineContext().job
         val query = rawQuery.trim().lowercase()
         if (query.length < 2) return emptyList()
         val hits = ArrayList<SearchHit>()
@@ -74,14 +77,16 @@ internal object UniversalSearch {
         // Local files, Incoming, paired library, scan exports, cache exports.
         val roots = ArrayList<Pair<String, File>>()
         roots.add("Incoming" to File(context.filesDir, "Incoming"))
-        roots.add("Scans" to File(context.filesDir, "scans"))
+        roots.add("Space files" to File(context.filesDir, "space-imports"))
         roots.add("Exports" to File(context.filesDir, "exports"))
         val wireless = Wireless(context)
         if (wireless.code.isNotEmpty()) roots.add("Paired library" to wireless.library)
         for ((label, root) in roots) {
             if (!root.exists()) continue
-            root.walkTopDown().maxDepth(6).filter { it.isFile && !it.name.startsWith(".") }
+            root.walkTopDown().onEnter { !it.name.startsWith(".") }.maxDepth(20).filter { it.isFile && !it.name.startsWith(".") }
                 .take(4000).forEach { file ->
+                    job.ensureActive()
+                    var page = 0
                     val name = file.name
                     var score = -1
                     var detail = "$label · ${formatBytes(file.length())}"
@@ -100,19 +105,18 @@ internal object UniversalSearch {
                                 score = 60
                                 detail = "$label · text match"
                             }
-                        } else if (ext in setOf("pdf", "prismread") && file.length() < (4 shl 20)) {
-                            // Scan sessions already search OCR; avoid decoding arbitrary PDFs here.
-                            if (label == "Scans" && name.startsWith("export-")) {
-                                val sessionId = file.parentFile?.name
-                                val session = sessionId?.let { scans.firstOrNull { s -> s.id == it } }
-                                if (session?.pages?.any { it.ocr?.text?.lowercase()?.contains(query) == true } == true) {
-                                    score = 75; detail = "Scan PDF · OCR match"
-                                }
+                        } else if (ext in setOf("pdf","docx","pptx","xlsx")) {
+                            val match = try { DocumentSearch.find(context,file,query,job) }
+                                catch (e: Exception) { job.ensureActive(); null }
+                            if (match != null) {
+                                page = match.page
+                                detail = "$label · ${match.detail}"
+                                score = 75
                             }
                         }
                     }
                     if (score >= 0) hits.add(SearchHit(name, detail, "file", file.absolutePath,
-                        uri = Uri.fromFile(file), score = score))
+                        uri = Uri.fromFile(file), page = page, score = score))
                 }
         }
         // MediaStore documents for PDFs and office files saved by other apps / PRISM.
@@ -154,6 +158,7 @@ internal fun UniversalSearchScreen(onNote: (String) -> Unit, onCard: (String) ->
     LaunchedEffect(query) {
         if (query.trim().length < 2) { searching = false; hits = emptyList(); return@LaunchedEffect }
         searching = true
+        kotlinx.coroutines.delay(250)
         hits = withContext(Dispatchers.IO) { UniversalSearch.search(context, query) }
         searching = false
     }
@@ -161,6 +166,8 @@ internal fun UniversalSearchScreen(onNote: (String) -> Unit, onCard: (String) ->
         MessageBanner(message) { message = "" }
         OutlinedTextField(query, { query = it.take(120) }, Modifier.fillMaxWidth().padding(12.dp),
             label = { Text("Search everything offline") }, singleLine = true)
+        Text("Local PDF (first 200 pages), DOCX, PPTX and XLSX contents up to 16 MiB. Protected files and device providers use names only.",
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (query.trim().length >= 2 && !searching && hits.isEmpty()) {
             EmptyState("No matches", "Try a filename, note text, scan OCR word or Spaces card title.")
@@ -220,12 +227,19 @@ internal fun FileManagerScreen(onScan: (String) -> Unit, onCard: (String) -> Uni
         }
     }
     data class Entry(val name: String, val detail: String, val uri: Uri, val file: File?, val target: String? = null)
-    val entries = remember(location, revision, wireless.code, query) {
+    val selected = remember(location,query,revision) { mutableStateListOf<File>() }
+    var showBoards by remember { mutableStateOf(false) }
+    var relocating by remember { mutableStateOf(false) }
+    var folder by remember { mutableStateOf("") }
+    var newName by remember { mutableStateOf("") }
+    var limit by remember(location,query) { mutableIntStateOf(100) }
+    val entries = remember(limit,location, revision, wireless.code, query) {
         val out = ArrayList<Entry>()
         fun addTree(label: String, root: File) {
             if (!root.exists()) return
-            val files = root.walkTopDown().maxDepth(4).filter { it.isFile && !it.name.startsWith(".") }
-                .sortedByDescending { it.lastModified() }.take(400)
+            val files = root.walkTopDown().onEnter { !it.name.startsWith(".") }.maxDepth(20)
+                .filter { it.isFile && !it.name.startsWith(".") && it.relativeTo(root).path.contains(query,true) }
+                .sortedByDescending { it.lastModified() }.take(limit)
             for (f in files) {
                 if (query.isNotBlank() && !f.name.contains(query, true) &&
                     !f.relativeTo(root).path.contains(query, true)) continue
@@ -257,7 +271,49 @@ internal fun FileManagerScreen(onScan: (String) -> Unit, onCard: (String) -> Uni
         }
         out
     }
-    BackHandler { onBack() }
+    fun batch(action: (File) -> Unit) {
+        val files = selected.toList()
+        operate {
+            var failure: String? = null
+            val completed = files.count { file ->
+                try { action(file); true }
+                catch (e: Exception) { failure = "${file.name} · ${e.message}"; false }
+            }
+            "$completed of ${files.size} completed" + (failure?.let { " · $it" } ?: "")
+        }
+    }
+    if (showBoards) AlertDialog(onDismissRequest = { showBoards = false },
+        title = { Text("Link selection to Space") },
+        text = {
+            val boards = remember { SpacesStore(context).boards() }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                boards.forEach { board ->
+                    TextButton(onClick = {
+                        showBoards = false
+                        val store = SpacesStore(context)
+                        batch { store.addFile(board.id,Uri.fromFile(it),it.name) }
+                    }) { Text(board.name) }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { showBoards = false }) { Text("Cancel") } })
+    if (relocating) AlertDialog(onDismissRequest = { relocating = false },
+        title = { Text("Move within Incoming") },
+        text = {
+            Column {
+                OutlinedTextField(folder,{ folder=it },singleLine=true,label={ Text("Folder path (blank for root)") })
+                if (selected.size == 1) OutlinedTextField(newName,{ newName=it },singleLine=true,label={ Text("Name") })
+                Text("New folders are created. Existing Space links may need relinking.")
+            }
+        }, confirmButton = {
+            TextButton(onClick = {
+                relocating = false
+                val single = selected.size == 1
+                val path = folder
+                val name = newName
+                batch { LocalFiles.relocate(context,it,path,if (single) name else it.name) }
+            }) { Text("Move") }
+        }, dismissButton = { TextButton(onClick = { relocating = false }) { Text("Cancel") } })
+    BackHandler { if (selected.isNotEmpty()) selected.clear() else onBack() }
     ToolScreen("Files", "Offline library, imports and provider sync", onBack, actions = {
         TextButton(enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import") }
         TextButton(onClick = onSearch) { Text("Search") }
@@ -270,6 +326,42 @@ internal fun FileManagerScreen(onScan: (String) -> Unit, onCard: (String) -> Uni
         }
         OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth().padding(12.dp),
             label = { Text("Filter this location") }, singleLine = true)
+        if (selected.isNotEmpty() && !busy) ChipRow {
+            Text("${selected.size} selected")
+            TextButton(onClick = { selected.clear() }) { Text("Clear") }
+            TextButton(onClick = {
+                selected.clear()
+                selected.addAll(entries.mapNotNull { it.file })
+            }) { Text("Select visible") }
+            if (location != "Trash") {
+                TextButton(onClick = { showBoards = true }) { Text("Link to Space") }
+                TextButton(onClick = {
+                    val files = selected.toList()
+                    operate { "Exports · ${LocalFiles.archive(context,files).name}" }
+                }) { Text("Create ZIP") }
+                TextButton(onClick = { batch { file ->
+                    file.inputStream().use { LocalFiles.copy(File(context.filesDir,"Incoming"),file.name,it) }
+                } }) { Text("Copy to Incoming") }
+                if (location == "Incoming") TextButton(onClick = {
+                    folder = selected.first().relativeTo(File(context.filesDir,"Incoming")).parent.orEmpty()
+                    newName = selected.first().name
+                    relocating = true
+                }) { Text("Move / rename") }
+                if (wireless.code.isNotEmpty() && location != "Paired library") TextButton(onClick = {
+                    val files = selected.toList()
+                    operate {
+                        val count = files.count { runCatching { wireless.queueCopy(it) }.isSuccess }
+                        "$count of ${files.size} queued · " + runCatching { wireless.run() }.getOrDefault("Retry from Connect")
+                    }
+                }) { Text("Sync copies") }
+            }
+            if (location != "Paired library") {
+                val restore = location == "Trash"
+                TextButton(onClick = { batch { LocalFiles.trash(context,it,restore) } }) {
+                    Text(if (restore) "Restore" else "Trash")
+                }
+            }
+        }
         if (location == "Home") {
             GlassCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp), padding = 12) {
                 Text("Incoming", fontWeight = FontWeight.SemiBold)
@@ -297,6 +389,11 @@ internal fun FileManagerScreen(onScan: (String) -> Unit, onCard: (String) -> Uni
                     }
                 }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        entry.file?.let { file ->
+                            Checkbox(file in selected, enabled = !busy, onCheckedChange = {
+                                if (it) selected.add(file) else selected.remove(file)
+                            })
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(entry.name, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(entry.detail, style = MaterialTheme.typography.bodySmall,
@@ -306,7 +403,8 @@ internal fun FileManagerScreen(onScan: (String) -> Unit, onCard: (String) -> Uni
                             scope.launch {
                                 try {
                                     val uri = withContext(Dispatchers.IO) {
-                                        val file = entry.file ?: return@withContext entry.uri
+                                        val file = entry.file ?: if (entry.uri.scheme == "file") File(requireNotNull(entry.uri.path))
+                                            else return@withContext entry.uri
                                         val dir = File(context.cacheDir, "share/${java.util.UUID.randomUUID()}")
                                         val copy = file.inputStream().use { LocalFiles.copy(dir, file.name, it) }
                                         androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", copy)
@@ -320,6 +418,9 @@ internal fun FileManagerScreen(onScan: (String) -> Unit, onCard: (String) -> Uni
                     val local = entry.file
                     if (local != null) ChipRow {
                         if (location != "Trash") {
+                            if (local.extension.equals("zip",true)) TextButton(enabled = !busy, onClick = {
+                                operate { "Extracted to Incoming/${LocalFiles.extract(context,local).name}" }
+                            }) { Text("Extract") }
                             TextButton(enabled = !busy, onClick = { operate {
                                 val copy = local.inputStream().use { LocalFiles.copy(File(context.filesDir, "Incoming"), local.name, it) }
                                 "Copied to Incoming · ${copy.name}"
@@ -340,6 +441,8 @@ internal fun FileManagerScreen(onScan: (String) -> Unit, onCard: (String) -> Uni
                     }
                 }
             }
+            if (entries.size == limit && entries.firstOrNull()?.file != null)
+                TextButton(onClick = { limit += 100 }) { Text("Show more") }
             Spacer(Modifier.height(24.dp))
         }
     }

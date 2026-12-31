@@ -147,7 +147,7 @@ internal class Wireless(private val context: Context) {
         }
     }
 
-    fun pair(value: String) {
+    fun pair(value: String) = synchronized(lock) {
         val parts = value.trim().split('|')
         require(parts.size==5 && parts[0]=="PS3" && parts.slice(2..3).all { it.matches(Regex("[a-f0-9]{64}")) })
         require(parts[1].isNotBlank() && value.length<=1024)
@@ -158,19 +158,55 @@ internal class Wireless(private val context: Context) {
         ensureScheduled()
     }
 
-    fun forget() {
-        scheduler.cancel(39471)
-        config.edit().clear().apply()
+    private fun archivePending() {
+        val pending = config.all.filterKeys { it.startsWith("pending:") }
+        if (pending.isEmpty()) return
+        TransferHistory(context).use { history ->
+            for ((key,value) in pending) {
+                val parts = (value as String).split('|')
+                val file = File(backupDir(),parts.first())
+                check(file.canonicalFile.parentFile == backupDir().canonicalFile)
+                history.preserve(key.removePrefix("pending:"),file,parts[1])
+            }
+        }
     }
 
-    fun select(tree: Uri) {
+    private fun release(tree: String?) {
+        if (tree == null) return
+        val cr = context.contentResolver
+        val grant = cr.persistedUriPermissions.find { it.uri.toString() == tree } ?: return
+        val flags = (if (grant.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+            (if (grant.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+        cr.releasePersistableUriPermission(grant.uri,flags)
+    }
+
+    fun forget() = synchronized(lock) {
+        val old = config.getString("tree",null)
+        archivePending()
+        check(config.edit().clear().commit()) { "Could not clear pairing" }
+        scheduler.cancel(39471)
+        release(old)
+    }
+
+    fun select(tree: Uri) = synchronized(lock) {
+        check(code.isNotEmpty())
+        val old = config.getString("tree",null)
+        if (old != tree.toString()) archivePending()
         val cr = context.contentResolver
         val granted = runCatching {
             cr.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             true
         }.isSuccess
         if (!granted) cr.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        config.edit().putString("tree",tree.toString()).apply()
+        val edit = config.edit().putString("tree",tree.toString())
+        if (old != tree.toString()) {
+            // Document IDs and timestamps have meaning only under their original grant.
+            for (key in config.all.keys) {
+                if (key.substringBefore(':') in setOf("source","import","doc","stamp","pending")) edit.remove(key)
+            }
+        }
+        check(edit.commit())
+        if (old != tree.toString()) release(old)
     }
 
     // Import a selected SAF tree without following remote URIs.
@@ -315,6 +351,8 @@ internal class Wireless(private val context: Context) {
                     continue
                 }
                 if (canWrite && remote != null && uri != null) {
+                    // Preserve any intervening provider edit before a recovery attempt.
+                    saveProviderRevision(path,uri,remote)
                     val restored = runCatching {
                         requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
                             backup.inputStream().use { it.copyTo(out, 65536) }
@@ -336,6 +374,27 @@ internal class Wireless(private val context: Context) {
                 // Leave the pending marker for the next reconciliation pass.
             }
         }
+    }
+
+    private fun saveProviderRevision(path: String, uri: Uri, digest: String) {
+        val tmp = File.createTempFile("provider-", ".part",context.cacheDir)
+        try {
+            requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                tmp.outputStream().use { out ->
+                    val buffer = ByteArray(65536)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n == -1) break
+                        total += n
+                        require(total <= (2L shl 30))
+                        out.write(buffer,0,n)
+                    }
+                }
+            }
+            check(tmp.sha() == digest)
+            TransferHistory(context).use { it.preserve(path,tmp,digest) }
+        } finally { tmp.delete() }
     }
 
     private fun writeBack(tree: Uri, root: File): Pair<Int,Int> {
@@ -371,7 +430,9 @@ internal class Wireless(private val context: Context) {
                     file.inputStream().use { input -> input.copyTo(out, 65536) }
                     out.flush()
                 }
-                if (providerHash(cr, uri) != local) {
+                val actual = providerHash(cr,uri)
+                if (actual != local) {
+                    saveProviderRevision(path,uri,actual)
                     runCatching { Docs.deleteDocument(cr, uri) }
                     error("Provider write verification failed")
                 }
@@ -403,7 +464,7 @@ internal class Wireless(private val context: Context) {
                 val uri = Docs.buildDocumentUriUsingTree(tree, doc)
                 val safeDoc = doc.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
                     .joinToString("").take(32)
-                val backup = File(backupDir(), "$safeDoc-${value.take(12)}.bak")
+                val backup = File.createTempFile("write-$safeDoc-", ".bak", backupDir())
                 val remote = MessageDigest.getInstance("SHA-256")
                 requireNotNull(cr.openInputStream(uri)).use { input ->
                     FileOutputStream(backup).use { saved ->
@@ -429,12 +490,15 @@ internal class Wireless(private val context: Context) {
                     return@runCatching
                 }
                 // Record the durable backup before truncating the provider file.
-                config.edit().putString("pending:$path", "${backup.name}|$value|$local").commit()
+                TransferHistory(context).use { it.preserve(path,backup,value) }
+                check(config.edit().putString("pending:$path", "${backup.name}|$value|$local").commit())
                 requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
                     file.inputStream().use { input -> input.copyTo(out, 65536) }
                     out.flush()
                 }
-                if (providerHash(cr, uri) != local) {
+                val actual = providerHash(cr,uri)
+                if (actual != local) {
+                    saveProviderRevision(path,uri,actual)
                     val restored = runCatching {
                         requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
                             backup.inputStream().use { it.copyTo(out, 65536) }
@@ -455,7 +519,7 @@ internal class Wireless(private val context: Context) {
                 }.getOrNull() ?: stamp
                 val edit = config.edit().putString("import:$path", local).remove("pending:$path")
                 if (after != null) edit.putString("stamp:$path", after)
-                edit.putString("source:$path", "$tree/$doc/${after ?: "0"}/${file.length()}").apply()
+                check(edit.putString("source:$path", "$tree/$doc/${after ?: "0"}/${file.length()}").commit())
                 backup.delete()
                 written++
             }.onFailure { conflicts++ }

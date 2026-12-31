@@ -59,3 +59,6 @@ Optional sheet chart data holds zero-based col, row, count and line mode. The nu
 
 ### Portable Spaces v1
 The GTK worker and Pocket share a ZIP envelope containing UTF-8 space.json and flat assets/<id>-<filename> entries. Coordinates use desktop board units. Pocket converts each horizontal cell to 140 units and vertical cell to 110. Ink stores alternating offsets relative to its origin. Page references are one-based. File nodes reference embedded entries only. Imports create independent boards and local copies. Readers constrain metadata to 8 MiB, assets to 440 MiB expanded, nodes to 2048 and edges to 4096. Pocket embeds scans as PDF snapshots. Nested links and folders require separate handling and block export.
+
+### Pocket library boundaries
+DocumentSearch reads app-owned incoming, export, embedded Space and paired files on demand. Search opens PDF and PPTX locations directly and identifies paragraph or sheet references for Office hits. It limits Office/PDF inputs to 16 MiB and PDFs to 200 pages. MediaStore enumeration uses names. LocalFiles stages ZIP extraction in a hidden directory before a single publish. Extraction refuses hidden or ambiguous path components, more than 16 levels, 2048 entries or 440 MiB expanded. ZIP creation flattens the selected files with collision suffixes. Trash retains the source subtree under a unique recovery ID.

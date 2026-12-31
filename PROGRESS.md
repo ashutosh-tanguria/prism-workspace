@@ -166,3 +166,6 @@ Desktop Wireless and Pocket now maintain local paired-transfer journals with pre
 
 ### Space snapshot exchange
 Desktop and Android compile checks passed. Synthetic Rust pack/unpack preserved asset contents, removed the linked absolute file path and refused traversal. Pocket adds fit, drawn strokes, undo stroke and connector editing. Import, share and paired delivery need functional verification. No acceptance change. Next connect file search to document contents and finish bulk library operations.
+
+### Library, camera and provider continuation
+Kotlin debug compile and desktop debug build passed. Pocket now searches local document contents, opens matching PDF pages and PPTX slides, and supports bulk actions, bounded ZIP handling, nested Incoming moves and restore. The live scanner rotates detected corners, processes photos on the camera handler and avoids auto recapture until the page clears. QR launch requests permission. Provider switches and previous versions are protected as described in CONNECT_PROTOCOL. Desktop Files now exposes Open With on the selection. No UI, provider, device or runtime verification. Next finish connector label exchange.
