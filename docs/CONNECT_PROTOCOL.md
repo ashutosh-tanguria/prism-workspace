@@ -48,3 +48,7 @@ Transfer journals are local and add no PS3 frames. Desktop Sent records completi
 Pocket can enqueue a .prismspace as an ordinary file. Import creates a separate board and embedded files on each receiver. This is explicit snapshot exchange. It does not establish live board replication or resolve simultaneous board edits.
 
 Provider transitions serialize against transfer passes. Pocket archives pending original bytes in transfer history before forgetting a peer or replacing a tree. Changing a tree clears tree-specific IDs, timestamps and hash baselines. The Phone directory is shared with the new tree, so choosing another folder merges files. Write-back requires a committed pending record and a saved revision before truncating an existing provider document. A mismatched provider result is saved separately before rollback. Provider-side races and grant revocation still require device qualification.
+
+## Explicit direct Internet invitations
+
+PR2W uses PR2 framing and approval with a public IPv4 endpoint. Network details must enable Internet mode separately. The host listens on the selected private interface at the configured port and advertises the supplied public endpoint. It sends no discovery broadcasts in this mode. The network must already forward that same TCP port. Pocket scopes consent to the entered invitation. PR1 and PR2 keep their local address checks. Automatic router configuration and reachability checks are outside this path. WAN operation remains unverified.

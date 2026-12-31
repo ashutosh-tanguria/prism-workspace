@@ -4,7 +4,7 @@ typedef struct {
     GSubprocess *p;
     GDataInputStream *lines;
     GWeakRef owner, board_owner;
-    W *to_board;
+    W *to_board, *wan, *endpoint;
     gboolean linked, link_requested;
     W *directory, *stop, *result, *code, *qr, *approve, *ip, *send, *start, *join;
     char *file, *image;
@@ -93,14 +93,25 @@ static void start_peer(W *w, Link *l) {
     }
     if (!send)
         put("receive-dir", dir);
-    if (!host && ((!g_str_has_prefix(TXT(l->code), "PR1|") && !g_str_has_prefix(TXT(l->code), "PR2|")) || strlen(TXT(l->code)) > 300)) {
+    gboolean wan = gtk_check_button_get_active(GTK_CHECK_BUTTON(l->wan));
+    if (wan && host && !*TXT(l->endpoint)) {
+        gtk_label_set_text(GTK_LABEL(l->result),"Enter a public IPv4 address and forwarded port");
+        return;
+    }
+    if (!host && wan != g_str_has_prefix(TXT(l->code),"PR2W|")) {
+        gtk_label_set_text(GTK_LABEL(l->result),"Check Internet mode in Network details");
+        return;
+    }
+    if (!host && ((!wan && !g_str_has_prefix(TXT(l->code), "PR1|") && !g_str_has_prefix(TXT(l->code), "PR2|")) || strlen(TXT(l->code)) > 300)) {
         gtk_label_set_text(GTK_LABEL(l->result), "Paste a valid PRISM invitation");
         return;
     }
     l->image = scratch("pgm");
+    const char *role = wan ? (host ? "host2w" : "join2w") :
+        host ? "host2" : g_str_has_prefix(TXT(l->code),"PR2|") ? "join2" : "join";
     l->p = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE, NULL, exe,
-                            "connect", host ? "host2" : g_str_has_prefix(TXT(l->code),"PR2|") ? "join2" : "join", send ? "send" : "receive",
-                            send ? l->file : dir, host ? TXT(l->ip) : NULL, l->image, NULL);
+                            "connect", role, send ? "send" : "receive",
+                            send ? l->file : dir, host ? TXT(l->ip) : NULL, l->image, wan ? TXT(l->endpoint) : NULL, NULL);
     if (!l->p)
         return;
     if (!host) {
@@ -228,6 +239,10 @@ static void connect_panel(Shell *s) {
     W *details = box(1, 6);
     APP(details, label(g_get_host_name()));
     APP(details, l->ip);
+    l->wan=gtk_check_button_new_with_label("Internet • direct transfer");
+    APP(details,l->wan);
+    APP(details,l->endpoint=entry("Host only • public IPv4:port"));
+    APP(details,label("Requires an existing same-port TCP forward."));
     gtk_expander_set_child(GTK_EXPANDER(network), details);
     Doc *d = current(s);
     g_weak_ref_init(&l->board_owner,d && d->board ? d->root : NULL);

@@ -129,6 +129,7 @@ class Pocket:ComponentActivity(){
         var receiveBoard by remember { mutableStateOf<SpaceBoard?>(null) }
         var receiveChoices by remember { mutableStateOf<List<SpaceBoard>?>(null) }
         var invitation by remember{mutableStateOf("")}
+        var internetAllowed by remember(invitation) { mutableStateOf(false) }
         var active by remember{mutableStateOf<Direct?>(null)}
         var items by remember{mutableStateOf(incoming.listFiles()?.filter{!it.name.endsWith(".part")}.orEmpty())}
         var filename by remember{mutableStateOf("")}
@@ -210,7 +211,7 @@ class Pocket:ComponentActivity(){
         }
         fun sendPrepared(prepare: () -> File) {
             val code = invitation
-            val link = Direct()
+            val link = Direct(internetAllowed)
             active = link
             status = "Preparing transfer…"
             work {
@@ -761,6 +762,10 @@ class Pocket:ComponentActivity(){
                         OutlinedTextField(invitation,{invitation=it.take(300)},label={Text("Desktop invitation")},
                             modifier=Modifier.fillMaxWidth(),singleLine=true,
                             visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+                        if (invitation.trim().startsWith("PR2W|")) Row(verticalAlignment=Alignment.CenterVertically) {
+                            Checkbox(internetAllowed,{internetAllowed=it},enabled=active==null)
+                            Text("Allow Internet transfer to "+invitation.trim().split('|').getOrNull(1))
+                        }
                         OutlinedButton(onClick={if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
                             launchQrCamera() else qrPermission.launch(android.Manifest.permission.CAMERA)}){Text("Scan QR with camera")}
                         if (active==null) {
@@ -830,11 +835,11 @@ class Pocket:ComponentActivity(){
                         else for(send in listOf(false,true)){
                             val u=uri
                             Button(enabled=!send||u!=null,onClick={
-                                val link=Direct();active=link;status="Connecting…"
+                                val code=invitation;val link=Direct(internetAllowed);active=link;status="Connecting…"
                                 work{
                                     try{
                                         val (n,size)=if(send)info(u!!)else "" to 0L
-                                        val received=link.join(invitation,incoming,send,n,size,{cr.openInputStream(u!!)!!}){status=it}
+                                        val received=link.join(code,incoming,send,n,size,{cr.openInputStream(u!!)!!}){status=it}
                                         items=incoming.listFiles()?.filter{!it.name.endsWith(".part")}.orEmpty()
                                         val board=receiveBoard
                                         status=if (received!=null && board!=null && !send) {

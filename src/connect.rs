@@ -146,13 +146,28 @@ fn transfer(mut s: impl Read + Write, send: bool, path: &Path) -> Result<()> {
     println!("Complete • {size} bytes verified");
     Ok(())
 }
+fn internet_endpoint(addr: SocketAddr) -> bool {
+    let IpAddr::V4(ip) = addr.ip() else { return false };
+    let [a,b,c,_]=ip.octets();
+    addr.port() >= 1024 && !local(addr.ip()) && !ip.is_link_local() && !ip.is_documentation()
+        && a!=0 && a<224 && !(a==198 && matches!(b,18|19)) && !(a==192 && b==0 && c==0)
+}
+
 pub fn start(a: &[String]) -> Result<()> {
+    let wan = matches!(a.first().map(String::as_str),Some("host2w"|"join2w"));
+    let advertised=if a.first().is_some_and(|v|v=="host2w") {
+        let endpoint=a.get(5).ok_or("Expected public endpoint")?.parse::<SocketAddr>()?;
+        if !internet_endpoint(endpoint) { return Err("Use a public IPv4 address and port 1024–65535".into()); }
+        Some(endpoint)
+    } else { None };
+    let transport=DirectTls{wan,advertised};
     let role = match a.first().map(String::as_str) {
         Some("host" | "host2") if matches!(a.len(), 4 | 5) => Role::Host {
             bind: a[3].parse()?,
             qr: a.get(4).map(Path::new),
         },
-        Some("join" | "join2") if a.len() == 3 => Role::Join,
+        Some("host2w") if a.len()==6 => Role::Host {bind:a[3].parse()?,qr:Some(Path::new(&a[4]))},
+        Some("join" | "join2" | "join2w") if a.len() == 3 => Role::Join,
         _ => return Err("Invalid Connect role or arguments".into()),
     };
     let direction = match a[1].as_str() {
@@ -160,11 +175,11 @@ pub fn start(a: &[String]) -> Result<()> {
         "receive" => Direction::Receive,
         _ => return Err("Invalid transfer direction".into()),
     };
-    if a[0].ends_with('2') {
-        let channel = LanTls.approve(Protocol::ResumableV2, role, direction)?;
+    if wan || a[0].ends_with('2') {
+        let channel = transport.approve(Protocol::ResumableV2, role, direction)?;
         return super::resume::transfer(channel, direction == Direction::Send, Path::new(&a[2]));
     }
-    run(&LanTls, role, direction, Path::new(&a[2]))
+    run(&transport, role, direction, Path::new(&a[2]))
 }
 
 fn run(provider: &impl Transport, role: Role<'_>, direction: Direction, path: &Path) -> Result<()> {
@@ -172,8 +187,8 @@ fn run(provider: &impl Transport, role: Role<'_>, direction: Direction, path: &P
     transfer(channel, direction == Direction::Send, path)
 }
 
-struct LanTls;
-impl Transport for LanTls {
+struct DirectTls { wan: bool, advertised: Option<SocketAddr> }
+impl Transport for DirectTls {
     type Channel = SslStream<TcpStream>;
     fn approve(
         &self,
@@ -181,7 +196,7 @@ impl Transport for LanTls {
         role: Role<'_>,
         direction: Direction,
     ) -> Result<Self::Channel> {
-        let version = if protocol == Protocol::ResumableV2 {
+        let version = if self.wan { "PR2W" } else if protocol == Protocol::ResumableV2 {
             "PR2"
         } else {
             "PR1"
@@ -193,13 +208,13 @@ impl Transport for LanTls {
             if !local(bind) {
                 return Err("Choose a private IPv4 address".into());
             }
-            let l = TcpListener::bind((bind, 0))?;
+            let l = TcpListener::bind((bind, self.advertised.map_or(0,|ep|ep.port())))?;
             let mut random = [0u8; 24];
             rand_bytes(&mut random)?;
             let token = hex(&random);
             let code = format!(
                 "{version}|{}|{pin}|{token}|{}",
-                l.local_addr()?,
+                self.advertised.unwrap_or(l.local_addr()?),
                 if send { "S" } else { "R" }
             );
             if let Some(file) = qr {
@@ -222,7 +237,7 @@ impl Transport for LanTls {
             }
             println!("Invite {code}");
             // Only broadcast the service and public certificate hint, never the invitation.
-            if bind.is_ipv4() && !bind.is_loopback() {
+            if !self.wan && bind.is_ipv4() && !bind.is_loopback() {
                 let hint = format!("PRISM-NEARBY/1 {}", &pin[..12]);
                 std::thread::spawn(move || {
                     if let Ok(udp) = std::net::UdpSocket::bind((bind, 0)) {
@@ -237,7 +252,7 @@ impl Transport for LanTls {
             let mut peer = None;
             for _ in 0..6 {
                 let (t, addr) = l.accept()?;
-                if !local(addr.ip()) {
+                if !local(addr.ip()) && !(self.wan && addr.is_ipv4()) {
                     continue;
                 }
                 if let Ok(mut c) = stream(&ctx, t, true) {
@@ -272,8 +287,8 @@ impl Transport for LanTls {
                 return Err("Invitation or direction mismatch".into());
             }
             let addr: SocketAddr = p[1].parse()?;
-            if !local(addr.ip()) {
-                return Err("LAN only".into());
+            if (self.wan && !internet_endpoint(addr)) || (!self.wan && !local(addr.ip())) {
+                return Err("Invitation address does not match the network mode".into());
             }
             let mut s = stream(
                 &ctx,

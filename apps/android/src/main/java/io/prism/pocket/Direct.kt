@@ -16,7 +16,7 @@ private class Invitation(val pin:String): X509TrustManager {
             throw java.security.cert.CertificateException("Certificate mismatch")
     }
 }
-class Direct {
+class Direct(private val allowInternet:Boolean=false) {
     @Volatile private var socket:Socket? = null
     @Volatile var cancelled = false
         private set
@@ -27,15 +27,20 @@ class Direct {
     }
     fun join(code:String,folder:File,sending:Boolean,name:String,size:Long,source:()->InputStream,report:(String)->Unit):File? {
         val fields=code.trim().split('|')
-        require(fields.size==5 && fields[0] in listOf("PR1","PR2") && fields[3].matches(Regex("[a-f0-9]{48}")))
-        val resume=fields[0]=="PR2"
+        require(fields.size==5 && fields[0] in listOf("PR1","PR2","PR2W") && fields[3].matches(Regex("[a-f0-9]{48}")))
+        val internet=fields[0]=="PR2W"
+        require(!internet || allowInternet)
+        val resume=internet || fields[0]=="PR2"
         require(fields[4]==if(sending) "R" else "S"){"Choose the matching direction"}
         val (ip,port)=fields[1].split(':')
         require(ip.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")))
         val addr=InetAddress.getByName(ip)
         val octets = addr.address.map { it.toInt() and 255 }
-        require(addr.isSiteLocalAddress || addr.isLoopbackAddress ||
-            (octets.size == 4 && octets[0] == 100 && octets[1] in 64..127))
+        val local=addr.isSiteLocalAddress || addr.isLoopbackAddress ||
+            (octets.size == 4 && octets[0] == 100 && octets[1] in 64..127)
+        if (!internet) require(local)
+        else require(!local && !addr.isLinkLocalAddress && octets.size==4 && octets[0] in 1..223 &&
+            port.toInt() in 1024..65535 && ip==addr.hostAddress)
         val ctx=SSLContext.getInstance("TLSv1.3")
         ctx.init(null,arrayOf(Invitation(fields[2])),null)
         val tcp=Socket()
