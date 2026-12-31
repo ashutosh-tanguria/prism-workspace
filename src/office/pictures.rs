@@ -41,6 +41,13 @@ pub(super) fn read(
         let Some(mut layer) = templates.frame(rels, pic, sx, sy) else {
             continue;
         };
+        let (group, equation) = slides::shape_meta(pic);
+        if let Some(group) = group {
+            layer["group"] = group.into();
+        }
+        if equation {
+            layer["equation"] = 1.into();
+        }
         if named(pic, "graphicFrame") {
             if layers.len() < 64 && (slide_table::read(pic, &mut layer)? || slide_chart::read(pkg,rels,pic,&mut layer)?) {
                 layers.push(layer);

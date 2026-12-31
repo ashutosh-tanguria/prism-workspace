@@ -488,6 +488,8 @@ static void image_select(W *w, Studio *s) {
 #include "page_size.h"
 #include "arrange.h"
 #include "slide_data_editor.h"
+#include "templates.h"
+#include "equation.h"
 static void transform_image(W *w, Studio *s) {
     J *layers = field(s->p, "layers");
     J *l = s->selected < 0 ? NULL : at(layers, s->selected);
@@ -668,11 +670,18 @@ static void move_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
     int snap=integer(s->p,"gridStep");
     if (snap>0) {x=round(x/snap)*snap; y=round(y/snap)*snap;}
     if (s->resizing) {
-        setj(l, "w", jd(CLAMP(x, 24, 1600)));
-        setj(l, "h", jd(CLAMP(y, 12, 1600)));
+        double nw = CLAMP(x, 24, 1600), nh = CLAMP(y, 12, 1600);
+        if (str(l,"group") && *str(l,"group"))
+            group_transform(s,l,val(l,"x"),val(l,"y"),nw,nh);
+        else {
+            setj(l, "w", jd(nw));
+            setj(l, "h", jd(nh));
+        }
+    } else if (str(l,"group") && *str(l,"group")) {
+        group_move(s,l,x,y);
     } else {
-        group_move(s,l,CLAMP(x,0,page_dimension(s->root,s->p,0)-18),
-            CLAMP(y,0,page_dimension(s->root,s->p,1)-16));
+        setj(l,"x",jd(CLAMP(x,0,page_dimension(s->root,s->p,0)-18)));
+        setj(l,"y",jd(CLAMP(y,0,page_dimension(s->root,s->p,1)-16)));
     }
     gtk_widget_queue_draw(s->area);
 }
@@ -766,6 +775,8 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     APP(sidebar, s->face);
     if (s->kind==DOCUMENT || s->kind==ART)
         btn(sidebar,NULL,"Page size and margins",page_size_dialog,s);
+    if (s->kind!=SHEET)
+        btn(sidebar,NULL,"Save as template",save_template_dialog,s);
     ON(s->layout, "notify::selected", option, s);
     ON(s->paper, "notify::selected", option, s);
     ON(s->face, "notify::selected", option, s);
@@ -805,6 +816,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         APP(sidebar, nav);
         wide(btn(nav, NULL, "Outline", show_outline, s));
         wide(btn(nav, NULL, "Insert table", insert_table, s));
+        wide(btn(nav, NULL, "Insert equation", equation_dialog, s));
         W *details = gtk_expander_new("Margins, header and footer");
         APP(sidebar, details);
         W *b = box(1, 4);
@@ -861,6 +873,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         btn(data,NULL,"Table",slide_data_editor,s);
         btn(data,NULL,"Chart",slide_data_editor,s);
         btn(data,NULL,"Shape",vector_editor,s);
+        btn(data,NULL,"Equation",equation_dialog,s);
     }
     if (s->kind!=SHEET) arrange_tools(layers,s);
     W *effects = box(0,2);
@@ -916,26 +929,60 @@ static void new_project(W *w, Shell *shell) {
     S(k) = F("Project:%s", TXT(name));
     S(old) = get(k, NULL);
     if (old) {
-        gtk_label_set_text(GTK_LABEL(NEXT(theme)), "Name already exists");
+        W *hint = g_object_get_data(G_OBJECT(w), "hint");
+        if (hint)
+            gtk_label_set_text(GTK_LABEL(hint), "Name already exists");
         return;
     }
-    J *root = project(kind, (int[]){0, 2, 4, 1}[kind], starters[t],
-                      kind == SLIDES ? 3
-                      : kind == ART  ? 2
-                      : t == 12      ? 5
+    const char *saved = g_object_get_data(G_OBJECT(w), "template");
+    J *root = NULL;
+    if (saved && *saved) {
+        S(tname) = g_strdup(saved);
+        root = template_load(tname);
+        if (!root) {
+            msg(shell, "Saved template is unavailable");
+            return;
+        }
+    } else {
+        root = project(kind, (int[]){0, 2, 4, 1}[kind], starters[t],
+                       kind == SLIDES ? 3
+                       : kind == ART  ? 2
+                       : t == 12      ? 5
                                      : 0);
+    }
     dismiss(w);
     studio_open(shell, k, root, NULL);
 }
+static void create_template_chosen(W *drop, GParamSpec *spec, W *create) {
+    guint i = gtk_drop_down_get_selected(GTK_DROP_DOWN(drop));
+    const char *value = NULL;
+    if (i != GTK_INVALID_LIST_POSITION && i > 0)
+        value = gtk_string_list_get_string(
+            GTK_STRING_LIST(gtk_drop_down_get_model(GTK_DROP_DOWN(drop))), i);
+    g_object_set_data_full(G_OBJECT(create), "template",
+                           value ? g_strdup(value + 7) : NULL, g_free);
+}
 static void create_menu(Shell *shell) {
-    W *b = dialog(shell, "PRISM Create", 425, 320);
+    W *b = dialog(shell, "PRISM Create", 425, 360);
     W *name = entry("Project name");
     APP(b, name);
     gtk_entry_set_max_length(GTK_ENTRY(name), 90);
     APP(b, gtk_drop_down_new_from_strings(kinds));
     APP(b, gtk_drop_down_new_from_strings(templates));
-    APP(b, cl(label("Saved locally in Spaces. Export a copy at any time."), "mini"));
-    cl(btn(b, NULL, "Create", new_project, shell), "suggested-action");
+    g_autoptr(GPtrArray) names = template_names();
+    g_autoptr(GPtrArray) choices = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(choices, g_strdup("No saved template"));
+    for (guint i = 0; i < names->len; i++)
+        g_ptr_array_add(choices, g_strdup_printf("Saved: %s", (char *)names->pdata[i]));
+    g_ptr_array_add(choices, NULL);
+    W *saved = gtk_drop_down_new_from_strings((const char **)choices->pdata);
+    APP(b, cl(label("Saved template (optional)"), "muted"));
+    APP(b, saved);
+    W *hint = cl(label("Saved locally in Spaces. Export a copy at any time."), "mini");
+    APP(b, hint);
+    W *create = cl(btn(b, NULL, "Create", new_project, shell), "suggested-action");
+    g_object_set_data(G_OBJECT(create), "hint", hint);
+    ON(saved, "notify::selected", create_template_chosen, create);
     gtk_widget_grab_focus(name);
 }
 static void project_open(Shell *s, const char *p, const char *source) {

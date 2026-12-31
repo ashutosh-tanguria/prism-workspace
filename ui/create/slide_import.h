@@ -19,11 +19,16 @@ static void slide_label(cairo_t *c, J *page, J *frame, const char *text,
     pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
     pango_layout_set_alignment(l, CLAMP(integer(frame, "align"), 0, 2));
     pango_layout_set_text(l, text, -1);
-    double size = field(frame, "size") ? CLAMP(val(frame, "size"), 4., 180.) : 16;
+    int type = integer(frame, "type");
+    gboolean tabular = field(frame, "tableCols") != NULL || integer(frame, "barChart");
+    double size = field(frame, "size") ? CLAMP(val(frame, "size"), 4., 180.)
+                  : tabular ? 16
+                  : type == 2 ? MIN(height * .62, 80)
+                  : type == 3 ? MIN(height * .59, 70) : 16;
+    gboolean heavy = header || (field(frame, "bold") ? integer(frame, "bold") : type == 2);
     int h;
     for (;;) {
-        font_style(l, integer(page, "font"), size, header || integer(frame, "bold"),
-                   integer(frame, "italic"));
+        font_style(l, integer(page, "font"), size, heavy, integer(frame, "italic"));
         pango_layout_get_pixel_size(l, NULL, &h);
         if (h <= height || size <= 7) break;
         size = MAX(7, size * .9);

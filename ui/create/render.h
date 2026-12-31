@@ -217,20 +217,15 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
         case 2:
             if (integer(l,"barChart") && slide_bars(c,p,l)) break;
             if (field(l, "tableCols") && slide_table(c, p, l)) break;
-            if (field(l, "size")) {
-                if (slide_color(l, "fill", NULL)) {
-                    cairo_rectangle(c, x, y, w, h);
-                    cairo_fill(c);
-                }
-                slide_label(c, p, l, str(l, "text"), x, y, w, h, FALSE);
-                break;
+            if (slide_color(l, "fill", NULL)) {
+                cairo_rectangle(c, x, y, w, h);
+                cairo_fill(c);
             }
-            color(c, inks[paper]);
-            typeset(c, str(l, "text"), integer(p, "font"), MIN(h * .62, 80), x, y, w, TRUE);
+            slide_label(c, p, l, str(l, "text"), x, y, w, h, FALSE);
             break;
         case 3:
-            color(c, inks[paper]);
-            typeset(c, str(l, "text"), 1, MIN(h * .59, 70), x, y, w, FALSE);
+            slide_label(c, p, l, str(l, "text"), x, y, w, MAX(0, h - 2), FALSE);
+            color(c, slide_color(l, "ink", inks[paper]));
             cairo_set_line_width(c, 1);
             cairo_move_to(c, x, y + h);
             cairo_line_to(c, x + w, y + h);

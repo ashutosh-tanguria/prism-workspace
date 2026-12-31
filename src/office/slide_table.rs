@@ -89,8 +89,9 @@ pub(super) fn write(layer: &Value, rect: [f64; 4], id: usize) -> Result<String> 
     let widths = sizes(&layer["tableCols"], w, 24)?;
     let heights = sizes(&layer["tableRows"], h, 64)?;
     let header = u8::from(layer["headerRow"].as_f64() == Some(1.));
+    let group = slides::meta_attr(layer)?;
     let mut xml = format!(
-        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Table {id}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="{header}" bandRow="1"/><a:tblGrid>"#
+        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Table {id}"{group}/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="{header}" bandRow="1"/><a:tblGrid>"#
     );
     for width in &widths {
         xml += &format!(r#"<a:gridCol w="{width}"/>"#);

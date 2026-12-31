@@ -1,5 +1,18 @@
 # PRISM — Engineering Progress
 
+## Phase I resumed · 31 December 2026 · development/prism-integration-1231
+
+STOP revoked. Resumed from checkpoint `671c035` (implementation `4c44392`). Phase I implementation estimate remains 4.29% (12/280 rows) and the full roadmap remains 5.27% implemented / 3.51% verified; no full ledger row gained acceptance credit in this pass.
+
+- Text styles now stay consistent for new and imported objects: `ui/create/slide_import.h` (`slide_label`) derives defaults from object type and honors `size`, `bold`, `italic`, `align` and `ink`; `ui/create/render.h` routes type 2 text, labels and type 3 signatures through it; `ui/create/arrange.h` (`save_geometry`) writes bold/italic only when changed from the effective value.
+- Grouped transforms: `ui/create/arrange.h` (`group_check`, `group_transform`, `group_move`) reject locked members and page overflow, move and resize whole groups from both the drag handles and the geometry dialog, and apply geometry only after validation. `ui/create/studio.h` (`move_layer`) delegates group resize and move to these helpers.
+- PPTX exchange: `src/office/slides.rs` (`TextBox`, `object`), `src/office/slide_table.rs`, `src/office/slide_chart.rs` and `src/office/write.rs` write PRISM group and equation metadata in `cNvPr` `descr` and preserve text `size`, `bold`, `italic`, `align`, `ink` and `fill`; `src/office/pictures.rs` reads the metadata back. `ui/create/model.h` validates the new `equation` flag.
+- Reusable templates: `ui/create/templates.h` saves the current project as a validated local `Template:<name>` state entry and lists saved templates. The Create dialog offers saved templates and the authoring sidebar has "Save as template".
+- Equation authoring: `ui/create/equation.h` inserts linear-notation equations with presets into Documents (body paragraph) and Slides (centered text object marked `equation`), preserved through native PPTX metadata.
+- Compilation: `cargo check --locked` passed; `scripts/native` compiled `ui/main.c` with the updated headers. No UI run, device check, PPTX fixture round trip or installer build was done this pass. Earlier runtime evidence stands.
+
+**Next continuation** — verify the new template and equation dialogs and grouped transform limits in GTK, and run a PPTX round trip with styles, groups and an equation. Remaining Phase I work still includes the open rows for independent PDF editing, Office fidelity, Docs/Sheets coverage, boards, file recovery, Pocket sync parity, network traversal and native platform hosts.
+
 ## STOPPED by user · Phase I only · 31 December 2026
 
 Branch `development/prism-integration-1231`. Start `359221f`, last implementation `4c44392`. Resume from the branch tip including this handoff. Earlier pauses and installation notes are historical. Leave existing untracked Python caches alone.

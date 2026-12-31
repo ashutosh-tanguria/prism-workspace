@@ -136,7 +136,8 @@ pub(super) fn write(
     let rid = j + 2;
     *rels += &link(rid, "chart", &format!("../{name}"));
     let id = j + 4;
+    let group = slides::meta_attr(l)?;
     Ok(format!(
-        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Chart {id}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></p:xfrm><a:graphic><a:graphicData uri="{NS}/drawingml/2006/chart"><c:chart xmlns:r="{REL}" xmlns:c="{NS}/drawingml/2006/chart" r:id="rId{rid}"/></a:graphicData></a:graphic></p:graphicFrame>"#
+        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Chart {id}"{group}/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></p:xfrm><a:graphic><a:graphicData uri="{NS}/drawingml/2006/chart"><c:chart xmlns:r="{REL}" xmlns:c="{NS}/drawingml/2006/chart" r:id="rId{rid}"/></a:graphicData></a:graphic></p:graphicFrame>"#
     ))
 }

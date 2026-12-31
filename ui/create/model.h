@@ -101,6 +101,7 @@ static gboolean valid_project(J *root) {
                 (field(l, "route") && !ordinal(l, "route", 2)) ||
                 (field(l, "italic") && !ordinal(l, "italic", 1)) ||
                 (field(l, "bold") && !ordinal(l, "bold", 1)) ||
+                (field(l, "equation") && !ordinal(l, "equation", 1)) ||
                 (field(l, "align") && !ordinal(l, "align", 2)) ||
                 (field(l, "entrance") && !ordinal(l, "entrance", 2)) ||
                 (field(l, "delayMs") && !ordinal(l, "delayMs", 5000)) ||

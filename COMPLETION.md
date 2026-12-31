@@ -131,7 +131,7 @@ Headers, footers and page numbers. | In progress | tests/word_pictures.py and te
 Tables, charts and equations. | In progress | tests/word_pictures.py · simple rectangular Word tables supported, merged tables reject import. Chart editing pending.
 Image insertion and manipulation. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
 Custom backgrounds and image opacity. | In progress | —
-Document templates. | In progress | —
+Document templates. | In progress | ui/create/templates.h · built-in starters plus named local templates saved from the current project and offered in Create. UI unverified.
 Comments and links. | In progress | Page-level comments and HTTPS sources survive two-page DOCX round trip. Inline anchors and threads pending.
 Document outline. | In progress | ui/create/outline.h · GTK heading list inspected. Navigation across overflow pages needs further verification.
 Reliable undo/redo. | In progress | —
@@ -147,12 +147,12 @@ Requirement | Status | Evidence and remaining work
 Native slide creation and editing. | In progress | —
 Slide thumbnails and reordering. | In progress | —
 Slide duplication. | In progress | ui/create · test representative multi-page projects and exports
-Templates and master layouts. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
-Text boxes and typography. | In progress | —
+Templates and master layouts. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Named reusable slide templates saved locally and offered in Create. Masters and complex shapes pending.
+Text boxes and typography. | In progress | ui/create/slide_import.h and src/office/slides.rs · size, bold, italic, alignment, ink and fill apply to new and imported text objects and survive PPTX. UI unverified.
 Image and shape editing. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
-Tables, charts and equations. | In progress | Editable table matrices and single-series column charts with PPTX exchange. Equation authoring and richer chart types pending.
+Tables, charts and equations. | In progress | Editable table matrices and single-series column charts with PPTX exchange. Linear-notation equation insertion with presets in Docs and Slides; equation marker survives native PPTX metadata. Richer chart types and typeset equation fidelity pending.
 Custom backgrounds. | In progress | Page colour picker and persisted slideBackground. Interchange and visual checks pending.
-Object layers and grouping. | In progress | Named groups and motion by dragging in the desktop editor. PPTX grouping pending.
+Object layers and grouping. | In progress | Named groups, group move and resize checked against locked members and page bounds. Group and equation metadata survive native PPTX round trip through shape descriptions. Interaction unverified.
 Alignment and distribution. | In progress | Group edges, centres and spacing on both axes. Interaction unverified.
 Snap guides. | In progress | Configurable page grid and drag snapping. Smart alignment guides pending.
 Speaker notes. | In progress | tests/native_office.py · imported, changed and independently reopened. Presenter workflow pending
@@ -193,7 +193,7 @@ Requirement | Status | Evidence and remaining work
 Native artboards. | In progress | —
 Custom canvas dimensions. | In progress | Current or all pages, 180–1600 points. PDF and PNG use page dimensions. Pointer and output verification pending.
 Text, images and vector objects. | In progress | —
-Layers and grouping. | In progress | Named groups, group movement and lock checks. Group resizing and interaction checks pending.
+Layers and grouping. | In progress | Named groups, group movement, resizing and geometry edits checked against locked members and page bounds. Interaction checks pending.
 Object locking. | In progress | Art object lock prevents transforms, text edits, stacking and deletion. Interaction pending.
 Crop, rotate, resize and flip. | In progress | —
 Image opacity. | In progress | —
@@ -202,7 +202,7 @@ Non-destructive effects. | In progress | Source pixels retained for grayscale, o
 Custom backgrounds. | In progress | Page colour picker and persisted slideBackground. Interchange and visual checks pending.
 Rulers, guides and snapping. | In progress | Page grid interval, coordinate labels and drag snapping. Movable guides pending.
 Reliable transformations. | In progress | ui/create · test representative multi-page projects and exports
-Templates. | In progress | —
+Templates. | In progress | ui/create/templates.h · named local artboard templates can be saved and reopened from Create. UI unverified.
 PNG, SVG and PDF exports where appropriate. | In progress | SVG current artboard added alongside PNG and PDF. Output fidelity unverified.
 
 ## H. PDF Studio Pro (6) · `ui/studio.h`

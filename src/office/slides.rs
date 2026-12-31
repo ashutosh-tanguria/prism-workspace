@@ -255,13 +255,48 @@ fn transform([x, y, w, h]: [f64; 4]) -> String {
     let [x, y, w, h] = [x, y, w, h].map(|v| (v * 12700.).round() as i64);
     format!(r#"<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm>"#)
 }
+// PRISM-only metadata travels in the standard shape description field, so
+// external viewers show the object and the round trip keeps named groups and
+// equation markers. Format: PRISM group:NAME | equation
+pub(super) fn meta_attr(l: &Value) -> Result<String> {
+    let group = l["group"].as_str().filter(|s| !s.is_empty());
+    let equation = l["equation"].as_f64() == Some(1.);
+    match (group, equation) {
+        (Some(g), _) if g.len() > 512 => Err("Invalid group name".into()),
+        (Some(g), true) => Ok(format!(" descr=\"PRISM group:{} | equation\"", escape(g)?)),
+        (Some(g), false) => Ok(format!(" descr=\"PRISM group:{}\"", escape(g)?)),
+        (None, true) => Ok(" descr=\"PRISM equation\"".to_owned()),
+        (None, false) => Ok(String::new()),
+    }
+}
+pub(super) fn shape_meta<'a>(n: Node<'a, '_>) -> (Option<&'a str>, bool) {
+    let Some(meta) = n
+        .descendants()
+        .find(|x| named(*x, "cNvPr"))
+        .and_then(|x| x.attribute("descr"))
+        .and_then(|d| d.strip_prefix("PRISM "))
+    else {
+        return (None, false);
+    };
+    if let Some(rest) = meta.strip_prefix("group:") {
+        if let Some(group) = rest.strip_suffix(" | equation") {
+            return ((!group.is_empty() && group.len() <= 512).then_some(group), true);
+        }
+        return ((!rest.is_empty() && rest.len() <= 512).then_some(rest), false);
+    }
+    (None, meta == "equation")
+}
 struct TextBox<'a> {
     id: usize,
     name: &'a str,
     rect: [f64; 4],
     size: f64,
     bold: bool,
-    centered: bool,
+    italic: bool,
+    align: usize,
+    ink: Option<&'a str>,
+    background: Option<&'a str>,
+    group: String,
     text: &'a str,
 }
 impl TextBox<'_> {
@@ -272,24 +307,33 @@ impl TextBox<'_> {
             rect,
             size,
             bold,
-            centered,
+            italic,
+            align,
+            ink,
+            background,
+            group,
             text,
-        } = *self;
+        } = self;
         let face = ["Sans", "Serif", "Monospace"][index(p, "font", 2)?];
-        let ink = fill(INKS[index(p, "paper", 6)?]);
+        let ink = fill(ink.unwrap_or(INKS[index(p, "paper", 6)?]));
         let sz = (size * 100.).round().clamp(100., 400000.) as i64;
-        let align = if centered { "ctr" } else { "l" };
-        let xfrm = transform(rect);
+        let align = ["l", "ctr", "r"][(*align).min(2)];
+        let xfrm = transform(*rect);
         let mut paragraphs = String::new();
         for line in text.split('\n') {
             let line = escape(line)?;
-            let b = u8::from(bold);
+            let b = u8::from(*bold);
+            let i = u8::from(*italic);
             paragraphs += &format!(
-                r#"<a:p><a:pPr algn="{align}"/><a:r><a:rPr sz="{sz}" b="{b}">{ink}<a:latin typeface="{face}"/></a:rPr><a:t>{line}</a:t></a:r></a:p>"#
+                r#"<a:p><a:pPr algn="{align}"/><a:r><a:rPr sz="{sz}" b="{b}" i="{i}">{ink}<a:latin typeface="{face}"/></a:rPr><a:t>{line}</a:t></a:r></a:p>"#
             )
         }
+        let background = match background {
+            Some(color) => fill(color),
+            None => "<a:noFill/>".to_owned(),
+        };
         Ok(format!(
-            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr lIns="0" rIns="0" tIns="0" bIns="0"><a:normAutofit/></a:bodyPr><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"#
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"{group}/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{background}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr lIns="0" rIns="0" tIns="0" bIns="0"><a:normAutofit/></a:bodyPr><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"#
         ))
     }
 }
@@ -311,6 +355,7 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
         let xfrm = transform(rect);
         let width = (l["strokeWidth"].as_f64().unwrap_or(1.).clamp(0.1,64.)*12700.).round() as i64;
         let stroke=fill(rgb(l,"stroke").unwrap_or("4B5563"));
+        let group=meta_attr(l)?;
         if kind==5 {
             let route=["straightConnector1","bentConnector2","curvedConnector3"][index(l,"route",2)?];
             let h=index(l,"flipH",1)?;
@@ -318,7 +363,7 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
             let xfrm=xfrm.replacen("<a:xfrm>",&format!(r#"<a:xfrm flipH="{h}" flipV="{v}">"#),1);
             let head=["none","triangle"][index(l,"arrowStart",1)?];
             let tail=["none","triangle"][index(l,"arrow",1)?];
-            return Ok(format!(r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{id}" name="Connector {id}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>{xfrm}<a:prstGeom prst="{route}"><a:avLst/></a:prstGeom><a:ln w="{width}">{stroke}<a:headEnd type="{head}"/><a:tailEnd type="{tail}"/></a:ln></p:spPr></p:cxnSp>"#));
+            return Ok(format!(r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{id}" name="Connector {id}"{group}/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>{xfrm}<a:prstGeom prst="{route}"><a:avLst/></a:prstGeom><a:ln w="{width}">{stroke}<a:headEnd type="{head}"/><a:tailEnd type="{tail}"/></a:ln></p:spPr></p:cxnSp>"#));
         }
         let shape=match l["shape"].as_str().unwrap_or("") {
             "document"=>"flowChartDocument",
@@ -336,7 +381,7 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
         for text in l["text"].as_str().filter(|s|s.len()<=4096).ok_or("Invalid shape text")?.split('\n') {
             paragraphs+=&format!(r#"<a:p><a:pPr algn="{align}"/><a:r><a:rPr sz="{sz}" b="{bold}" i="{italic}">{ink}</a:rPr><a:t>{}</a:t></a:r></a:p>"#,escape(text)?);
         }
-        return Ok(format!(r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Shape {id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom>{bg}{line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"#));
+        return Ok(format!(r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Shape {id}"{group}/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom>{bg}{line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"#));
     }
     if kind == 2 && l.get("tableCols").is_some() {
         return slide_table::write(l, rect, id);
@@ -347,17 +392,28 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
             .as_str()
             .filter(|s| s.len() <= 4096)
             .ok_or("Invalid label")?;
+        let size = match l["size"].as_f64() {
+            Some(v) if v.is_finite() => v.clamp(4., 180.),
+            _ if kind == 2 => (rect[3] * 0.62).min(80.),
+            _ => (rect[3] * 0.59).min(70.),
+        };
+        let bold = match l["bold"] {
+            Value::Null => kind == 2,
+            _ => index(l, "bold", 1)? == 1,
+        };
+        let italic = index(l, "italic", 1)? == 1;
+        let align = index(l, "align", 2)?;
         return TextBox {
             id,
             name: &format!("PRISM {label} {id}"),
             rect,
-            size: if kind == 2 {
-                (rect[3] * 0.62).min(80.)
-            } else {
-                (rect[3] * 0.59).min(70.)
-            },
-            bold: kind == 2,
-            centered: false,
+            size,
+            bold,
+            italic,
+            align,
+            ink: rgb(l, "ink"),
+            background: rgb(l, "fill"),
+            group: meta_attr(l)?,
             text,
         }
         .xml(p);
@@ -365,8 +421,9 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
     let shape = if kind == 0 { "rect" } else { "ellipse" };
     let xfrm = transform(rect);
     let fill = fill(rgb(l, "fill").unwrap_or(TONES[index(p, "paper", 6)?]));
+    let group = meta_attr(l)?;
     Ok(format!(
-        r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="PRISM {shape} {id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom>{fill}<a:ln><a:noFill/></a:ln></p:spPr></p:sp>"#
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="PRISM {shape} {id}"{group}/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom>{fill}<a:ln><a:noFill/></a:ln></p:spPr></p:sp>"#
     ))
 }
 pub(super) fn content(p: &Value, layout: usize) -> Result<(String, String, String)> {
@@ -390,7 +447,11 @@ pub(super) fn content(p: &Value, layout: usize) -> Result<(String, String, Strin
             rect: [rect[0] * w, rect[1] * h, rect[2] * w, rect[3] * h],
             size,
             bold,
-            centered,
+            italic: false,
+            align: usize::from(centered),
+            ink: None,
+            background: None,
+            group: String::new(),
             text,
         }
         .xml(p)?;

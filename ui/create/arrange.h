@@ -2,21 +2,43 @@ static gboolean in_group(J *l,J *other) {
     const char *name=str(l,"group");
     return l==other || (name && *name && EQ(name,str(other,"group")));
 }
-static gboolean group_move(Studio *s,J *l,double x,double y) {
+// Return 0 when every group member fits the page, 1 for a locked member, 2 for bounds.
+static int group_check(Studio *s,J *l,double nx,double ny,double nw,double nh) {
+    if (!(nw>=1 && nh>=1)) return 2;
     J *layers=field(s->p,"layers");
-    double dx=x-val(l,"x"),dy=y-val(l,"y");
+    double ox=val(l,"x"),oy=val(l,"y"),ow=val(l,"w"),oh=val(l,"h");
+    if (!(ow>=1 && oh>=1)) return 2;
+    double sx=nw/ow,sy=nh/oh;
+    double pw=page_dimension(s->root,s->p,0),ph=page_dimension(s->root,s->p,1);
     for (size_t i=0;i<len(layers);i++) {
         J *o=at(layers,i);
         if (!in_group(l,o)) continue;
-        if (integer(o,"locked") || fabs(val(o,"x")+dx)>1600 || fabs(val(o,"y")+dy)>1600 ||
-            val(o,"x")+dx< -1200 || val(o,"y")+dy< -1200) return FALSE;
+        if (integer(o,"locked")) return 1;
+        double x=nx+(val(o,"x")-ox)*sx,y=ny+(val(o,"y")-oy)*sy;
+        double w=val(o,"w")*sx,h=val(o,"h")*sy;
+        if (!(w>=1 && h>=1) || x<0 || y<0 || x+w>pw+.001 || y+h>ph+.001) return 2;
     }
+    return 0;
+}
+static gboolean group_transform(Studio *s,J *l,double nx,double ny,double nw,double nh) {
+    if (group_check(s,l,nx,ny,nw,nh)) return FALSE;
+    J *layers=field(s->p,"layers");
+    double ox=val(l,"x"),oy=val(l,"y"),ow=val(l,"w"),oh=val(l,"h");
+    double sx=nw/ow,sy=nh/oh;
     for (size_t i=0;i<len(layers);i++) {
         J *o=at(layers,i);
         if (!in_group(l,o)) continue;
-        setj(o,"x",jd(val(o,"x")+dx)); setj(o,"y",jd(val(o,"y")+dy));
+        setj(o,"x",jd(nx+(val(o,"x")-ox)*sx));
+        setj(o,"y",jd(ny+(val(o,"y")-oy)*sy));
+        setj(o,"w",jd(val(o,"w")*sx));
+        setj(o,"h",jd(val(o,"h")*sy));
     }
     return TRUE;
+}
+static gboolean group_move(Studio *s,J *l,double x,double y) {
+    double pw=page_dimension(s->root,s->p,0),ph=page_dimension(s->root,s->p,1);
+    return group_transform(s,l,CLAMP(x,0,MAX(0,pw-val(l,"w"))),
+                           CLAMP(y,0,MAX(0,ph-val(l,"h"))),val(l,"w"),val(l,"h"));
 }
 static void distribute(W *w,Studio *s) {
     int op=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"arrange"));
@@ -59,18 +81,38 @@ static void save_geometry(W *w,Studio *s) {
         gtk_spin_button_update(spin);
         v[i]=gtk_spin_button_get_value_as_int(spin);
     }
+    gboolean editable=l && !integer(l,"locked");
+    gboolean changed[5]={0};
+    if (editable) for (int i=0;i<5;i++) {
+        GtkSpinButton *spin=g_object_get_data(G_OBJECT(w),object_keys[i]);
+        changed[i]=v[i]!=*(double*)g_object_get_data(G_OBJECT(spin),"initial");
+    }
+    gboolean grouped=editable && str(l,"group") && *str(l,"group");
+    gboolean moved=changed[0] || changed[1] || changed[2] || changed[3];
+    double nx=changed[0]?v[0]:val(l,"x"), ny=changed[1]?v[1]:val(l,"y");
+    double nw=changed[2]?v[2]:val(l,"w"), nh=changed[3]?v[3]:val(l,"h");
+    if (grouped && moved) {
+        int issue=group_check(s,l,nx,ny,nw,nh);
+        if (issue==1) { msg(s->d->s,"Unlock all group members first"); return; }
+        if (issue) { msg(s->d->s,"Keep the whole group inside the page"); return; }
+    }
     remember_state(s);
-    if (l && !integer(l,"locked")) {
+    if (editable) {
         W *group=g_object_get_data(G_OBJECT(w),"group");
         S(name)=g_strdup(TXT(group)); g_strstrip(name);
         if (*name) setj(l,"group",js(name)); else json_object_object_del(l,"group");
-        for (int i=0;i<5;i++) {
-            GtkSpinButton *spin=g_object_get_data(G_OBJECT(w),object_keys[i]);
-            double initial=*(double*)g_object_get_data(G_OBJECT(spin),"initial");
-            if (v[i]!=initial) setj(l,object_keys[i],jd(v[i]));
-        }
+        if (grouped && moved) {
+            group_transform(s,l,nx,ny,nw,nh);
+            if (changed[4]) setj(l,"size",jd(v[4]));
+        } else for (int i=0;i<5;i++)
+            if (changed[i]) setj(l,object_keys[i],jd(v[i]));
         const char *keys[]={"bold","italic"};
-        for(int i=0;i<2;i++) setj(l,keys[i],jd(gtk_check_button_get_active(g_object_get_data(G_OBJECT(w),keys[i]))));
+        for(int i=0;i<2;i++) {
+            W *toggle=g_object_get_data(G_OBJECT(w),keys[i]);
+            int current=gtk_check_button_get_active(GTK_CHECK_BUTTON(toggle))?2:1;
+            if (current!=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(toggle),"initial")))
+                setj(l,keys[i],jd(current==2));
+        }
     }
     setj(s->p,"gridStep",jd(v[5]));
     const char *colors[]={"background","ink","fill"};
@@ -114,7 +156,9 @@ static void geometry_dialog(W *w,Studio *s) {
     for(int i=0;i<2;i++) {
         const char *key=i?"italic":"bold";
         W *toggle=gtk_check_button_new_with_label(i?"Italic":"Bold");
-        gtk_check_button_set_active(GTK_CHECK_BUTTON(toggle),l && integer(l,key));
+        gboolean active=l && (field(l,key) ? integer(l,key) : !i && integer(l,"type")==2);
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(toggle),active);
+        g_object_set_data(G_OBJECT(toggle),"initial",GINT_TO_POINTER(active?2:1));
         gtk_widget_set_sensitive(toggle,editable);
         g_object_set_data(G_OBJECT(save),key,toggle);
         APP(style,toggle);

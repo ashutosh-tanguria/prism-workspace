@@ -160,8 +160,9 @@ fn slide_media(
         if cx <= 0 || cy <= 0 {
             return Err("Invalid picture size".into());
         }
+        let group = slides::meta_attr(l)?;
         pictures += &format!(
-            r#"<p:pic><p:nvPicPr><p:cNvPr id="{shape}" name="Picture {shape}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip xmlns:r="{REL}" r:embed="rId{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
+            r#"<p:pic><p:nvPicPr><p:cNvPr id="{shape}" name="Picture {shape}"{group}/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip xmlns:r="{REL}" r:embed="rId{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
         )
     }
     if !rels.is_empty() {
