@@ -150,12 +150,17 @@ private fun relationships(bytes: ByteArray?) = bytes?.let { parsePart(it).childr
     .orEmpty().filter { it.tag == "Relationship" && it.attrs["TargetMode"] != "External" }
     .associate { it.attrs.getValue("Id") to it.attrs.getValue("Target") }
 
-internal class SlideDeck(input: InputStream) {
+internal interface Deck {
+    val count: Int
+    fun render(index: Int, pixels: Int): Bitmap
+}
+
+internal class SlideDeck(input: InputStream) : Deck {
     private val files = parts(input)
     private val width: Float
     private val height: Float
     private val order: List<String>
-    val count get() = order.size
+    override val count get() = order.size
 
     init {
         val doc = parsePart(files.getValue("ppt/presentation.xml"))
@@ -171,7 +176,7 @@ internal class SlideDeck(input: InputStream) {
         require(order.size in 1..2000)
     }
 
-    fun render(index: Int, pixels: Int): Bitmap {
+    override fun render(index: Int, pixels: Int): Bitmap {
         val name = order[index]
         val doc = parsePart(files.getValue("ppt/slides/$name"))["cSld"]!!
         val rels = relationships(files["ppt/slides/_rels/$name.rels"])

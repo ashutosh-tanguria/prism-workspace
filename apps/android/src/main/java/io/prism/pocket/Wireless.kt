@@ -151,11 +151,16 @@ internal class Wireless(private val context: Context) {
     }
 
     fun select(tree: Uri) {
-        context.contentResolver.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val cr = context.contentResolver
+        val granted = runCatching {
+            cr.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            true
+        }.isSuccess
+        if (!granted) cr.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION)
         config.edit().putString("tree",tree.toString()).apply()
     }
 
-    // Import a read-only SAF tree. Never modify the provider or follow a remote URI.
+    // Import a selected SAF tree without following remote URIs.
     private fun collect(tree: Uri, root: File) {
         val cr = context.contentResolver
         var count = 0
@@ -195,12 +200,134 @@ internal class Wireless(private val context: Context) {
                                 preserve(file,file.sha())
                             check(temp.renameTo(file))
                         }
-                        config.edit().putString("source:$path",stamp).putString("import:$path",hash).apply()
+                        config.edit().putString("source:$path",stamp).putString("import:$path",hash)
+                            .putString("doc:$path",child).putString("stamp:$path",c.getLong(3).toString()).apply()
                     } finally { temp.delete() }
                 }
             }
         }
         walk(Docs.getTreeDocumentId(tree),"Phone/",0)
+    }
+
+    // Write desktop edits back to the originally selected provider tree, but only
+    // when the provider still holds the exact bytes imported on the last pass.
+    private fun findChild(tree: Uri, parent: String, name: String, dir: Boolean): String? {
+        val cr = context.contentResolver
+        val children = Docs.buildChildDocumentsUriUsingTree(tree, parent)
+        return cr.query(children, arrayOf("document_id", "_display_name", "mime_type"), null, null, null)?.use { c ->
+            var found: String? = null
+            while (c.moveToNext()) {
+                if (c.getString(1) != name) continue
+                val isDir = c.getString(2) == Docs.Document.MIME_TYPE_DIR
+                if (isDir == dir) { found = c.getString(0); break }
+            }
+            found
+        }
+    }
+
+    private fun ensureFolder(tree: Uri, parts: List<String>): String? {
+        val cr = context.contentResolver
+        var parent = Docs.getTreeDocumentId(tree)
+        for (part in parts) {
+            val existing = findChild(tree, parent, part, true)
+            if (existing != null) { parent = existing; continue }
+            val created = cr.createDocument(Docs.buildDocumentUriUsingTree(tree, parent),
+                Docs.Document.MIME_TYPE_DIR, part) ?: return null
+            parent = Docs.getDocumentId(created) ?: return null
+        }
+        return parent
+    }
+
+    private fun writeBack(tree: Uri, root: File): Pair<Int,Int> {
+        val cr = context.contentResolver
+        if (cr.persistedUriPermissions.none { it.uri == tree && it.isWritePermission }) return 0 to 0
+        var written = 0
+        var conflicts = 0
+        val snapshot = config.all
+        val mime = android.webkit.MimeTypeMap.getSingleton()
+        // New files created in the managed Phone tree by the desktop or a peer.
+        for (file in root.walkTopDown().filter { it.isFile }.take(8192)) {
+            val path = file.relativeTo(root).invariantSeparatorsPath
+            if (!path.startsWith("Phone/") || !validPath(path)) continue
+            if (file.name.startsWith("Pocket-") || file.name.startsWith(".")) continue
+            if (snapshot.containsKey("import:$path")) continue
+            val local = file.sha()
+            runCatching {
+                val parts = path.split('/').drop(1)
+                val parent = ensureFolder(tree, parts.dropLast(1)) ?: error("Phone folder unavailable")
+                val name = parts.last()
+                if (findChild(tree, parent, name, false) != null) {
+                    preserve(file, local)
+                    conflicts++
+                    return@runCatching
+                }
+                val ext = name.substringAfterLast('.', "").lowercase()
+                val type = mime.getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                val uri = cr.createDocument(Docs.buildDocumentUriUsingTree(tree, parent), type, name)
+                    ?: error("Provider refused new file")
+                val doc = Docs.getDocumentId(uri) ?: error("Missing document id")
+                requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
+                    file.inputStream().use { input -> input.copyTo(out, 65536) }
+                    out.flush()
+                }
+                val after = runCatching {
+                    cr.query(uri, arrayOf("last_modified"), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull()
+                config.edit().putString("import:$path", local)
+                    .putString("doc:$path", doc)
+                    .putString("stamp:$path", after ?: "0")
+                    .putString("source:$path", "$tree/$doc/${after ?: "0"}/${file.length()}").apply()
+                written++
+            }.onFailure { conflicts++ }
+        }
+        for ((key, value) in snapshot) {
+            if (!key.startsWith("import:") || value !is String) continue
+            val path = key.removePrefix("import:")
+            if (!path.startsWith("Phone/") || !validPath(path)) continue
+            val file = File(root, path)
+            if (!file.isFile || !file.canonicalPath.startsWith(root.canonicalPath + File.separator)) continue
+            val local = file.sha()
+            if (local == value) continue
+            val doc = snapshot["doc:$path"] as? String ?: continue
+            val stamp = snapshot["stamp:$path"] as? String
+            runCatching {
+                val uri = Docs.buildDocumentUriUsingTree(tree, doc)
+                val remote = MessageDigest.getInstance("SHA-256")
+                requireNotNull(cr.openInputStream(uri)).use { input ->
+                    val buf = ByteArray(65536)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        require(total <= (2L shl 30))
+                        remote.update(buf, 0, n)
+                    }
+                }
+                if (remote.digest().hex() != value) {
+                    preserve(file, local)
+                    config.edit().remove("source:$path").apply()
+                    conflicts++
+                    return@runCatching
+                }
+                requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
+                    file.inputStream().use { input -> input.copyTo(out, 65536) }
+                    out.flush()
+                }
+                val after = runCatching {
+                    cr.query(uri, arrayOf("last_modified"), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull() ?: stamp
+                val edit = config.edit().putString("import:$path", local)
+                if (after != null) edit.putString("stamp:$path", after)
+                edit.putString("source:$path", "$tree/$doc/${after ?: "0"}/${file.length()}").apply()
+                written++
+            }.onFailure { conflicts++ }
+        }
+        return written to conflicts
     }
 
     private fun preserve(file: File, hash: String) {
@@ -286,10 +413,16 @@ internal class Wireless(private val context: Context) {
                     if (file.extension.lowercase() in setOf("pdf","pptx"))
                         reading(peer,request.put("base",hash),file,hash)
                 }
+                val (written, conflicts) = if (treeError) 0 to 0 else runCatching {
+                    config.getString("tree", null)?.let { writeBack(Uri.parse(it), root) } ?: (0 to 0)
+                }.getOrDefault(0 to 0)
                 peer.send(JSONObject().put("op","done"))
                 check(peer.line()=="true")
                 val route = if (address==relay) "Forward" else "Direct"
-                "$route · $changed transferred · ${names.size} files" + if (treeError) " · Check phone folder grant" else ""
+                "$route · $changed transferred · ${names.size} files" +
+                    (if (written > 0) " · $written saved to phone folder" else "") +
+                    (if (conflicts > 0) " · $conflicts kept as copies" else "") +
+                    (if (treeError) " · Check phone folder grant" else "")
             }.also { config.edit().putString("status",it).apply() }
         } catch (e: Exception) {
             config.edit().putString("status",e.message?.take(96) ?: "Disconnected · retry scheduled").apply()

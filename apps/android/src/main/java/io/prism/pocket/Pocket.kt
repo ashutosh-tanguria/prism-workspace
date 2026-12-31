@@ -105,7 +105,7 @@ class Pocket:ComponentActivity(){
         var mime by remember{mutableStateOf("")}
         var body by remember{mutableStateOf("")}
         var bitmap by remember(uri){mutableStateOf<Bitmap?>(null)}
-        var deck by remember(uri) { mutableStateOf<SlideDeck?>(null) }
+        var deck by remember(uri) { mutableStateOf<Deck?>(null) }
         var pure by remember(uri) { mutableStateOf(false) }
         var autoOpen by remember(uri) { mutableStateOf(true) }
         var page by remember(uri) { mutableIntStateOf(prefs.getInt("reader.page.$uri", 0).coerceAtLeast(0)) }
@@ -183,7 +183,7 @@ class Pocket:ComponentActivity(){
             val requestedPage=page
             body="";bitmap=null;edit=false;mime="";status=""
             data class Preview(val name:String,val type:String,val image:Bitmap?=null,
-                val count:Int=0,val text:String="",val editable:Boolean=false,val warning:String="",val slides:SlideDeck?=null)
+                val count:Int=0,val text:String="",val editable:Boolean=false,val warning:String="",val slides:Deck?=null)
             try {
                 val preview=withContext(Dispatchers.IO) {
                     val (n,size)=info(u)
@@ -198,7 +198,11 @@ class Pocket:ComponentActivity(){
                             Preview(n, type, slides.render(requestedPage.coerceIn(0, slides.count - 1), 1700),
                                 slides.count, slides = slides)
                         }
-                        ext == "ppt" -> Preview(n, type, warning = "Binary PPT is unsupported. Open a PPTX or PDF copy.")
+                        ext == "ppt" || type == "application/vnd.ms-powerpoint" -> {
+                            val slides = LegacyPpt(requireNotNull(cr.openInputStream(u)))
+                            Preview(n, type, slides.render(requestedPage.coerceIn(0, slides.count - 1), 1700),
+                                slides.count, slides = slides, warning = "Legacy PPT text view · limited layout and media")
+                        }
                         type.startsWith("image/") -> Preview(n,type,image(u))
                         type.startsWith("audio/")||type.startsWith("video/") -> Preview(n,type)
                         ext=="zip" -> Preview(n,type,text=java.util.zip.ZipInputStream(cr.openInputStream(u)).use {
@@ -309,7 +313,7 @@ class Pocket:ComponentActivity(){
                             style = MaterialTheme.typography.titleSmall)
                         TextButton(onClick = { page = prefs.getInt("reader.page.$currentUri",page).coerceIn(0,pages-1); continuous = false }) { Text("File options") }
                     }
-                    if (slides != null) Text("PPTX preview · simplified layouts", Modifier.padding(horizontal = 16.dp),
+                    if (slides != null) Text("Slide preview · simplified layouts", Modifier.padding(horizontal = 16.dp),
                         style = MaterialTheme.typography.labelSmall)
                     if (status.isNotEmpty() && status!=wireless.status) Text(status, Modifier.padding(horizontal = 16.dp))
                     ContinuousPdf(currentUri.toString(), prefs, pages, page,

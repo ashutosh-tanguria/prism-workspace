@@ -6,7 +6,9 @@ New work is limited to PDF and presentation reading, Pocket, continuity, Spaces 
 
 ### Qualification and delivery
 
-Daily-driver score under the 59-item checklist is 53 implemented and 28 verified, including retained baseline checks. Six partial items do not earn implementation credit. This is not the Zenith roadmap score. Details, limitations and evidence are in DAILY_DRIVER.md.
+Daily-driver score under the 59-item checklist is 56 implemented and 28 verified, including retained baseline checks. Three partial items do not earn implementation credit. This is not the Zenith roadmap score. Details, limitations and evidence are in DAILY_DRIVER.md.
+
+Latest local work adds conflict-preserving write-back and new-file creation to the selected Android document provider during paired wireless sync, plus a bounded text-only legacy .ppt reader for Pocket. Neither addition has device verification yet.
 
 - bc63dfd added PS3, 23457ab added reader, slides and workspace changes, 3de74ae corrected GTK compilation and the partial-record assertion. fc71088 fixed Android scheduling permission, contrast and three-way stroke reconciliation. 60a098b added opt-in background serving. The systemd unit was generated in an isolated config and checked. The paired-only process answered a discovery probe, served the manifest and stopped after revocation. No user service was enabled.
 - The local TLS test covered a dropped upload, resumed download, wrong client, traversal rejection, duplicate ink suppression, replacement and erasure. Physical Pocket restored a three-page PDF at page 2 via the fallback over an ADB reverse forward and returned a new stroke to the isolated desktop SQLite profile. This does not establish LAN or cross-network reachability. The phone did not associate with a saved network. Wi-Fi restored to off, test pairing removed, temporary port removed. Android JobScheduler listed the persisted periodic job before removal.

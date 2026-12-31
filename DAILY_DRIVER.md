@@ -8,13 +8,13 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 |---|---:|---:|---:|
 | PDF | 6 | 3 | 0 |
 | Lectures | 3 | 2 | 1 |
-| Wireless | 3 | 7 | 4 |
+| Wireless | 3 | 9 | 2 |
 | Interface | 6 | 6 | 0 |
-| Pocket | 4 | 3 | 1 |
+| Pocket | 4 | 4 | 0 |
 | Spaces and files | 6 | 4 | 0 |
-| Total | 28 | 25 | 6 |
+| Total | 28 | 28 | 3 |
 
-**Implementation 53/59 (89.8%) · verification 28/59 (47.5%).** The counts include retained baseline evidence identified below. No score represents a general performance, fidelity or security guarantee.
+**Implementation 56/59 (94.9%) · verification 28/59 (47.5%).** The counts include retained baseline evidence identified below. No score represents a general performance, fidelity or security guarantee.
 
 ### PDF
 
@@ -41,9 +41,9 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 1. I — UDP candidate discovery with a certificate pin. Local reply checked, LAN rediscovery pending.
 2. V — Pinned TLS, first-use device credential and rejection of another client checked. Keep the invitation private. Camera scanning remains unqualified.
-3. P — Managed library mirrors files in both directions. A selected Android provider tree is read-only and mirrored under Phone. Changes return to Pocket’s managed library, not to the original provider.
+3. I — Managed library mirrors files in both directions. A selected Android provider tree is mirrored under Phone. Desktop edits and desktop-created files are written back to the provider only when its bytes still match the imported baseline; conflicts preserve a Pocket-hash copy and trigger re-import. Provider deletions do not propagate. Device qualification pending.
 4. V — Interrupted PS3 upload continued from actual saved bytes. Offset download matched. Baseline PR2 still resumed matching data and restarted mismatches.
-5. P — Scheduled Android sync, explicit phone folder selection and optional paired-only desktop login service. One library per profile. Full two-way provider writes remain open.
+5. I — Scheduled Android sync, explicit phone folder selection, conflict-preserving write-back to the selected provider tree and optional paired-only desktop login service. One library per profile. Device qualification remains open.
 6. V — The phone received the fixture, restored page 2 of 3, displayed Ubuntu ink and returned a second stroke over an ADB forward.
 7. P — Freehand layers merge by normalized geometry per page. Previous common strokes propagate erasures. Concurrent additions survive. Rich desktop shapes and comments stay local.
 8. I — Handoff over the paired library is implemented. Physical wireless handoff remains unverified.
@@ -71,7 +71,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 ### Pocket
 
-1. P — Physical PDF and PPTX reading exercised. Binary PPT needs desktop conversion to PDF or PPTX.
+1. I — Physical PDF and PPTX reading exercised. Binary PPT now opens in a bounded, read-only text compatibility view that never runs macros or embedded objects. Original layouts, media and animations are not shown. Device check pending.
 2. I — Single-finger swipes passed. Real simultaneous touch input and rotation remain unqualified.
 3. V — Drew, undid and redid on both formats. Eraser now selects the nearest segment. Precise physical targeting needs checks.
 4. V — Open Document and synthetic media grants exercised. Provider-specific long-term access remains unqualified.

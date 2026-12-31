@@ -5,7 +5,7 @@ Baseline da2a784. Each section shares its implementation or target path and prio
 
 Execution priority changed to daily reading, presentation, interface, Pocket and continuity (P0), then Spaces, files and search (P1), then advanced authoring (P2). All original requirements remain.
 
-Daily-driver continuation through 60a098b is tracked in [DAILY_DRIVER.md](DAILY_DRIVER.md). Of 59 equally weighted daily requirements, 53 are implemented (89.8%) and 28 have representative verification (47.5%). Six are partial. Physical tests used a local ADB forward. Unprovisioned external routing, real wireless recovery, provider mirroring, rich ink interoperability, legacy decks and device qualification remain open. The older Zenith snapshot below uses a different scope and scoring method. Deferred work remains suspended.
+Daily-driver continuation is tracked in [DAILY_DRIVER.md](DAILY_DRIVER.md). Of 59 equally weighted daily requirements, 56 are implemented (94.9%) and 28 have representative verification (47.5%). Three are partial. Physical tests used a local ADB forward. Unprovisioned external routing, real wireless recovery, rich ink interoperability, complex desktop legacy decks and device qualification remain open. Provider write-back and Pocket's legacy text view are implemented but not yet device-verified. The older Zenith snapshot below uses a different scope and scoring method. Deferred work remains suspended.
 
 ### Engineering snapshot · 2026-12-31
 
@@ -352,7 +352,7 @@ Pure Mode. | In progress | —
 Annotations. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Image viewing and editing. | In progress | —
 Media playback. | In progress | —
-Supported Office viewing. | In progress | Physical PPTX swipe and ink passed. Simplified rendering, no binary PPT on Pocket.
+Supported Office viewing. | In progress | Physical PPTX swipe and ink passed. Simplified rendering. Binary PPT opens in a bounded text-only view; device check pending.
 Document scanning. | Not implemented | —
 PDF creation and utilities. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Notes and drawing. | In progress | Notebook.kt and tests/NotebookChecks.kt · history, recovery and bounded UTF-8 import. Signed device UI observed. Recovery interaction and drawing still pending.
