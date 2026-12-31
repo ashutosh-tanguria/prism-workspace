@@ -227,8 +227,7 @@ static void pdf_apply(W *b, PdfText *t) {
     } else {
         if (!i->lines || i->dragging || len(i->lines) + t->last - t->first + 1 > 4096)
             return;
-        ink_snapshot(&i->undo, i);
-        g_queue_clear_full(&i->redo, g_free);
+        i->before = g_strdup(encode(i->lines));
         gboolean mark = EQ(a, "Highlight");
         for (int j = t->first; j <= t->last; j++) {
             Word *w = word(t, j);
@@ -246,7 +245,7 @@ static void pdf_apply(W *b, PdfText *t) {
             push(l, jd(y));
             push(i->lines, l);
         }
-        ink_store(i);
+        ink_commit(i);
     }
     pdf_clear(t);
 }

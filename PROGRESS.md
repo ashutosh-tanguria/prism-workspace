@@ -1,6 +1,10 @@
 # PRISM — Engineering Progress
 
-## STOP · 2026-12-31 · Zenith Infinity handoff
+## Active · 2026-12-31 · resumed from 118a263
+
+STOP revoked. Origin main already contained 118a263. Continuous annotation history now uses bounded page and file-version keys, rolls back cancelled gestures and clears stale surfaces during single-page loading. Ubuntu GTK on Xvfb reopened the prior two strokes, edited both columns, undid page 1 independently after page 2, cancelled a drag, zoomed and scrolled to page 3, then drew and undid/redid in single-page mode. SQLite counts checked after edits. tests/ink_history.c passed. Weighted implementation 3.57%, verification 3.22%. Phone absent from adb. Next implement shared XLSX formulas and verify native round trip. No public release.
+
+## Historical STOP · 2026-12-31 · Zenith Infinity handoff
 
 **Stopped by explicit request.** Resume only on renewed instruction. Main started at 77ef1eb. Latest implementation checkpoint is c85aa87. The following documentation-only commit contains this handoff and can be identified with `git log -1 -- PROGRESS.md`. No push during this session. Local tracking ref origin/main remained at 77ef1eb. Preserve all Apex, Omni, Zenith and Infinity requirements, the local signing identity and installed data. No stable release or public APK.
 

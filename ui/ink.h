@@ -14,12 +14,13 @@ typedef struct {
     W *layer;
     J *lines, *active;
     double x, y, w, h, sx, sy, aspect;
-    char *key;
+    char *key, *before;
 } Ink;
 static void ink_release(void *p) {
     Ink *i = p;
     if (i->lines)
         json_object_put(i->lines);
+    g_free(i->before);
     g_free(i->key);
     g_queue_clear_full(&i->undo, g_free);
     g_queue_clear_full(&i->redo, g_free);
@@ -39,8 +40,7 @@ static void ink_read(Doc *d) {
         json_object_put(i->lines);
     i->lines = json_tokener_parse(data);
     i->flow_page = 0;
-    g_queue_clear_full(&i->undo, g_free);
-    g_queue_clear_full(&i->redo, g_free);
+    g_clear_pointer(&i->before, g_free);
     i->active = NULL;
     i->dragging = FALSE;
     gtk_widget_queue_draw(i->layer);

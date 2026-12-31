@@ -445,7 +445,7 @@ static gboolean flow_wheel(GtkEventControllerScroll *ctrl, double x, double y, F
     return TRUE;
 }
 #include "flow_ink.h"
-static void flow_pinch_begin(GtkGesture *g, GdkEventSequence *seq, Flow *f) { f->pinching = TRUE; f->gesture_zoom = f->d->zoom; }
+static void flow_pinch_begin(GtkGesture *g, GdkEventSequence *seq, Flow *f) { ink_cancel(NULL, NULL, f->d->ink); f->pinching = TRUE; f->gesture_zoom = f->d->zoom; }
 static void flow_pinch(GtkGestureZoom *g, double scale, Flow *f) {
     double x = f->width / 2., y = f->height / 2.;
     gtk_gesture_get_bounding_box_center(GTK_GESTURE(g), &x, &y);
@@ -479,6 +479,7 @@ static void flow_switch(Doc *d, int columns) {
         flow_palette(f, f->frame);
         gtk_widget_hide(f->single); gtk_widget_show(f->rail); gtk_widget_show(f->frame);
     }
+    ink_cancel(NULL, NULL, d->ink);
     f->columns = columns; f->pan = 0;
     gtk_widget_grab_focus(f->area);
     g_clear_pointer(&f->offsets, g_free);
@@ -576,6 +577,7 @@ static void flow_attach(Doc *d, W *row, W *single) {
     ON(g,"pressed",flow_tap,f);
     gtk_widget_add_controller(a,GTK_EVENT_CONTROLLER(g));
     g = gtk_gesture_drag_new();
+    ON(g, "cancel", ink_cancel, d->ink);
     ON(g, "drag-end", flow_ink_end, f);
     ON(g, "drag-begin", flow_press, f); ON(g, "drag-update", flow_drag, f);
     gtk_widget_add_controller(a, GTK_EVENT_CONTROLLER(g));

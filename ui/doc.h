@@ -296,6 +296,12 @@ static void delete_cache(void *data) {
 static void reset_selection(Doc *);
 static void render(Doc *d) {
     flow_single(d);
+    Ink *ink = d->ink;
+    if (ink) {
+        ink_cancel(NULL, NULL, ink);
+        g_clear_pointer(&ink->lines, json_object_put);
+        ink->w = ink->h = 0;
+    }
     reset_selection(d);
     g_clear_object(&d->original);
     gtk_picture_set_paintable(GTK_PICTURE(d->pic), NULL);

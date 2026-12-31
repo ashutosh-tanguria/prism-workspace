@@ -3,14 +3,14 @@
 Baseline da2a784. Each section shares its implementation or target path and prior evidence in PROGRESS.md. An open row requires finishing the named behavior and demonstrating it end to end on representative inputs. In progress includes partial coverage. A dash means no sufficient evidence recorded. Verified counts toward implementation alongside Implemented but unverified. Each section splits its weight equally across its rows. Run python3 scripts/coverage.py for totals. Release requires all security, device, packaging, license and compatibility gates. Preserve compatibility paths and GPL-3.0-or-later. No stable release or public APK until gates pass.
 
 
-### Stop snapshot · 2026-12-31 · code checkpoint c85aa87
+### Engineering snapshot · 2026-12-31
 
 All 366 rows retain their original names and weights. Each row below has one disposition. Partial means In progress. Pending means Not implemented. Built includes Verified and Implemented but unverified only. Partial work receives no completion credit. Percentages within a subsystem use its own row count. Overall scores use the original section weights.
 
 | Subsystem | Rows | Built | Verified | Verified rows | Built only | Partial | Blocked | Pending |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | A. Native foundation | 17 | 11.76% | 11.76% | 2 | 0 | 15 | 0 | 0 |
-| B. Independent PDF engine and reader | 24 | 4.17% | 4.17% | 1 | 0 | 20 | 2 | 1 |
+| B. Independent PDF engine and reader | 24 | 8.33% | 8.33% | 2 | 0 | 19 | 2 | 1 |
 | C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 1 |
 | D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
@@ -27,7 +27,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **3.28%** | **2.93%** | 13 | 4 | 262 | 3 | 84 |
+| **Weighted overall** | **366** | **3.57%** | **3.22%** | 14 | 4 | 261 | 3 | 84 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -75,7 +75,7 @@ Bookmarks. | Not implemented | —
 Reading-position restoration. | In progress | —
 Text selection and copying. | In progress | —
 In-document search. | In progress | —
-Continuous-mode annotations. | In progress | ui/flow_ink.h · page targeting and palette integration checkpointed. Inspect existing captures and verify persistence and undo before acceptance.
+Continuous-mode annotations. | Verified | Ubuntu GTK synthetic three-page reopen, two-column targeting, zoom, scroll, cancelled drag, page-specific undo/redo and single-page edits. tests/ink_history.c checks bounds.
 Previous/next file navigation. | In progress | —
 Previous/next page navigation. | In progress | —
 Fullscreen and Pure Mode. | In progress | —

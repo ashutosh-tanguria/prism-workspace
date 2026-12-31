@@ -44,21 +44,18 @@ static void flow_palette(Flow *f, W *frame) {
     W *parent = gtk_widget_get_parent(palette);
     if (parent == frame)
         return;
-    if (ink->dragging)
-        ink_end(NULL, ink->left, ink->top, ink);
+    ink_cancel(NULL, NULL, ink);
     g_object_ref(palette);
     gtk_overlay_remove_overlay(GTK_OVERLAY(parent), palette);
     gtk_overlay_add_overlay(GTK_OVERLAY(frame), palette);
     g_object_unref(palette);
     ink->flow_page = 0;
-    g_queue_clear_full(&ink->undo, g_free);
-    g_queue_clear_full(&ink->redo, g_free);
 }
 static void flow_press(GtkGestureDrag *gesture, double x, double y, Flow *f) {
     f->start = f->y;
     f->pan_start = f->pan;
     Ink *ink = f->d->ink;
-    if (!gtk_widget_get_visible(ink->palette) || f->pinching)
+    if (!gtk_widget_get_visible(ink->palette) || f->pinching || ink->dragging)
         return;
     Leaf *leaf = flow_ink_target(f, ink, x, y);
     if (!leaf)
@@ -73,8 +70,6 @@ static void flow_press(GtkGestureDrag *gesture, double x, double y, Flow *f) {
             json_object_put(ink->lines);
         ink->lines = json_object_get(leaf->lines);
         ink->flow_page = leaf->number;
-        g_queue_clear_full(&ink->undo, g_free);
-        g_queue_clear_full(&ink->redo, g_free);
     }
     ink_start(gesture, x, y, ink);
     gtk_widget_queue_draw(f->area);

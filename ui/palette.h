@@ -5,26 +5,73 @@ static void ink_store(Ink *i) {
     flow_ink_sync(i);
     gtk_widget_queue_draw(i->layer);
 }
-static void ink_snapshot(GQueue *q, Ink *i) {
-    g_queue_push_head(q, g_strdup(encode(i->lines)));
-    gsize bytes = 0;
-    for (GList *l = q->head; l; l = l->next)
-        bytes += strlen(l->data);
-    while (q->length > 1 && (q->length > 24 || bytes > 8388608)) {
-        S(v) = g_queue_pop_tail(q);
-        bytes -= strlen(v);
+// A single bounded queue per direction spans all pages and both reader modes.
+// Store key and JSON together so entries never borrow an evictable leaf.
+static void ink_record(GQueue *q, Ink *i, const char *data) {
+    gsize n = strlen(i->key) + 1, size = n + strlen(data) + 1;
+    if (size > 8388608) {
+        g_queue_clear_full(q, g_free);
+        return;
     }
+    char *entry = g_malloc(size);
+    memcpy(entry, i->key, n);
+    memcpy(entry + n, data, size - n);
+    g_queue_push_head(q, entry);
+    gsize bytes = 0;
+    int count = 0;
+    for (GList *l = q->head; l; l = l->next) {
+        char *key = l->data;
+        gsize offset = strlen(key) + 1;
+        bytes += offset + strlen(key + offset) + 1;
+        if (++count > 24 || bytes > 8388608) {
+            while (q->length >= count)
+                g_free(g_queue_pop_tail(q));
+            break;
+        }
+    }
+}
+static GList *ink_find(GQueue *q, const char *key) {
+    for (GList *l = q->head; l; l = l->next)
+        if (EQ((char *)l->data, key))
+            return l;
+    return NULL;
+}
+static void ink_commit(Ink *i) {
+    if (!EQ(i->before, encode(i->lines))) {
+        ink_record(&i->undo, i, i->before);
+        GList *l;
+        while ((l = ink_find(&i->redo, i->key))) {
+            g_free(l->data);
+            g_queue_delete_link(&i->redo, l);
+        }
+        ink_store(i);
+    }
+    g_clear_pointer(&i->before, g_free);
+}
+static void ink_cancel(GtkGesture *gesture, GdkEventSequence *seq, Ink *i) {
+    if (!i->dragging)
+        return;
+    i->dragging = FALSE;
+    i->active = NULL;
+    json_object_put(i->lines);
+    i->lines = json_tokener_parse(i->before);
+    g_clear_pointer(&i->before, g_free);
+    flow_ink_sync(i);
+    gtk_widget_queue_draw(i->layer);
 }
 static void ink_history(W *w, Ink *i) {
     if (i->dragging || !i->lines)
         return;
     gboolean redo = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "redo"));
-    S(data) = g_queue_pop_head(redo ? &i->redo : &i->undo);
-    if (!data)
+    GQueue *q = redo ? &i->redo : &i->undo;
+    GList *l = ink_find(q, i->key);
+    if (!l)
         return;
-    ink_snapshot(redo ? &i->undo : &i->redo, i);
+    S(entry) = l->data;
+    g_queue_delete_link(q, l);
+    ink_record(redo ? &i->undo : &i->redo, i, encode(i->lines));
     json_object_put(i->lines);
-    i->lines = json_tokener_parse(data);
+    i->lines = json_tokener_parse(entry + strlen(entry) + 1);
     ink_store(i);
 }
 static int ink_hit(Ink *i, double x, double y) {
@@ -94,8 +141,7 @@ static void ink_start(GtkGestureDrag *g, double x, double y, Ink *i) {
         msg(i->d->s, "Annotation limit reached");
         return;
     }
-    ink_snapshot(&i->undo, i);
-    g_queue_clear_full(&i->redo, g_free);
+    i->before = g_strdup(encode(i->lines));
     i->dragging = TRUE;
     i->sx = x;
     i->sy = y;
@@ -139,11 +185,12 @@ static void ink_end(GtkGestureDrag *g, double x, double y, Ink *i) {
     }
     i->dragging = FALSE;
     i->active = NULL;
-    ink_store(i);
+    ink_commit(i);
 }
 static void palette_toggle(W *w, Ink *i) {
 
     gboolean show = !gtk_widget_get_visible(i->palette);
+    if (!show) ink_cancel(NULL, NULL, i);
     gtk_widget_set_visible(i->palette, show);
     gtk_widget_set_can_target(i->layer, show);
     gtk_widget_set_cursor_from_name(i->layer, show ? "crosshair" : "default");
@@ -262,6 +309,7 @@ static W *ink_overlay(Doc *d) {
     GtkGesture *g = gtk_gesture_drag_new();
     ON(g, "drag-begin", ink_start, i);
     ON(g, "drag-update", ink_update, i);
+    ON(g, "cancel", ink_cancel, i);
     ON(g, "drag-end", ink_end, i);
     gtk_widget_add_controller(i->layer, GTK_EVENT_CONTROLLER(g));
     btn(d->bar, "document-edit-symbolic", "Annotate • Ctrl+Shift+A", palette_toggle, i);
