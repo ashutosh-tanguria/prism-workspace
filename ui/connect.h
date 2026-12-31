@@ -200,6 +200,40 @@ static void link_clipboard(GObject *source,GAsyncResult *result,gpointer data) {
 static void link_copy(W *w, Link *l) {
     if (!l->p) gdk_clipboard_read_text_async(gtk_widget_get_clipboard(w),NULL,link_clipboard,g_weak_ref_get(&l->owner));
 }
+static void show_connect_history(W *w, Shell *s) {
+    (void)w;
+    S(path) = g_build_filename(g_get_user_data_dir(), "prism", "connect-history.jsonl", NULL);
+    S(raw) = NULL;
+    W *host = dialog(s, "Direct transfer history", 560, 420);
+    W *col = box(1, 6);
+    APP(host, grow(scroll(col)));
+    if (!g_file_get_contents(path, &raw, NULL, NULL) || !*raw) {
+        APP(col, cl(label("No direct PR1/PR2 transfers recorded yet."), "muted"));
+        return;
+    }
+    g_auto(GStrv) lines = g_strsplit(raw, "\n", -1);
+    int n = g_strv_length(lines);
+    int shown = 0;
+    for (int i = n - 1; i >= 0 && shown < 100; i--) {
+        if (!*lines[i]) continue;
+        J *e = json_tokener_parse(lines[i]);
+        if (!e) continue;
+        const char *dir = json_object_get_string(json_object_object_get(e, "direction"));
+        const char *name = json_object_get_string(json_object_object_get(e, "name"));
+        const char *sha = json_object_get_string(json_object_object_get(e, "sha256"));
+        gint64 sz = json_object_get_int64(json_object_object_get(e, "size"));
+        gint64 ts = json_object_get_int64(json_object_object_get(e, "time"));
+        g_autoptr(GDateTime) dt = g_date_time_new_from_unix_local(ts);
+        S(stamp) = dt ? g_date_time_format(dt, "%Y-%m-%d %H:%M") : g_strdup("");
+        S(row) = F("%s  ·  %s  ·  %s  (%" G_GINT64_FORMAT " B, %.8s)",
+                   stamp, dir ?: "", name ?: "", sz, sha ?: "");
+        W *lbl = label(row);
+        gtk_label_set_selectable(GTK_LABEL(lbl), TRUE);
+        APP(col, lbl);
+        json_object_put(e);
+        shown++;
+    }
+}
 static void wireless_library(W *button, Shell *s) {
     S(dir) = g_path_get_dirname(exe);
     S(tool) = g_build_filename(dir,"prism-wireless",NULL);
@@ -221,6 +255,7 @@ static void connect_panel(Shell *s) {
     APP(header, wide(title("Connect", "title")));
     APP(header, title("LAN / VPN", "chip"));
     btn(b,NULL,"Pair or resume wireless library",wireless_library,s);
+    btn(b,NULL,"Direct transfer history",show_connect_history,s);
     l->shell=s;
     l->ip = entry("Private IPv4 address");
     struct ifaddrs *list = NULL;

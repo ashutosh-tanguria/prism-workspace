@@ -235,6 +235,123 @@ def show_transfers():
     dialog('--info','--no-markup','--text=Recovered copy saved to '+str(dest))
 
 
+def load_peers():
+    """Load multi-peer trusted registry; migrate legacy single peer file transparently."""
+    path = STATE/'peers.json'
+    legacy = STATE/'peer'
+    peers = []
+    if path.exists():
+        data = json.loads(path.read_text())
+        if isinstance(data, list):
+            peers = [p for p in data if isinstance(p, dict) and re.fullmatch('[0-9a-f]{64}', str(p.get('id','')))]
+    if legacy.exists():
+        cid = legacy.read_text().strip()
+        if re.fullmatch('[0-9a-f]{64}', cid) and not any(p['id']==cid for p in peers):
+            now = int(time.time())
+            peers.append({'id': cid, 'label': 'Primary paired device', 'paired_at': now, 'last_seen': now, 'revoked': False})
+            save_peers(peers)
+    return peers
+
+
+def save_peers(peers):
+    path = STATE/'peers.json'
+    with tempfile.NamedTemporaryFile(dir=STATE, delete=False, mode='w') as tmp:
+        try:
+            json.dump(peers, tmp, indent=2)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    # Keep legacy single peer file pointing at the first active peer for older tooling.
+    active = next((p['id'] for p in peers if not p.get('revoked')), None)
+    legacy = STATE/'peer'
+    if active:
+        legacy.write_text(active)
+    else:
+        legacy.unlink(missing_ok=True)
+
+
+def active_peer(client):
+    for p in load_peers():
+        if hmac.compare_digest(client, p['id']) and not p.get('revoked'):
+            return p
+    return None
+
+
+def touch_peer(client):
+    peers = load_peers()
+    for p in peers:
+        if hmac.compare_digest(client, p['id']):
+            p['last_seen'] = int(time.time())
+            save_peers(peers)
+            return
+
+
+def manage_peers():
+    peers = load_peers()
+    if not peers:
+        dialog('--info', '--text=No trusted devices paired yet.')
+        return
+    items = []
+    for p in peers:
+        status = 'Revoked' if p.get('revoked') else 'Trusted'
+        seen = time.strftime('%Y-%m-%d %H:%M', time.localtime(p.get('last_seen', 0)))
+        items.extend([p['id'], p.get('label', 'Device'), status, seen, p['id'][:12]])
+    selected = dialog('--list', '--no-markup', '--width=700', '--height=380',
+                      '--text=Select a paired device to rename, revoke/restore, or remove.',
+                      '--column=ID', '--column=Label', '--column=Status', '--column=Last seen', '--column=Fingerprint',
+                      '--hide-column=1', '--print-column=1', *items)
+    target_peer = next((p for p in peers if p['id'] == selected), None)
+    if not target_peer:
+        return
+    toggle = 'Restore trust' if target_peer.get('revoked') else 'Revoke access'
+    action = dialog('--list', '--no-markup', '--width=320', '--height=240',
+                    '--column='+target_peer.get('label','Device'), 'Rename', toggle, 'Remove device')
+    if action == 'Rename':
+        name = dialog('--entry', '--text=Device label:', '--entry-text='+target_peer.get('label','Device')).strip()
+        if name and len(name) <= 64:
+            target_peer['label'] = name
+            save_peers(peers)
+    elif action == toggle:
+        target_peer['revoked'] = not target_peer.get('revoked')
+        save_peers(peers)
+        dialog('--info', '--text=Updated trust status for '+target_peer.get('label','Device'))
+    elif action == 'Remove device':
+        dialog('--question', '--no-markup', '--text=Remove '+target_peer.get('label','Device')+' from trusted devices?')
+        peers = [p for p in peers if p['id'] != target_peer['id']]
+        save_peers(peers)
+
+
+def show_diagnostics(extras):
+    host = local_host()
+    peers = load_peers()
+    active = sum(1 for p in peers if not p.get('revoked'))
+    revoked = len(peers) - active
+    stun = extras.get('stun', '') if isinstance(extras.get('stun', ''), str) else ''
+    relay = extras.get('relay', '') if isinstance(extras.get('relay', ''), str) else ''
+    stun_status = 'Not configured'
+    if stun:
+        mapped = stun_public(stun)
+        stun_status = f'{mapped} (reachable)' if mapped else f'{stun} (unreachable)'
+    relay_status = 'Not configured'
+    if relay:
+        rhost, _, rport = relay.rpartition(':')
+        try:
+            with socket.create_connection((rhost, int(rport)), timeout=3):
+                relay_status = f'{relay} (TCP reachable)'
+        except Exception:
+            relay_status = f'{relay} (unreachable)'
+    lines = [
+        f'Local LAN IP: {host}:{PORT}',
+        f'Trusted devices: {active} active, {revoked} revoked',
+        f'STUN server: {stun_status}',
+        f'Relay server: {relay_status}',
+        f'Forwards: {extras.get("forwards", "") or "None"}',
+    ]
+    dialog('--info', '--no-markup', '--text='+'\n'.join(lines))
+
+
 class Peer(socketserver.StreamRequestHandler):
     def send(self, data):
         self.wfile.write(json.dumps(data,separators=(',',':')).encode()+b'\n')
@@ -248,22 +365,28 @@ class Peer(socketserver.StreamRequestHandler):
         server = self.server
         auth = self.read()
         with server.lock:
-            trust = STATE/'peer'
             token = auth['token']
             client = auth['client']
             check(re.fullmatch('[0-9a-f]{64}',client))
             check(re.fullmatch('[0-9a-f]{64}',token))
-            if not trust.exists():
+            peer = active_peer(client)
+            if not peer:
                 check(time.monotonic() < server.expiry and hmac.compare_digest(token,server.invite))
-                with trust.open('x') as f:
-                    f.write(client)
-            check(hmac.compare_digest(client,trust.read_text()))
+                peers = load_peers()
+                check(not any(hmac.compare_digest(client, p['id']) and p.get('revoked') for p in peers))
+                now = int(time.time())
+                label = str(auth.get('label', '')).strip()[:64] or f'Device {len(peers)+1}'
+                peers.append({'id': client, 'label': label, 'paired_at': now, 'last_seen': now, 'revoked': False})
+                save_peers(peers)
+                peer = active_peer(client)
+            check(peer is not None)
+            touch_peer(client)
             root = server.root
             check(root.is_dir() and root.resolve()==root)
             self.send(manifest(root))
             while True:
                 r = self.read()
-                check(trust.exists() and hmac.compare_digest(client,trust.read_text()))
+                check(active_peer(client) is not None)
                 if r['op']=='done':
                     self.send(True)
                     return
@@ -667,12 +790,24 @@ def main():
             show_transfers()
             return
     elif config.exists():
-        options = ['Start sync','Transfers and previous versions']
-        if trust.exists() and shutil.which('systemctl'):
+        saved_meta = {}
+        try:
+            raw = json.loads(config.read_text())
+            saved_meta = raw if isinstance(raw, dict) else (raw[2] if len(raw) > 2 and isinstance(raw[2], dict) else {})
+        except Exception:
+            saved_meta = {}
+        options = ['Start sync','Pair another device','Trusted devices','Transfers and previous versions','Connectivity diagnostics']
+        if any(not p.get('revoked') for p in load_peers()) and shutil.which('systemctl'):
             options.extend(['Enable at login','Stop and disable background sync'])
-        choice = dialog('--list','--width=390','--height=320','--column=Wireless library',*options,'Forget pairing')
+        choice = dialog('--list','--width=420','--height=360','--column=Wireless library',*options,'Forget pairing')
         if choice=='Transfers and previous versions':
             show_transfers()
+            return
+        if choice=='Trusted devices':
+            manage_peers()
+            return
+        if choice=='Connectivity diagnostics':
+            show_diagnostics(saved_meta)
             return
         if choice=='Enable at login':
             dialog('--question','--text=Keep this paired folder available on TCP 39471 whenever you are signed in?')
@@ -700,6 +835,7 @@ def main():
             except Exception:
                 dialog('--warning','--text=The relay password could not be removed. Clear PRISM Wireless relay in your desktop keyring.')
             trust.unlink(missing_ok=True)
+            (STATE/'peers.json').unlink(missing_ok=True)
             config.unlink()
             for name in ('key.pem','cert.pem'):
                 (STATE/name).unlink(missing_ok=True)
@@ -773,7 +909,7 @@ def main():
         server.stop = True
         return
     with tempfile.TemporaryDirectory() as tmp:
-        if not trust.exists():
+        if not trust.exists() or choice == 'Pair another device':
             host = local_host()
             candidates = []
             if stun:
@@ -792,10 +928,10 @@ def main():
             image = Path(tmp)/'pair.pgm'
             qr(code,image)
             pairing_window(code,image,trust)
-            if not trust.exists():
+            if not trust.exists() and choice != 'Pair another device':
                 server.stop = True
                 return
-        dialog('--info','--no-markup','--text=Wireless sync active for '+str(root)+'\nClose to disconnect. Restart PRISM Sync to revoke trust.')
+        dialog('--info','--no-markup','--text=Wireless sync active for '+str(root)+'\nClose to disconnect. Open Trusted devices to revoke individual peers.')
 
 
 if __name__=='__main__':

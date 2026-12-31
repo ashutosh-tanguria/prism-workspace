@@ -129,22 +129,104 @@ fn transfer(mut s: impl Read + Write, send: bool, path: &Path) -> Result<()> {
     if let Some(f) = output {
         let mut digest = [0; 32];
         s.read_exact(&mut digest)?;
-        if digest != hash.finish() {
+        let expected = hash.finish();
+        if digest != expected {
             return Err("Checksum mismatch".into());
         }
         f.as_file().sync_all()?;
-        f.persist_noclobber(path.join(&name))?;
-        println!("Published {name}");
+        // Avoid silent clobber: if a file with the same name exists, detect duplicate
+        // content (skip) or publish a numbered sibling copy cleanly.
+        let mut final_name = name.clone();
+        let target = path.join(&name);
+        if target.exists() {
+            let existing_hash = (|| -> std::io::Result<[u8; 32]> {
+                let mut ef = File::open(&target)?;
+                let mut h = Sha256::new();
+                let mut chunk = [0u8; 65536];
+                loop {
+                    let n = ef.read(&mut chunk)?;
+                    if n == 0 { break; }
+                    h.update(&chunk[..n]);
+                }
+                Ok(h.finish())
+            })();
+            if existing_hash.ok() == Some(expected) {
+                println!("Duplicate skipped • identical {name} already present");
+                record_direct("Skipped duplicate", &name, size, &hex(&expected));
+                s.write_all(b"K")?;
+                return Ok(());
+            }
+            let p = Path::new(&name);
+            let stem = p.file_stem().and_then(|v| v.to_str()).unwrap_or(&name);
+            let ext = p.extension().and_then(|v| v.to_str()).unwrap_or("");
+            let mut placed = false;
+            for i in 1..=999 {
+                let candidate = if ext.is_empty() {
+                    format!("{stem} ({i})")
+                } else {
+                    format!("{stem} ({i}).{ext}")
+                };
+                if !path.join(&candidate).exists() {
+                    final_name = candidate;
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                return Err("Destination already has too many copies of this filename".into());
+            }
+        }
+        f.persist_noclobber(path.join(&final_name))?;
+        println!("Published {final_name}");
+        record_direct("Received", &final_name, size, &hex(&expected));
         s.write_all(b"K")?;
     } else {
-        s.write_all(&hash.finish())?;
+        let sum = hash.finish();
+        s.write_all(&sum)?;
         s.read_exact(&mut ack)?;
         if ack != *b"K" {
             return Err("No receipt".into());
         }
+        let sent_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        record_direct("Sent", sent_name, size, &hex(&sum));
     }
     println!("Complete • {size} bytes verified");
     Ok(())
+}
+
+fn record_direct(direction: &str, name: &str, size: u64, sha: &str) {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")));
+    let Some(dir) = base.map(|b| b.join("prism")) else { return };
+    let _ = fs::create_dir_all(&dir);
+    let journal = dir.join("connect-history.jsonl");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let entry = serde_json::json!({
+        "time": ts, "direction": direction, "name": name, "size": size, "sha256": sha
+    });
+    let mut lines: Vec<String> = fs::read_to_string(&journal)
+        .map(|s| s.lines().map(str::to_owned).collect())
+        .unwrap_or_default();
+    lines.push(entry.to_string());
+    if lines.len() > 500 {
+        let drop = lines.len() - 500;
+        lines.drain(..drop);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        if let Ok(mut f) = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&journal) {
+            let _ = f.write_all((lines.join("\n") + "\n").as_bytes());
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = fs::write(&journal, lines.join("\n") + "\n");
+    }
 }
 fn internet_endpoint(addr: SocketAddr) -> bool {
     let IpAddr::V4(ip) = addr.ip() else { return false };
