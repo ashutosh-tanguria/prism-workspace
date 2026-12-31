@@ -122,7 +122,7 @@ static gboolean sheet_change(Studio *s, SheetChange change) {
         if (chart) {
             const char *axis = change.row ? "row" : "col";
             int start = integer(chart,axis);
-            int size = change.row ? integer(chart,"count") : 2;
+            int size = change.row ? integer(chart,"count") : 1+MAX(1,integer(chart,"series"));
             if (change.position < start || (change.position == start && change.delta > 0))
                 setj(chart,axis,json_object_new_int(start+change.delta));
             else if (change.position < start+size) {

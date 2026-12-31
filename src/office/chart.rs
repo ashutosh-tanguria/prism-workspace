@@ -1,4 +1,4 @@
-//! One linked column/line series per worksheet. Its ranges are the source of truth.
+//! Up to six linked column/line series per worksheet. Its ranges are the source of truth.
 use super::write::{NS, PackageWriter, REL, escape, link};
 use super::{Package, Result, Value, grid, json, named, related, xml};
 
@@ -48,10 +48,10 @@ pub(super) fn read(pkg: &mut Package, sheet: &str, p: &mut Value) -> Result<()> 
     let mut series = doc.descendants().filter(|n| named(*n, "ser"));
     let item = series.next().ok_or("Missing chart series")?;
     let parent = item.parent_element().ok_or("Invalid chart")?;
-    if series.next().is_some() || !(named(parent, "barChart") || named(parent, "lineChart")) {
+    if !(named(parent, "barChart") || named(parent, "lineChart")) {
         return Err("Unsupported chart series".into());
     }
-    let source = |tag: &str| -> Result<_> {
+    let source = |item: roxmltree::Node, tag: &str| -> Result<_> {
         let expr = item
             .children()
             .find(|n| named(*n, tag))
@@ -60,12 +60,19 @@ pub(super) fn read(pkg: &mut Package, sheet: &str, p: &mut Value) -> Result<()> 
             .ok_or("Missing chart range")?;
         range(expr, p["body"].as_str().unwrap_or_default())
     };
-    let (col, row, count) = source("cat")?;
-    if source("val")? != (col + 1, row, count) {
-        return Err("Use adjacent label and value columns".into());
+    let (col, row, count) = source(item, "cat")?;
+    let mut width = 0;
+    for data in std::iter::once(item).chain(series) {
+        width += 1;
+        if width > 6
+            || data.parent_element() != Some(parent)
+            || source(data, "cat")? != (col, row, count)
+            || source(data, "val")? != (col + width, row, count)
+        {
+            return Err("Use shared labels and up to six adjacent value columns".into());
+        }
     }
-    p["chart"] =
-        json!({"col":col,"row":row,"count":count,"line":u8::from(named(parent,"lineChart"))});
+    p["chart"] = json!({"series":width,"col":col,"row":row,"count":count,"line":u8::from(named(parent,"lineChart"))});
     Ok(())
 }
 
@@ -93,7 +100,29 @@ pub(super) fn write(w: &mut PackageWriter, i: usize, name: &str, p: &Value) -> R
         let label = a.trim_end_matches('1');
         format!("'{title}'!${label}${}:${label}${}", row + 1, row + count)
     };
-    let (categories, values) = (reference(col), reference(col + 1));
+    let width = if c.get("series").is_some() {
+        get("series", 7)?
+    } else {
+        1
+    };
+    if width == 0 || col + width >= grid::COLS {
+        return Err("Invalid series width".into());
+    }
+    let categories = reference(col);
+    let mut data = String::new();
+    for j in 0..width {
+        let values = reference(col + j + 1);
+        let label = grid::address(col + j + 1, 0);
+        let label = label.trim_end_matches('1');
+        data += &format!(
+            r#"<c:ser><c:idx val="{j}"/><c:order val="{j}"/><c:tx><c:v>{label}</c:v></c:tx><c:cat><c:strRef><c:f>{categories}</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>{values}</c:f></c:numRef></c:val></c:ser>"#
+        );
+    }
+    let legend = if width > 1 {
+        r#"<c:legend><c:legendPos val="r"/></c:legend>"#
+    } else {
+        ""
+    };
     let (kind, settings) = if line {
         ("lineChart", r#"<c:grouping val="standard"/>"#)
     } else {
@@ -104,11 +133,11 @@ pub(super) fn write(w: &mut PackageWriter, i: usize, name: &str, p: &Value) -> R
     };
     let chart = format!(
         r#"<c:chartSpace xmlns:c="{NS}/drawingml/2006/chart"><c:chart><c:plotArea><c:layout/>
-<c:{kind}>{settings}<c:ser><c:idx val="0"/><c:order val="0"/><c:cat><c:strRef><c:f>{categories}</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>{values}</c:f></c:numRef></c:val></c:ser>
+<c:{kind}>{settings}{data}
 <c:axId val="1"/><c:axId val="2"/></c:{kind}>
 <c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
 <c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>
-</c:plotArea><c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#
+</c:plotArea>{legend}<c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#
     );
     let drawing = format!(
         r#"<xdr:wsDr xmlns:xdr="{NS}/drawingml/2006/spreadsheetDrawing" xmlns:a="{NS}/drawingml/2006/main" xmlns:r="{REL}" xmlns:c="{NS}/drawingml/2006/chart"><xdr:oneCellAnchor>

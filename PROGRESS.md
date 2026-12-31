@@ -8,7 +8,7 @@ Creative Studio now locks art objects and updates text. Picture adjustments pers
 
 PDF Studio writes link regions using the existing qpdf dictionary update path. A six-page sample retained both GoTo and HTTPS actions after two successive conversions and passed qpdf structural checks. Docs page comments and source URLs now have native controls and DOCX exchange. Two-page native export and reimport preserved body, multiline comments and URL including ampersands. Debug build passed. No UI qualification.
 
-Slide and Art editors now create presets, straight, elbow and curved lines, configurable strokes and arrows. Slides can insert and edit tables and column charts. Native PPTX exchange handles chart literals and extended vectors. Debug build and narrow PPTX round trip retained a signed series, rectangular table, flipped curved arrow and labelled diamond. Other chart types, equation editing and external viewer evidence remain open. Next work is Sheets series.
+Slide and Art editors now create presets, straight, elbow and curved lines, configurable strokes and arrows. Slides can insert and edit tables and column charts. Native PPTX exchange handles chart literals and extended vectors. Debug build and narrow PPTX round trip retained a signed series, rectangular table, flipped curved arrow and labelled diamond. Other chart types, equation editing and external viewer evidence remain open. Sheets now links up to six adjacent numeric series in its live chart, PDF and XLSX paths and guards column edits across the whole chart range. Debug build and two-series line chart range round trip passed. Next work is direct receipt into Spaces.
 
 ## Paused · 31 December 2026 · development/prism-integration-1231
 

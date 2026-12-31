@@ -175,7 +175,7 @@ Cycle detection. | Verified | tests/genesis.c and ui/create/formula.h · bounded
 Sorting and filtering. | In progress | ui/create/sheet_ops.h · selected-row sorting and filtering checkpointed. Formula movement intentionally restricted. Verify range integrity.
 Freeze panes. | Implemented but unverified | Desktop grid selection, scrolling, hit testing and XLSX pane exchange.
 Row and column operations. | Implemented but unverified | Insert and delete with transactional formula rewriting. Refuse removal of referenced endpoints or unsupported expressions.
-Charts. | In progress | Desktop linked label and value ranges, line and column charts, PDF and XLSX support. Multiple series and imported styling remain open.
+Charts. | In progress | Desktop linked label and value ranges, line and column charts, PDF and XLSX support. One to six adjacent series with a common label column, two-series XLSX round trip checked. Imported styling, non-adjacent ranges and UI verification pending.
 CSV interoperability. | In progress | tests/typed_sheets.py · sparse CSV and literal text. Large output rectangles capped.
 Supported XLSX interoperability. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Local shared formula expansion verified with mixed references and sparse ranges. Built-in and common custom date formats reopened in both calendar systems. Custom style fidelity pending.
 Print and PDF export. | In progress | —
