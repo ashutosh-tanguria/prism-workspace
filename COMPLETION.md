@@ -7,11 +7,11 @@ Execution priority changed to daily reading, presentation, interface, Pocket and
 
 Daily-driver continuation is tracked in [DAILY_DRIVER.md](DAILY_DRIVER.md). Of 59 equally weighted daily requirements, 59 are implemented (100.0%) and 31 have representative verification (52.5%). No item is partial; 28 implemented items remain in I because representative device, cross-network or fidelity evidence is still missing. The earlier daily-driver delivery added extended native slide shapes/connectors/arrowheads/italic/equations and layout backgrounds on desktop and Pocket, bounded legacy `.ppt` text import on desktop and Pocket, STUN mapping discovery with a configured TCP-port candidate, a self-hosted opaque relay with challenge-response v2 control authentication and desktop reconnect, Android network-change resync, durable interrupted provider-write recovery, Android reduced-motion snapping, reliable reader-page persistence across continuous/Pure transitions, and JobScheduler re-registration after updates or force-stop. Local focused checks, release builds, DEB extraction and signed in-place APK installation passed. On the final APK, physical phone checks inspected legacy `.ppt` text view and simple `.pptx` rendering; an untethered same-LAN pinned TLS session from `192.168.1.7` to isolated desktop peer `192.168.1.9` restored desktop page `2 / 3` and returned phone page `3 / 3` plus a new ink stroke to desktop SQLite. Earlier physical tests used an ADB forward; the final handoff used direct LAN. Real WAN relay/NAT traversal, interrupted provider-write recovery on device, rich paired-object rendering on the phone, divergent-conflict qualification, physical network-change resync and timed unattended periodic sync remain open. See PROGRESS.md for the current handoff.
 
-### Phase I stopped by request · 31 December 2026 · source `4c44392`
+### Phase I stopped by request · 1 January 2027 · source `273ba37`
 
-**Phase I functional completion estimate is 4.29% (12/280).** No separate Phase I baseline was defined. For reproducibility this is an unweighted count of existing rows in A–J, M, N, O and Q, excluding the dedicated UI, motion, performance and release sections K, L, P and R. Mixed-scope rows and three blocked gestures stay in the denominator. Eight rows have verification, four are implemented without verification, 265 are partial and three are blocked. This scope estimate does not change acceptance criteria.
+**Phase I estimated functional completion is 8.57% (24/280 scoped rows built).** No separate Phase I baseline was defined. For reproducibility this is an unweighted count of existing rows in A–J, M, N, O and Q, excluding the dedicated UI, motion, performance and release sections K, L, P and R. Mixed-scope rows and three blocked gestures stay in the denominator. Eight rows have strict verification, 16 more are implemented without verification, 253 remain partial and three are blocked. Remaining estimated functional scope is 91.43%. This estimate does not change strict acceptance criteria.
 
-**Full roadmap implementation is 5.27% weighted and verification is 3.51% weighted.** Of 366 rows, 15 are verified, eight implemented but unverified, 311 partial, 29 unimplemented and three blocked. Since `359221f`, 17 pending rows moved to partial, including recognition of pre-existing drag-and-drop support. No new full-row acceptance credit. Evidence and continuation are in PROGRESS.md. The separate daily-driver scope remains unchanged.
+**Full roadmap implementation is 8.95/100 weighted and verification is 3.51/100 weighted.** Of 366 rows, 15 are verified, 16 implemented but unverified, 303 partial, 29 unimplemented and three blocked. This session added PDF overlays/backgrounds/split, Files grid/list and archives, recursive filename/path search, recursive-index failure tracking, Space folder/video cards, project printing, presenter notes, single-page double-tap zoom, movable guides, extra formula functions and related tests/builds without full UI or device qualification. Evidence and continuation are in PROGRESS.md. The separate daily-driver scope remains unchanged at 59/59 implemented and 31/59 verified.
 
 ### Historical packaging pause at `4e35b12` (desktop source `6e2f129`) · 31 December 2026
 
@@ -82,7 +82,7 @@ Cursor-centered zoom. | In progress | —
 Touchpad pinch. | Blocked | Requires actual two-finger input
 Physical Android pinch. | Blocked | Requires actual two-finger input
 Smooth panning. | In progress | —
-Double-tap zoom. | In progress | —
+Double-tap zoom. | Implemented but unverified | ui/flow.h and ui/reading.h · continuous and single-page double-tap toggles 1x/2x at the tap point. Compiles; touch input unverified.
 Accurate page indicators. | In progress | —
 Thumbnail navigation. | In progress | —
 Bookmarks. | In progress | Ctrl+D add/remove and GTK menu checked. Migration and large collections pending.
@@ -123,7 +123,7 @@ Engine health and diagnostics. | In progress | —
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Rich WYSIWYG editor. | In progress | ui/create/caret.h · GTK page click, drag selection, Unicode caret and typing. Table editing still uses source rows.
-Typography and paragraph controls. | In progress | —
+Typography and paragraph controls. | In progress | Heading, bold, italic, underline, strike, list and check-prefix controls, margins, header/footer and geometry styling wired; full paragraph alignment pending.
 Headings, lists and alignment. | In progress | ui/create · test representative multi-page projects and exports
 Pagination. | In progress | ui/create · test representative multi-page projects and exports
 Custom page dimensions and margins. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
@@ -136,7 +136,7 @@ Comments and links. | In progress | Page-level comments and HTTPS sources surviv
 Document outline. | In progress | ui/create/outline.h · GTK heading list inspected. Navigation across overflow pages needs further verification.
 Reliable undo/redo. | In progress | —
 Autosave and recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
-Print and export. | In progress | —
+Print and export. | Implemented but unverified | Studio export formats plus Print action renders all pages to a temporary PDF and opens GtkPrintDialog. Compiles; GTK print unverified.
 Editable native storage. | In progress | —
 Supported DOCX interoperability. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
 
@@ -155,12 +155,12 @@ Custom backgrounds. | In progress | Page colour picker and persisted slideBackgr
 Object layers and grouping. | In progress | Named groups, group move and resize checked against locked members and page bounds. Group and equation metadata survive native PPTX round trip through shape descriptions. Interaction unverified.
 Alignment and distribution. | In progress | Group edges, centres and spacing on both axes. Interaction unverified.
 Snap guides. | In progress | Configurable page grid and drag snapping. Dragged edges and centres snap to page and object edges/centres with visible pink guides. Interaction unverified.
-Speaker notes. | In progress | tests/native_office.py · imported, changed and independently reopened. Presenter workflow pending
-Presenter mode. | In progress | ui/create · test representative multi-page projects and exports
+Speaker notes. | In progress | tests/native_office.py · imported, changed and independently reopened. Separate presenter notes window added; presenter workflow unverified.
+Presenter mode. | Implemented but unverified | ui/create/studio.h · presenter window shows current slide, next slide, elapsed time, speaker notes and previous/next controls; compiles, UI unverified.
 Fullscreen presentation. | In progress | ui/create · test representative multi-page projects and exports
 Slide transitions. | In progress | ui/create/slide_motion.h · snapshot/tick work in progress. Playback, interruption and reduced motion unverified.
 Object animations and timings. | In progress | ui/create/slide_motion.h · object surface work started. Per-object timing and export pending.
-PDF and image export. | In progress | —
+PDF and image export. | In progress | PDF all pages, current-page PNG and SVG/print paths wired; all-pages PNG folder export pending.
 Supported PPTX interoperability. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
 
 ## F. PRISM Sheets (7) · `ui/create/sheet.h`
@@ -173,7 +173,7 @@ Cell and range selection. | In progress | GTK selection and bounded range operat
 Keyboard editing. | In progress | GTK live edit and jump to AA5000 passed. Full shortcut coverage pending.
 Clipboard operations. | In progress | tests/genesis.c · bounded TSV, literal formulas, out-of-range paste rejection. OS clipboard interaction pending.
 Cell formatting. | In progress | ui/create/sheet_styles.h and src/office/sheet_styles.rs · emphasis, fill and number styles in progress. openpyxl verified bold, fill, decimal, percent and two date systems. Arbitrary formats pending.
-Common formula library. | In progress | Arithmetic, comparisons, percentage, IF, logical and numeric functions, multi-argument aggregates. Numeric samples checked. Text, dates and lookup functions pending.
+Common formula library. | In progress | Arithmetic, comparisons, percentage, IF, logical, aggregates and added PI, EXP, LN, LOG10, SIGN, TRUNC, CEILING, FLOOR, ROUNDUP/DOWN, trigonometric, RADIANS and DEGREES synced across desktop C, Rust allowlist and Android. Numeric samples checked; text, dates and lookup functions pending.
 Dependency tracking. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
 Automatic recalculation. | Verified | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
 Formula error handling. | In progress | tests/genesis.c and ui/create/formula.h · bounded local references across sparse grid, cycles, errors, recalculation and memoization. Cross-sheet scalar and aggregate references implemented, unverified.
@@ -184,7 +184,7 @@ Row and column operations. | Implemented but unverified | Insert and delete with
 Charts. | In progress | Desktop linked label and value ranges, line and column charts, PDF and XLSX support. One to six adjacent series with a common label column, two-series XLSX round trip checked. Imported styling, non-adjacent ranges and UI verification pending.
 CSV interoperability. | In progress | tests/typed_sheets.py · sparse CSV and literal text. Large output rectangles capped.
 Supported XLSX interoperability. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Local shared formula expansion verified with mixed references and sparse ranges. Built-in and common custom date formats reopened in both calendar systems. Custom style fidelity pending.
-Print and PDF export. | In progress | —
+Print and PDF export. | Implemented but unverified | PDF export via Studio; Print renders all sheets to temporary PDF for GtkPrintDialog. Compiles; GTK print unverified.
 
 ## G. Creative Studio and graphics (4) · `ui/create/pictures.h`
 
@@ -200,7 +200,7 @@ Image opacity. | In progress | —
 Brightness and contrast. | In progress | Project parameters, Cairo preview and Office PNG export. Colour fidelity pending.
 Non-destructive effects. | In progress | Source pixels retained for grayscale, opacity, crop and tone changes. Reopen and export evidence pending.
 Custom backgrounds. | In progress | Page colour picker and persisted slideBackground. Interchange and visual checks pending.
-Rulers, guides and snapping. | In progress | Page grid interval, coordinate labels, drag snapping and object/page alignment guides. Movable guides pending.
+Rulers, guides and snapping. | Implemented but unverified | Page grid interval, coordinate labels, drag snapping, object/page alignment guides and persistent movable vertical/horizontal guides with undo. Compiles; pointer interaction unverified.
 Reliable transformations. | In progress | ui/create · test representative multi-page projects and exports
 Templates. | In progress | ui/create/templates.h · named local artboard templates can be saved and reopened from Create. UI unverified.
 PNG, SVG and PDF exports where appropriate. | In progress | SVG current artboard added alongside PNG and PDF. Output fidelity unverified.
@@ -211,13 +211,13 @@ Requirement | Status | Evidence and remaining work
 ---|---|---
 PDF creation. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Images to PDF. | In progress | Rust JPEG and PNG path on desktop and portable CLI. Two RGBA pages and masks passed structural checks. Other formats use desktop compatibility path.
-Merge and split. | In progress | —
+Merge and split. | Implemented but unverified | merge via qpdf and split into chunked page PDFs into a new folder; split CLI checked with qpdf. GTK control unverified.
 Extract and insert pages. | In progress | —
 Reorder and duplicate. | In progress | —
 Replace, rotate and crop. | In progress | qpdf page rotation and selective CropBox verified. See tests/daily_pdf.py. Replacement regression still open.
 Resize and compression. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
-Text and image overlays. | In progress | —
-Watermarks and backgrounds. | In progress | —
+Text and image overlays. | Implemented but unverified | src/pdf_overlay.rs, src/pdf_tools.rs and ui/pdf_pro.h · per-page text and image stamps with position, size, colour, italic and opacity; CLI output checked with qpdf/pdftotext. UI unverified.
+Watermarks and backgrounds. | Implemented but unverified | Existing watermark plus per-page solid colour underlay with opacity; background CLI output checked. Mixed-size visual check and UI unverified.
 Page numbering. | Implemented but unverified | Desktop position and prefix export, unverified.
 Metadata and bookmarks. | In progress | Desktop Info and Pocket metadata and bookmark editing, unverified.
 Links. | In progress | PDF Studio adds internal page or HTTPS regions to a copy. Worker added, listed, retargeted and removed links on a copy, rejected a stale revision and preserved a second HTTPS link. GTK navigation and other destination types pending.
@@ -225,7 +225,7 @@ Password protection. | In progress | Desktop qpdf and Pocket PDFBox AES-256. Int
 Forms and form filling. | In progress | Pocket AcroForm text, choices and buttons. XFA excluded. Unverified.
 Offline OCR where supported. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Print. | Implemented but unverified | GTK print dialog for the source PDF. Local ink must be exported first.
-Visual signatures. | In progress | —
+Visual signatures. | Implemented but unverified | Typed signature text and PNG/JPEG drawn-signature overlays through PDF Studio Pro controls and workers. Compiles; UI unverified.
 Certificate signing and validation where supported. | In progress | Poppler CAdES signing and offline reports wired. NSS database unavailable here. Credentialed workflow unverified.
 Verified secure redaction. | In progress | Pixel removal with image-only reconstruction for selected regions on one page. Security qualification pending.
 
@@ -237,8 +237,8 @@ Professional infinite canvas. | In progress | —
 Smooth pan and anchored zoom. | In progress | —
 Responsive resource cards. | In progress | —
 No title/thumbnail overlap. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
-PDF and PPT previews. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
-Images, videos and folder cards. | In progress | —
+PDF and PPT previews. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Video frame previews and folder cards added; full UI interaction pending.
+Images, videos and folder cards. | Implemented but unverified | ui/canvas.h and src/main.rs · folder picker/cards, video cards and ffmpeg frame previews. Compiles; GTK/video interaction unverified.
 Rich editable notes. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Specific page and slide references. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Direct opening of linked resources. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
@@ -265,7 +265,7 @@ Backup and recovery. | In progress | Desktop snapshot and undoable restore, Pock
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Professional file browser. | In progress | —
-Grid and list views. | In progress | —
+Grid and list views. | Implemented but unverified | ui/browser.h · shared selection GtkListView/GtkGridView stack, toolbar layout toggle and persisted preference. Compiles; GTK interaction unverified.
 Efficient directory virtualization. | In progress | —
 Quick Look. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 Folder breadcrumbs. | In progress | Desktop clickable segments in ui/home.h.
@@ -278,16 +278,16 @@ File properties. | In progress | ui/file_actions.h, ui/quick_look.h and tests/fi
 Drag-and-drop. | In progress | GTK row drag provider and file-list drop target.
 Open With integration. | In progress | System app chooser from GTK file selection.
 Adjacent-file navigation. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
-Archive support. | In progress | Pocket ZIP selection export and bounded staged extraction. Other formats pending.
+Archive support. | In progress | Desktop list/extract plus selected-folder ZIP creation and staged extraction actions; Pocket ZIP selection export. Other formats pending.
 Actual content indexing. | In progress | Pocket on-demand local PDF, DOCX, XLSX, PPTX search. ui/index.h · text, DOCX and PDF matched. Improve coverage and navigation.
-Filename/path search. | In progress | —
+Filename/path search. | Implemented but unverified | ui/spotlight.h · bounded recursive walk (depth 6, 12000 entries) matches names and relative paths and shows relative location. Compiles; GTK interaction unverified.
 Current-document search. | In progress | —
 Spaces and notes search. | In progress | —
 Annotation search. | In progress | —
 Command palette. | In progress | Spotlight command list via Ctrl+K.
-Search-result snippets. | In progress | —
+Search-result snippets. | In progress | Indexed FTS, project, Space, note and annotation snippets plus relative paths for recursive filesystem results. UI unverified.
 Direct result-location navigation. | In progress | GTK Spotlight routes project hits to pages, objects, notes and cells, and Space hits to cards. SQL checks passed. UI unverified.
-Incremental indexing and stale-result cleanup. | In progress | tests/index.py · 809 files, two batches and symlink replacement passed. Add failed-item cursor and stronger identity.
+Incremental indexing and stale-result cleanup. | In progress | tests/index.py · passed. Failed paths tracked by mtime/device/inode identity and retried only when changed; batch cursor advances past failures. Failure-path test pending.
 
 ## K. Project Fluid — exceptional UI (4) · `ui/style.h`
 

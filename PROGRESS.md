@@ -1,5 +1,18 @@
 # PRISM — Engineering Progress
 
+## Phase I stopped by request · 1 January 2027 · development/prism-integration-1231
+
+Stopped after checkpoint `273ba37` on top of `5b9c1d7`. Preserved all prior work and pushed four meaningful checkpoints: `a36fcd9`, `cb65586`, `c404d41` and `273ba37`. No features, builds or tests were run after the stop instruction.
+
+- PDF Studio Pro: added text/typed-signature and image/drawn-signature overlays (`src/pdf_overlay.rs`, `src/pdf_tools.rs`, `src/main.rs`, `ui/pdf_pro.h`), page background colour underlays and chunked split into a new page-PDF folder; CLI checked overlays/background/split with qpdf and pdftotext. UI unverified.
+- Files and search: grid/list file view with persisted layout preference, selected-folder ZIP creation and archive extraction actions, bounded recursive filename/relative-path search in Spotlight, and index failure tracking by mtime/device/inode identity (`ui/browser.h`, `ui/spotlight.h`, `ui/index.h`, `ui/file_actions.h`, `ui/quick_look.h`, `ui/shell.h`, `ui/main.c`).
+- Spaces: folder cards/picker and video cards with ffmpeg frame previews (`ui/canvas.h`, `src/main.rs`).
+- Authoring: project Print action through temporary PDF and GtkPrintDialog for Docs/Sheets/Slides (`ui/create/studio.h`), presenter notes window with current/next slide, timer and notes, movable persistent vertical/horizontal guides with snapping and undo, numeric formula additions synced across C/Rust/Android (`PI`, `EXP`, `LN`, `LOG10`, `SIGN`, `TRUNC`, `CEILING`, `FLOOR`, `ROUNDUP`, `ROUNDDOWN`, trig, `RADIANS`, `DEGREES`).
+- Reader: single-page double-tap 1x/2x zoom (`ui/reading.h`); continuous already had it.
+- Validation run before stop: `cargo check --locked`, debug build, `bash tests/genesis`, `python3 tests/index.py target/debug/prism`, plus manual CLI qpdf checks for stamp-text, stamp-image, split and background. GTK interaction, video previews, presenter window, guides and printing remain unverified. `cargo check` compiled the native C UI successfully.
+
+Remaining Phase I functional gaps include desktop PDF form filling and other link destinations, text/date/lookup spreadsheet formulas, Spaces multi-selection, all-pages PNG slide export, full paragraph alignment, richer Office fidelity/charts/styles, multi-peer trusted-device management and revocation, duplicate-transfer UX, automatic NAT traversal/relay qualification, Android physical device/compile verification, and broader UI/device acceptance. Resume from `273ba37` on `development/prism-integration-1231`. See COMPLETION.md for the conservative ledger: Phase I estimated functional completion 8.57% (24/280 built; 253 partial, 3 blocked), full roadmap weighted implementation 8.95/100 and verification 3.51/100.
+
 ## Phase I resumed · 31 December 2026 · development/prism-integration-1231
 
 STOP revoked. Resumed from checkpoint `671c035` (implementation `4c44392`). Phase I implementation estimate remains 4.29% (12/280 rows) and the full roadmap remains 5.27% implemented / 3.51% verified; no full ledger row gained acceptance credit in this pass.
