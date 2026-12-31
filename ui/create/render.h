@@ -249,7 +249,8 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
         if ((int)i == selected) {
             cairo_save(c);
             cairo_rectangle(c, x - 3, y - 3, w + 6, h + 6);
-            cairo_set_source_rgb(c, .26, .56, .98);
+            if (integer(l,"locked")) cairo_set_source_rgb(c,.92,.46,.15);
+            else cairo_set_source_rgb(c, .26, .56, .98);
             cairo_set_line_width(c, 2);
             cairo_stroke(c);
             cairo_rectangle(c, x + w - 3, y + h - 3, 10, 10);

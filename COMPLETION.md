@@ -23,7 +23,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
 | F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 14 | 0 | 0 |
-| G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 3 |
+| G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 14 | 0 | 0 |
 | H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 16 | 0 | 1 |
 | I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 25 | 0 | 1 |
 | J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 24 | 0 | 0 |
@@ -35,7 +35,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 298 | 3 | 42 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 301 | 3 | 39 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -188,11 +188,11 @@ Native artboards. | In progress | —
 Custom canvas dimensions. | In progress | —
 Text, images and vector objects. | In progress | —
 Layers and grouping. | In progress | —
-Object locking. | Not implemented | —
+Object locking. | In progress | Art object lock prevents transforms, text edits, stacking and deletion. Interaction pending.
 Crop, rotate, resize and flip. | In progress | —
 Image opacity. | In progress | —
-Brightness and contrast. | Not implemented | —
-Non-destructive effects. | Not implemented | —
+Brightness and contrast. | In progress | Project parameters, Cairo preview and Office PNG export. Colour fidelity pending.
+Non-destructive effects. | In progress | Source pixels retained for grayscale, opacity, crop and tone changes. Reopen and export evidence pending.
 Custom backgrounds. | In progress | —
 Rulers, guides and snapping. | In progress | —
 Reliable transformations. | In progress | ui/create · test representative multi-page projects and exports

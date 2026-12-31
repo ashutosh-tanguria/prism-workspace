@@ -441,6 +441,7 @@ static void image_select(W *w, Studio *s) {
     ON(n, "response", image_response, s);
     gtk_native_dialog_show(GTK_NATIVE_DIALOG(n));
 }
+#include "adjustments.h"
 static void transform_image(W *w, Studio *s) {
     J *layers = field(s->p, "layers");
     J *l = s->selected < 0 ? NULL : at(layers, s->selected);
@@ -448,6 +449,7 @@ static void transform_image(W *w, Studio *s) {
         msg(s->d->s, "Select a picture on the page");
         return;
     }
+    if (integer(l,"locked")) return;
     remember_state(s);
     const char *t = gtk_widget_get_tooltip_text(w);
     if (EQ(t, "Rotate")) {
@@ -502,6 +504,7 @@ static void update_slide_text(W *w, Studio *s) {
         msg(s->d->s, "Text object exceeds 4096 bytes");
         return;
     }
+    if (integer(l,"locked")) return;
     remember_state(s);
     setj(l, "text", js(TXT(s->input)));
     studio_save(s);
@@ -511,6 +514,7 @@ static void align_object(W *w, Studio *s) {
         return;
     J *l = at(field(s->p, "layers"), s->selected);
     int layout = integer(s->root, "layout");
+    if (integer(l,"locked")) return;
     remember_state(s);
     gboolean x = EQ(gtk_widget_get_tooltip_text(w), "Center horizontally");
     setj(l, x ? "x" : "y", jd((sizes[layout][!x] - val(l, x ? "w" : "h")) / 2));
@@ -521,6 +525,7 @@ static void layer_order(W *w, Studio *s) {
     int i = s->selected, j = i + (EQ(gtk_widget_get_tooltip_text(w), "Raise object") ? 1 : -1);
     if (i < 0 || j < 0 || j >= (int)len(a))
         return;
+    if (integer(at(a,i),"locked") || integer(at(a,j),"locked")) return;
     remember_state(s);
     J *x = json_object_get(at(a, i)), *y = json_object_get(at(a, j));
     json_object_array_put_idx(a, i, y);
@@ -531,8 +536,9 @@ static void layer_order(W *w, Studio *s) {
 static void layer_delete(W *w, Studio *s) {
     if (s->selected < 0)
         return;
-    remember_state(s);
     J *layer = at(field(s->p, "layers"), s->selected);
+    if (integer(layer,"locked")) return;
+    remember_state(s);
     if (integer(layer, "inline")) {
         S(marker) = F("[[image:%d]]", integer(layer, "inline"));
         g_autoptr(GString) body = g_string_new(str(s->p, "body"));
@@ -583,7 +589,7 @@ static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
         double u = x - val(l, "x"), v = y - val(l, "y");
         if (u >= 0 && v >= 0 && u <= val(l, "w") + 9 && v <= val(l, "h") + 9) {
             s->selected = i;
-            if (s->kind == SLIDES && (integer(l, "type") == 2 || integer(l, "type") == 3))
+            if ((s->kind == SLIDES || s->kind == ART) && (integer(l, "type") == 2 || integer(l, "type") == 3))
                 gtk_editable_set_text(GTK_EDITABLE(s->input), str(l, "text"));
             s->resizing = u >= val(l, "w") - 12 && v >= val(l, "h") - 12;
             s->ox = val(l, s->resizing ? "w" : "x");
@@ -608,7 +614,7 @@ static void move_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
     if (s->selected < 0 || s->present || !s->scale)
         return;
     J *l = at(field(s->p, "layers"), s->selected);
-    if (!l)
+    if (!l || integer(l,"locked"))
         return;
     double x = s->ox + dx / s->scale, y = s->oy + dy / s->scale;
     int layout = integer(s->root, "layout");
@@ -786,11 +792,15 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     APP(sidebar, layers);
     APP(layers, title("Objects", "section"));
     APP(layers, s->input = entry("Label or signature text"));
-    gtk_entry_set_max_length(GTK_ENTRY(s->input), s->kind == SLIDES ? 4096 : 220);
-    if (s->kind == SLIDES) {
+    gtk_entry_set_max_length(GTK_ENTRY(s->input), s->kind == DOCUMENT ? 220 : 4096);
+    if (s->kind == SLIDES || s->kind == ART) {
         btn(layers, NULL, "Update selected text", update_slide_text, s);
         ON(s->input, "activate", update_slide_text, s);
     }
+    W *effects = box(0,2);
+    APP(layers,effects);
+    btn(effects,NULL,"Adjust picture",adjust_picture,s);
+    if (s->kind == ART) btn(effects,NULL,"Lock / unlock",toggle_layer_lock,s);
     W *imagebar = box(0, 2);
     APP(layers, imagebar);
     btn(imagebar, NULL, "Image", image_select, s);

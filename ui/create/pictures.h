@@ -17,6 +17,16 @@ static cairo_surface_t *bitmap(J *l) {
         cairo_surface_destroy(surface);
         return NULL;
     }
+    double gain = 1+val(l,"contrast")/100, offset = val(l,"brightness")/100;
+    double mix = val(l,"gray")/100;
+    if (gain!=1 || offset || mix) for (gsize i=0;i<n;i+=4) {
+        guchar *p = data+i;
+        double gray = .299*p[2]+.587*p[1]+.114*p[0], alpha = p[3];
+        for (int j=0;j<3;j++) {
+            double channel = p[j]*(1-mix)+gray*mix;
+            p[j] = round(CLAMP((channel-alpha*.5)*gain+alpha*(.5+offset),0,alpha));
+        }
+    }
     memcpy(cairo_image_surface_get_data(surface), data, n);
     cairo_surface_mark_dirty(surface);
     json_object_set_userdata(l, surface, free_bitmap);
@@ -33,9 +43,16 @@ static void place_bitmap(cairo_t *c, J *l, double x, double y, double w, double 
         w = h;
         h = tmp;
     }
-    cairo_scale(c, (integer(l, "flip") ? -1. : 1.) * w / integer(l, "pw"), h / integer(l, "ph"));
-    cairo_set_source_surface(c, image, -integer(l, "pw") / 2., -integer(l, "ph") / 2.);
-    cairo_paint_with_alpha(c, integer(l, "fade") ? .5 : 1);
+    int pw=integer(l,"pw"), ph=integer(l,"ph");
+    int left=pw*integer(l,"leftCrop")/100, top=ph*integer(l,"topCrop")/100;
+    int cw=MAX(1,pw-left-pw*integer(l,"rightCrop")/100);
+    int ch=MAX(1,ph-top-ph*integer(l,"bottomCrop")/100);
+    cairo_rectangle(c,-w/2,-h/2,w,h);
+    cairo_clip(c);
+    cairo_scale(c,(integer(l,"flip") ? -1. : 1.)*w/cw,h/ch);
+    cairo_set_source_surface(c,image,-cw/2.-left,-ch/2.-top);
+    double opacity = field(l,"opacity") ? val(l,"opacity")/100 : 1;
+    cairo_paint_with_alpha(c,opacity*(integer(l,"fade") ? .5 : 1));
 }
 static J *image_object(GdkTexture *t, Ink *ink, int layout, gboolean full) {
     int sw = gdk_texture_get_width(t), sh = gdk_texture_get_height(t);

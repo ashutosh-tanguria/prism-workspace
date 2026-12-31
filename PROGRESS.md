@@ -2,7 +2,9 @@
 
 ## Phase I · 31 December 2026
 
-Resumed from 359221f. Directed labels and IDs survive Pocket JSON and portable remapping in code. Repeat Connect in the same direction to edit or remove. Reciprocal links render separately. Desktop adds connector handles and one replaceable SQLite snapshot per board with undoable restore. Existing local drop support recorded. Kotlin and native compilation passed. No device, exchange or restore verification. Continue with creative adjustments and layer locking.
+Resumed from 359221f. Directed labels and IDs survive Pocket JSON and portable remapping in code. Repeat Connect in the same direction to edit or remove. Reciprocal links render separately. Desktop adds connector handles and one replaceable SQLite snapshot per board with undoable restore. Existing local drop support recorded. Kotlin and native compilation passed. No device, exchange or restore verification.
+
+Creative Studio now locks art objects and updates text. Picture adjustments persist without replacing source pixels. Desktop rendering and Office PNG export apply crop, grayscale, opacity, brightness and contrast. Native compilation passed. Reopen, undo and export fidelity unverified. Next work is PDF links.
 
 ## Paused · 31 December 2026 · development/prism-integration-1231
 

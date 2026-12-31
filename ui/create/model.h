@@ -88,7 +88,12 @@ static gboolean valid_project(J *root) {
                 (field(l, "delayMs") && !ordinal(l, "delayMs", 5000)) ||
                 (field(l, "durationMs") && (!ordinal(l, "durationMs", 3000) || integer(l, "durationMs") < 50)))
                 return FALSE;
+            if (field(l,"locked") && (integer(root,"kind") != ART || !ordinal(l,"locked",1))) return FALSE;
             if (integer(l, "type") == 4) {
+                const char *adjust[] = {"brightness","contrast","opacity","gray","leftCrop","rightCrop","topCrop","bottomCrop"};
+                for (int k=0;k<8;k++)
+                    if (field(l,adjust[k]) && !numeric(l,adjust[k],k<2 ? -100 : 0,100)) return FALSE;
+                if (val(l,"leftCrop")+val(l,"rightCrop")>=100 || val(l,"topCrop")+val(l,"bottomCrop")>=100) return FALSE;
                 if (!ordinal(l, "pw", 1024) || !ordinal(l, "ph", 1024) || !integer(l, "pw") ||
                     !integer(l, "ph") || !bounded_text(l, "pixels", 5600000))
                     return FALSE;

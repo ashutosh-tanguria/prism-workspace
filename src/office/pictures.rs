@@ -243,6 +243,12 @@ pub(super) fn png(l: &Value) -> Result<Vec<u8>> {
     if data.len() != w as usize * h as usize * 4 {
         return Err("Bitmap size mismatch".into());
     }
+    let percent =
+        |key: &str, default: f64| l[key].as_f64().unwrap_or(default).clamp(-100., 100.) / 100.;
+    let gain = 1. + percent("contrast", 0.);
+    let offset = percent("brightness", 0.);
+    let mix = percent("gray", 0.);
+    let opacity = percent("opacity", 100.);
     for px in data.chunks_exact_mut(4) {
         px.swap(0, 2);
         let a = px[3] as u32;
@@ -251,11 +257,28 @@ pub(super) fn png(l: &Value) -> Result<Vec<u8>> {
                 *v = ((*v as u32 * 255 + a / 2) / a).min(255) as u8
             }
         }
+        let gray = 0.299 * px[0] as f64 + 0.587 * px[1] as f64 + 0.114 * px[2] as f64;
+        for v in &mut px[..3] {
+            let channel = *v as f64 * (1. - mix) + gray * mix;
+            *v = ((channel - 127.5) * gain + 255. * (0.5 + offset)).round() as u8;
+        }
+        px[3] = (px[3] as f64 * opacity).round() as u8;
         if l["fade"].as_f64() == Some(1.) {
             px[3] /= 2
         }
     }
     let mut img = RgbaImage::from_raw(w, h, data).ok_or("Invalid bitmap")?;
+    let trim = |key: &str, size: u32| size * (percent(key, 0.) * 100.).round() as u32 / 100;
+    let x = trim("leftCrop", w);
+    let y = trim("topCrop", h);
+    let right = trim("rightCrop", w);
+    let bottom = trim("bottomCrop", h);
+    if x + right >= w || y + bottom >= h {
+        return Err("Invalid crop".into());
+    }
+    if x + y + right + bottom > 0 {
+        img = image::imageops::crop_imm(&img, x, y, w - x - right, h - y - bottom).to_image();
+    }
     if l["flip"].as_f64() == Some(1.) {
         image::imageops::flip_horizontal_in_place(&mut img)
     }
