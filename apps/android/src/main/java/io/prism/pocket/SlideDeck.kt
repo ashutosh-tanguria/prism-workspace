@@ -9,6 +9,8 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 import org.xmlpull.v1.XmlPullParser
+import kotlin.math.cos
+import kotlin.math.sin
 
 // Parse only the presentation parts we display. No external relationships, file
 // extraction, scripting or desktop conversion. Bound both inflation and XML depth.
@@ -89,6 +91,41 @@ private fun Canvas.table(table: Part, rect: RectF, scale: Float) {
         }
         top=bottom
     }
+}
+
+private fun slidePath(prst: String, r: RectF): Path? {
+    val path = Path()
+    val x = r.left; val y = r.top; val w = r.width(); val h = r.height()
+    fun m(u: Float, v: Float) = path.moveTo(x + u * w, y + v * h)
+    fun l(u: Float, v: Float) = path.lineTo(x + u * w, y + v * h)
+    when (prst) {
+        "triangle" -> { m(.5f, 0f); l(1f, 1f); l(0f, 1f) }
+        "diamond" -> { m(.5f, 0f); l(1f, .5f); l(.5f, 1f); l(0f, .5f) }
+        "parallelogram" -> { m(.25f, 0f); l(1f, 0f); l(.75f, 1f); l(0f, 1f) }
+        "trapezoid" -> { m(.25f, 0f); l(.75f, 0f); l(1f, 1f); l(0f, 1f) }
+        "pentagon" -> { m(.5f, 0f); l(1f, .38f); l(.81f, 1f); l(.19f, 1f); l(0f, .38f) }
+        "hexagon" -> { m(.25f, 0f); l(.75f, 0f); l(1f, .5f); l(.75f, 1f); l(.25f, 1f); l(0f, .5f) }
+        "octagon" -> { m(.29f, 0f); l(.71f, 0f); l(1f, .29f); l(1f, .71f); l(.71f, 1f); l(.29f, 1f); l(0f, .71f); l(0f, .29f) }
+        "rightArrow" -> { m(0f, .3f); l(.65f, .3f); l(.65f, 0f); l(1f, .5f); l(.65f, 1f); l(.65f, .7f); l(0f, .7f) }
+        "leftArrow" -> { m(1f, .3f); l(.35f, .3f); l(.35f, 0f); l(0f, .5f); l(.35f, 1f); l(.35f, .7f); l(1f, .7f) }
+        "upArrow" -> { m(.3f, 1f); l(.3f, .35f); l(0f, .35f); l(.5f, 0f); l(1f, .35f); l(.7f, .35f); l(.7f, 1f) }
+        "downArrow" -> { m(.3f, 0f); l(.3f, .65f); l(0f, .65f); l(.5f, 1f); l(1f, .65f); l(.7f, .65f); l(.7f, 0f) }
+        "chevron" -> { m(0f, 0f); l(.75f, 0f); l(1f, .5f); l(.75f, 1f); l(0f, 1f); l(.25f, .5f) }
+        "homePlate" -> { m(0f, 0f); l(.8f, 0f); l(1f, .5f); l(.8f, 1f); l(0f, 1f) }
+        "plus" -> { m(.35f, 0f); l(.65f, 0f); l(.65f, .35f); l(1f, .35f); l(1f, .65f); l(.65f, .65f); l(.65f, 1f); l(.35f, 1f); l(.35f, .65f); l(0f, .65f); l(0f, .35f); l(.35f, .35f) }
+        "star5" -> {
+            for (i in 0 until 10) {
+                val a = -Math.PI / 2 + i * Math.PI / 5
+                val rr = if (i % 2 == 1) .21f else .5f
+                val px = x + w * (.5f + rr * cos(a).toFloat())
+                val py = y + h * (.5f + rr * sin(a).toFloat())
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+        }
+        else -> return null
+    }
+    path.close()
+    return path
 }
 
 private fun parsePart(bytes: ByteArray): Part {
@@ -200,14 +237,35 @@ internal class SlideDeck(input: InputStream) : Deck {
             val w = extent?.number("cx")?.times(sx) ?: bitmap.width * .86f
             val h = extent?.number("cy")?.times(sy) ?: bitmap.height - top
             if (!left.isFinite() || !top.isFinite() || w !in 0f..pixels * 4f || h !in 0f..pixels * 4f) continue
-            if (shape.tag=="cxnSp" || style?.get("prstGeom")?.attrs?.get("prst")=="line") {
+            val geom = style?.get("prstGeom")?.attrs?.get("prst")
+            if (shape.tag=="cxnSp" || geom=="line") {
                 val line = style?.get("ln")
+                val sw = ((line?.number("w") ?: 0f)*scale).coerceIn(1.5f,48f)
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    strokeWidth = ((line?.number("w") ?: 0f)*scale).coerceIn(1.5f,48f)
+                    strokeWidth = sw
+                    strokeCap = Paint.Cap.ROUND
                     color = line?.fill() ?: Color.DKGRAY
                 }
-                val flip=(transform?.attrs?.get("flipH")=="1") xor (transform?.attrs?.get("flipV")=="1")
-                canvas.drawLine(left,if (flip) top+h else top,left+w,if (flip) top else top+h,stroke)
+                val fh = transform?.attrs?.get("flipH") in listOf("1", "true")
+                val fv = transform?.attrs?.get("flipV") in listOf("1", "true")
+                val ax = if (fh) left+w else left
+                val ay = if (fv) top+h else top
+                val bx = if (fh) left else left+w
+                val by = if (fv) top else top+h
+                canvas.drawLine(ax, ay, bx, by, stroke)
+                val arrow = line?.children?.any {
+                    (it.tag == "headEnd" || it.tag == "tailEnd") &&
+                        !it.attrs["type"].isNullOrEmpty() && it.attrs["type"] != "none"
+                } == true
+                if (arrow) {
+                    val angle = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble())
+                    val head = maxOf(6f*scale, 4f*sw)
+                    for (j in intArrayOf(-1, 1)) {
+                        canvas.drawLine(bx, by,
+                            bx - head * cos(angle + j * .52).toFloat(),
+                            by - head * sin(angle + j * .52).toFloat(), stroke)
+                    }
+                }
                 continue
             }
             if (w<1 || h<1) continue
@@ -216,8 +274,34 @@ internal class SlideDeck(input: InputStream) : Deck {
             if (table!=null) { canvas.table(table,rect,scale); continue }
             style?.fill()?.let { color ->
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-                if (style["prstGeom"]?.attrs?.get("prst") == "ellipse") canvas.drawOval(rect, paint)
-                else canvas.drawRect(rect, paint)
+                val path = geom?.let { slidePath(it, rect) }
+                when {
+                    geom == "ellipse" -> canvas.drawOval(rect, paint)
+                    geom == "roundRect" -> {
+                        val radius = minOf(w, h) * .12f
+                        canvas.drawRoundRect(rect, radius, radius, paint)
+                    }
+                    path != null -> canvas.drawPath(path, paint)
+                    else -> canvas.drawRect(rect, paint)
+                }
+                val outline = style["ln"]
+                val ink = outline?.fill()
+                if (ink != null) {
+                    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        this.color = ink
+                        this.style = Paint.Style.STROKE
+                        this.strokeWidth = ((outline?.number("w") ?: 0f)*scale).coerceIn(1f,48f)
+                    }
+                    when {
+                        geom == "ellipse" -> canvas.drawOval(rect, stroke)
+                        geom == "roundRect" -> {
+                            val radius = minOf(w, h) * .12f
+                            canvas.drawRoundRect(rect, radius, radius, stroke)
+                        }
+                        path != null -> canvas.drawPath(path, stroke)
+                        else -> canvas.drawRect(rect, stroke)
+                    }
+                }
             }
             val id = shape["blipFill"]?.get("blip")?.attrs?.get("rel:embed")
             if (id != null && ++pictures <= 64) {

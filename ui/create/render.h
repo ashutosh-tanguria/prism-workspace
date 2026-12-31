@@ -68,6 +68,70 @@ static char *rich(const char *s) {
 }
 #include "slides.h"
 #include "slide_import.h"
+static void slide_line_draw(cairo_t *c, J *l, double x, double y, double w, double h) {
+    double ax = integer(l, "flipH") ? x + w : x;
+    double ay = integer(l, "flipV") ? y + h : y;
+    double bx = x + w - (ax - x), by = y + h - (ay - y);
+    color(c, slide_color(l, "stroke", "#4B5563"));
+    double width = MAX(.25, field(l, "strokeWidth") ? val(l, "strokeWidth") : 1);
+    cairo_set_line_width(c, width);
+    cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
+    cairo_move_to(c, ax, ay);
+    cairo_line_to(c, bx, by);
+    if (integer(l, "arrow")) {
+        double a = atan2(by - ay, bx - ax), head = MAX(6., 4. * width);
+        for (int j = -1; j <= 1; j += 2) {
+            cairo_move_to(c, bx, by);
+            cairo_line_to(c, bx - head * cos(a + j * .52), by - head * sin(a + j * .52));
+        }
+    }
+    cairo_stroke(c);
+}
+static gboolean slide_poly_path(cairo_t *c, J *l, double x, double y, double w, double h) {
+    const char *s = str(l, "shape");
+    if (!s) return FALSE;
+    if (!strcmp(s, "roundRect")) {
+        double r = MIN(w, h) * .12;
+        cairo_new_sub_path(c);
+        cairo_arc(c, x + w - r, y + r, r, -G_PI / 2, 0);
+        cairo_arc(c, x + w - r, y + h - r, r, 0, G_PI / 2);
+        cairo_arc(c, x + r, y + h - r, r, G_PI / 2, G_PI);
+        cairo_arc(c, x + r, y + r, r, G_PI, 3 * G_PI / 2);
+        cairo_close_path(c);
+        return TRUE;
+    }
+#define SP(u, v) cairo_line_to(c, x + (u) * w, y + (v) * h)
+#define SM(u, v) cairo_move_to(c, x + (u) * w, y + (v) * h)
+    if (!strcmp(s, "triangle")) { SM(.5, 0); SP(1, 1); SP(0, 1); }
+    else if (!strcmp(s, "diamond")) { SM(.5, 0); SP(1, .5); SP(.5, 1); SP(0, .5); }
+    else if (!strcmp(s, "parallelogram")) { SM(.25, 0); SP(1, 0); SP(.75, 1); SP(0, 1); }
+    else if (!strcmp(s, "trapezoid")) { SM(.25, 0); SP(.75, 0); SP(1, 1); SP(0, 1); }
+    else if (!strcmp(s, "pentagon")) { SM(.5, 0); SP(1, .38); SP(.81, 1); SP(.19, 1); SP(0, .38); }
+    else if (!strcmp(s, "hexagon")) { SM(.25, 0); SP(.75, 0); SP(1, .5); SP(.75, 1); SP(.25, 1); SP(0, .5); }
+    else if (!strcmp(s, "octagon")) { SM(.29, 0); SP(.71, 0); SP(1, .29); SP(1, .71); SP(.71, 1); SP(.29, 1); SP(0, .71); SP(0, .29); }
+    else if (!strcmp(s, "rightArrow")) { SM(0, .3); SP(.65, .3); SP(.65, 0); SP(1, .5); SP(.65, 1); SP(.65, .7); SP(0, .7); }
+    else if (!strcmp(s, "leftArrow")) { SM(1, .3); SP(.35, .3); SP(.35, 0); SP(0, .5); SP(.35, 1); SP(.35, .7); SP(1, .7); }
+    else if (!strcmp(s, "upArrow")) { SM(.3, 1); SP(.3, .35); SP(0, .35); SP(.5, 0); SP(1, .35); SP(.7, .35); SP(.7, 1); }
+    else if (!strcmp(s, "downArrow")) { SM(.3, 0); SP(.3, .65); SP(0, .65); SP(.5, 1); SP(1, .65); SP(.7, .65); SP(.7, 0); }
+    else if (!strcmp(s, "chevron")) { SM(0, 0); SP(.75, 0); SP(1, .5); SP(.75, 1); SP(0, 1); SP(.25, .5); }
+    else if (!strcmp(s, "homePlate")) { SM(0, 0); SP(.8, 0); SP(1, .5); SP(.8, 1); SP(0, 1); }
+    else if (!strcmp(s, "plus")) { SM(.35, 0); SP(.65, 0); SP(.65, .35); SP(1, .35); SP(1, .65); SP(.65, .65); SP(.65, 1); SP(.35, 1); SP(.35, .65); SP(0, .65); SP(0, .35); SP(.35, .35); }
+    else if (!strcmp(s, "star5")) {
+        for (int i = 0; i < 10; i++) {
+            double a = -G_PI / 2 + i * G_PI / 5, r = i % 2 ? .21 : .5;
+            double px = x + w * (.5 + r * cos(a)), py = y + h * (.5 + r * sin(a));
+            if (!i) cairo_move_to(c, px, py); else cairo_line_to(c, px, py);
+        }
+    } else {
+#undef SP
+#undef SM
+        return FALSE;
+    }
+#undef SP
+#undef SM
+    cairo_close_path(c);
+    return TRUE;
+}
 static int sheet_draw(cairo_t *, J *, int, int, int, int);
 enum { SLIDE_BACKGROUND = -2 };
 static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t first, size_t end) {
@@ -115,6 +179,23 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
             cairo_move_to(c, x, y + h);
             cairo_line_to(c, x + w, y + h);
             cairo_stroke(c);
+            break;
+        case 5:
+            slide_line_draw(c, l, x, y, w, h);
+            break;
+        case 6:
+            if (slide_poly_path(c, l, x, y, w, h)) {
+                color(c, slide_color(l, "fill", tones[paper]));
+                cairo_fill_preserve(c);
+                const char *stroke = slide_color(l, "stroke", NULL);
+                if (stroke) {
+                    color(c, stroke);
+                    cairo_set_line_width(c, MAX(.25, field(l, "strokeWidth") ? val(l, "strokeWidth") : 1));
+                    cairo_stroke(c);
+                } else {
+                    cairo_new_path(c);
+                }
+            }
             break;
         }
         cairo_restore(c);

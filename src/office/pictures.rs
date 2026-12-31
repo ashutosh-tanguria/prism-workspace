@@ -31,7 +31,12 @@ pub(super) fn read(
     let mut frames = HashMap::new();
     for pic in slide
         .descendants()
-        .filter(|n| named(*n, "pic") || named(*n, "sp") || named(*n, "graphicFrame"))
+        .filter(|n| {
+            named(*n, "pic")
+                || named(*n, "sp")
+                || named(*n, "cxnSp")
+                || named(*n, "graphicFrame")
+        })
     {
         let Some(mut layer) = templates.frame(rels, pic, sx, sy) else {
             continue;
@@ -43,8 +48,44 @@ pub(super) fn read(
             }
             continue;
         }
+        if named(pic, "cxnSp") {
+            if layers.len() >= 64 {
+                return Err("Too many slide objects".into());
+            }
+            layer["type"] = 5.into();
+            layer["text"] = "".into();
+            apply_line(pic, &mut layer);
+            layers.push(layer);
+            continue;
+        }
         let kind = slides::shape_type(pic);
         if kind.is_none() && !named(pic, "pic") {
+            if !pic.descendants().any(|x| named(x, "ph"))
+                && let Some(shape) = slides::shape_preset(pic)
+            {
+                if layers.len() >= 64 {
+                    return Err("Too many slide objects".into());
+                }
+                layer["text"] = "".into();
+                if shape == "line" {
+                    layer["type"] = 5.into();
+                    apply_line(pic, &mut layer);
+                } else {
+                    layer["type"] = 6.into();
+                    layer["shape"] = shape.into();
+                    if layer.get("fill").is_none()
+                        && let Some(fill) = pic
+                            .children()
+                            .find(|x| named(*x, "spPr"))
+                            .and_then(|s| solid_color(s))
+                    {
+                        layer["fill"] = fill.into();
+                    }
+                    apply_stroke(pic, &mut layer);
+                }
+                layers.push(layer);
+                continue;
+            }
             if frames.len() < 64 {
                 frames.insert(pic.id(), layer);
             }
@@ -83,6 +124,52 @@ pub(super) fn read(
         layers.push(layer);
     }
     slides::page_data(slide, Value::Array(layers), &excluded, frames)
+}
+
+fn solid_hex(n: Node) -> Option<String> {
+    let rgb = n
+        .children()
+        .find(|x| named(*x, "srgbClr"))?
+        .attribute("val")?;
+    (rgb.len() == 6 && rgb.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{rgb}"))
+}
+fn solid_color(n: Node) -> Option<String> {
+    solid_hex(n.children().find(|x| named(*x, "solidFill"))?)
+}
+fn apply_stroke(n: Node, layer: &mut Value) {
+    let Some(ln) = n
+        .children()
+        .find(|x| named(*x, "spPr"))
+        .and_then(|x| x.children().find(|x| named(*x, "ln")))
+    else {
+        return;
+    };
+    if let Some(color) = solid_color(ln) {
+        layer["stroke"] = color.into();
+    }
+    let width = ln
+        .attribute("w")
+        .and_then(|v| v.parse::<f64>().ok())
+        .map_or(1.0, |v| (v / 12700.0).clamp(0.25, 24.0));
+    layer["strokeWidth"] = width.into();
+}
+fn apply_line(n: Node, layer: &mut Value) {
+    apply_stroke(n, layer);
+    if let Some(xfrm) = n.descendants().find(|x| named(*x, "xfrm")) {
+        if matches!(xfrm.attribute("flipH"), Some("1" | "true")) {
+            layer["flipH"] = 1.into();
+        }
+        if matches!(xfrm.attribute("flipV"), Some("1" | "true")) {
+            layer["flipV"] = 1.into();
+        }
+    }
+    let arrow = n
+        .descendants()
+        .filter(|x| named(*x, "headEnd") || named(*x, "tailEnd"))
+        .any(|x| x.attribute("type").is_some_and(|v| v != "none" && !v.is_empty()));
+    if arrow {
+        layer["arrow"] = 1.into();
+    }
 }
 
 pub(super) fn decode(pkg: &mut Package, path: &str, budget: &mut usize) -> Result<Value> {

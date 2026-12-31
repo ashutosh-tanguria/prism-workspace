@@ -73,7 +73,13 @@ static gboolean valid_project(J *root) {
         if (!sheet_valid(p, cells)) return FALSE;
         for (size_t j = 0; j < len(layers); j++) {
             J *l = at(layers, j);
-            if ((field(l, "entrance") && !ordinal(l, "entrance", 2)) ||
+            if ((field(l, "shape") && !bounded_text(l, "shape", 32)) ||
+                (field(l, "stroke") && !bounded_text(l, "stroke", 7)) ||
+                (field(l, "strokeWidth") && !numeric(l, "strokeWidth", .1, 64)) ||
+                (field(l, "flipH") && !ordinal(l, "flipH", 1)) ||
+                (field(l, "flipV") && !ordinal(l, "flipV", 1)) ||
+                (field(l, "arrow") && !ordinal(l, "arrow", 1)) ||
+                (field(l, "entrance") && !ordinal(l, "entrance", 2)) ||
                 (field(l, "delayMs") && !ordinal(l, "delayMs", 5000)) ||
                 (field(l, "durationMs") && (!ordinal(l, "durationMs", 3000) || integer(l, "durationMs") < 50)))
                 return FALSE;
@@ -87,7 +93,7 @@ static gboolean valid_project(J *root) {
                         return FALSE;
             }
             if (!numeric(l, "x", -1200, 1200) || !numeric(l, "y", -1200, 1200) ||
-                !numeric(l, "w", 1, 1600) || !numeric(l, "h", 1, 1600) || !ordinal(l, "type", 4) ||
+                !numeric(l, "w", 1, 1600) || !numeric(l, "h", 1, 1600) || !ordinal(l, "type", 6) ||
                 !bounded_text(l, "text", 4096))
                 return FALSE;
         }

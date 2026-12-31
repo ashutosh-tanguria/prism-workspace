@@ -44,6 +44,33 @@ fn shape_name<'a>(n: Node<'a, '_>) -> &'a str {
         .and_then(|x| x.attribute("name"))
         .unwrap_or("")
 }
+pub(super) fn shape_preset(n: Node) -> Option<&'static str> {
+    let prst = n
+        .descendants()
+        .find(|x| named(*x, "prstGeom"))
+        .and_then(|x| x.attribute("prst"))?;
+    Some(match prst {
+        "roundRect" => "roundRect",
+        "triangle" | "rtTriangle" => "triangle",
+        "diamond" => "diamond",
+        "parallelogram" => "parallelogram",
+        "trapezoid" => "trapezoid",
+        "pentagon" => "pentagon",
+        "hexagon" => "hexagon",
+        "octagon" => "octagon",
+        "star5" => "star5",
+        "plus" => "plus",
+        "rightArrow" => "rightArrow",
+        "leftArrow" => "leftArrow",
+        "upArrow" => "upArrow",
+        "downArrow" => "downArrow",
+        "chevron" => "chevron",
+        "homePlate" => "homePlate",
+        "line" | "straightConnector1" | "bentConnector2" | "bentConnector3"
+        | "curvedConnector2" | "curvedConnector3" => "line",
+        _ => return None,
+    })
+}
 pub(super) fn shape_type(n: Node) -> Option<u8> {
     if !named(n, "sp") || n.descendants().any(|x| named(x, "ph")) {
         return None;
