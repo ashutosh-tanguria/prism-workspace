@@ -73,6 +73,7 @@ static char *rich(const char *s) {
 }
 #include "slides.h"
 #include "slide_import.h"
+#include "slide_data.h"
 static void slide_arrow(cairo_t *c, double x, double y, double angle, double width) {
     double head = MAX(6., 4. * width);
     for (int j = -1; j <= 1; j += 2) {
@@ -113,6 +114,14 @@ static void slide_line_draw(cairo_t *c, J *l, double x, double y, double w, doub
 static gboolean slide_poly_path(cairo_t *c, J *l, double x, double y, double w, double h) {
     const char *s = str(l, "shape");
     if (!s) return FALSE;
+    if (EQ(s,"ellipse")) {
+        cairo_save(c);
+        cairo_translate(c,x+w/2,y+h/2);
+        cairo_scale(c,w/2,h/2);
+        cairo_arc(c,0,0,1,0,2*G_PI);
+        cairo_restore(c);
+        return TRUE;
+    }
     if (!strcmp(s, "roundRect")) {
         double r = MIN(w, h) * .12;
         cairo_new_sub_path(c);
@@ -205,6 +214,7 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
             cairo_fill(c);
             break;
         case 2:
+            if (integer(l,"barChart") && slide_bars(c,p,l)) break;
             if (field(l, "tableCols") && slide_table(c, p, l)) break;
             if (field(l, "size")) {
                 if (slide_color(l, "fill", NULL)) {

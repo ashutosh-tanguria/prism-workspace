@@ -295,7 +295,7 @@ impl TextBox<'_> {
 }
 
 pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
-    let kind = index(l, "type", 3)?;
+    let kind = index(l, "type", 6)?;
     let coord = |k: &str, min: f64, max: f64| {
         l[k].as_f64()
             .filter(|v| (min..=max).contains(v))
@@ -307,6 +307,37 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
         coord("w", 1., 1600.)?,
         coord("h", 1., 1600.)?,
     ];
+    if kind == 5 || kind == 6 {
+        let xfrm = transform(rect);
+        let width = (l["strokeWidth"].as_f64().unwrap_or(1.).clamp(0.1,64.)*12700.).round() as i64;
+        let stroke=fill(rgb(l,"stroke").unwrap_or("4B5563"));
+        if kind==5 {
+            let route=["straightConnector1","bentConnector2","curvedConnector3"][index(l,"route",2)?];
+            let h=index(l,"flipH",1)?;
+            let v=index(l,"flipV",1)?;
+            let xfrm=xfrm.replacen("<a:xfrm>",&format!(r#"<a:xfrm flipH="{h}" flipV="{v}">"#),1);
+            let head=["none","triangle"][index(l,"arrowStart",1)?];
+            let tail=["none","triangle"][index(l,"arrow",1)?];
+            return Ok(format!(r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{id}" name="Connector {id}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>{xfrm}<a:prstGeom prst="{route}"><a:avLst/></a:prstGeom><a:ln w="{width}">{stroke}<a:headEnd type="{head}"/><a:tailEnd type="{tail}"/></a:ln></p:spPr></p:cxnSp>"#));
+        }
+        let shape=match l["shape"].as_str().unwrap_or("") {
+            "document"=>"flowChartDocument",
+            s @ ("roundRect"|"rect"|"ellipse"|"triangle"|"rtTriangle"|"diamond"|"parallelogram"|"trapezoid"|"pentagon"|"hexagon"|"octagon"|"star5"|"plus"|"can"|"rightArrow"|"leftArrow"|"upArrow"|"downArrow"|"chevron"|"homePlate")=>s,
+            _=>return Err("Unknown shape".into())
+        };
+        let bg=fill(rgb(l,"fill").unwrap_or(TONES[index(p,"paper",6)?]));
+        let line=if rgb(l,"stroke").is_some(){format!(r#"<a:ln w="{width}">{stroke}</a:ln>"#)}else{"<a:ln><a:noFill/></a:ln>".into()};
+        let mut paragraphs=String::new();
+        let ink=fill(rgb(l,"ink").unwrap_or(INKS[index(p,"paper",6)?]));
+        let align=["l","ctr","r"][index(l,"align",2)?];
+        let sz=(l["size"].as_f64().unwrap_or(16.).clamp(4.,180.)*100.).round() as i64;
+        let bold=index(l,"bold",1)?;
+        let italic=index(l,"italic",1)?;
+        for text in l["text"].as_str().filter(|s|s.len()<=4096).ok_or("Invalid shape text")?.split('\n') {
+            paragraphs+=&format!(r#"<a:p><a:pPr algn="{align}"/><a:r><a:rPr sz="{sz}" b="{bold}" i="{italic}">{ink}</a:rPr><a:t>{}</a:t></a:r></a:p>"#,escape(text)?);
+        }
+        return Ok(format!(r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Shape {id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom>{bg}{line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"#));
+    }
     if kind == 2 && l.get("tableCols").is_some() {
         return slide_table::write(l, rect, id);
     }

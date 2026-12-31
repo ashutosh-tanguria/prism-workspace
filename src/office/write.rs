@@ -120,6 +120,10 @@ fn slide_media(
             return Err("Too many layers".into());
         }
         let shape = j + 4;
+        if l["barChart"].as_f64() == Some(1.) {
+            pictures += &slide_chart::write(w, l, i, j, &mut rels)?;
+            continue;
+        }
         if l["type"].as_f64() != Some(4.) {
             pictures += &slides::object(l, p, shape)?;
             continue;

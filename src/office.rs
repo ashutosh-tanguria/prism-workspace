@@ -293,6 +293,7 @@ mod legacy_ppt;
 mod pictures;
 mod slide_layout;
 mod slide_table;
+mod slide_chart;
 mod slides;
 mod table;
 mod word;

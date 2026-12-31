@@ -21,7 +21,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | B. Independent PDF engine and reader | 24 | 12.50% | 12.50% | 3 | 0 | 19 | 2 | 0 |
 | C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 1 |
 | D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 0 |
-| E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
+| E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 0 |
 | F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 14 | 0 | 0 |
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 14 | 0 | 0 |
 | H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 17 | 0 | 0 |
@@ -35,7 +35,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 303 | 3 | 37 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 304 | 3 | 36 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -144,7 +144,7 @@ Slide duplication. | In progress | ui/create · test representative multi-page p
 Templates and master layouts. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
 Text boxes and typography. | In progress | —
 Image and shape editing. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
-Tables, charts and equations. | Not implemented | —
+Tables, charts and equations. | In progress | Editable table matrices and single-series column charts with PPTX exchange. Equation authoring and richer chart types pending.
 Custom backgrounds. | In progress | —
 Object layers and grouping. | In progress | —
 Alignment and distribution. | In progress | ui/create · test representative multi-page projects and exports

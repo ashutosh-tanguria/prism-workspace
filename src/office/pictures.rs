@@ -42,7 +42,7 @@ pub(super) fn read(
             continue;
         };
         if named(pic, "graphicFrame") {
-            if layers.len() < 64 && slide_table::read(pic, &mut layer)? {
+            if layers.len() < 64 && (slide_table::read(pic, &mut layer)? || slide_chart::read(pkg,rels,pic,&mut layer)?) {
                 layers.push(layer);
                 excluded.insert(pic.id());
             }

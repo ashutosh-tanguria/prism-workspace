@@ -453,6 +453,7 @@ static void image_select(W *w, Studio *s) {
     gtk_native_dialog_show(GTK_NATIVE_DIALOG(n));
 }
 #include "adjustments.h"
+#include "slide_data_editor.h"
 static void transform_image(W *w, Studio *s) {
     J *layers = field(s->p, "layers");
     J *l = s->selected < 0 ? NULL : at(layers, s->selected);
@@ -507,8 +508,12 @@ static void layer_add(W *w, Studio *s) {
 }
 static void update_slide_text(W *w, Studio *s) {
     J *l = s->selected < 0 ? NULL : at(field(s->p, "layers"), s->selected);
-    if (!l || (integer(l, "type") != 2 && integer(l, "type") != 3)) {
+    if (!l || (integer(l, "type") != 2 && integer(l, "type") != 3 && integer(l,"type") != 6)) {
         msg(s->d->s, "Select a text object first");
+        return;
+    }
+    if (field(l,"tableCols") || integer(l,"barChart")) {
+        msg(s->d->s,"Use Table or Chart to edit selected data");
         return;
     }
     if (strlen(TXT(s->input)) > 4096) {
@@ -600,7 +605,7 @@ static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
         double u = x - val(l, "x"), v = y - val(l, "y");
         if (u >= 0 && v >= 0 && u <= val(l, "w") + 9 && v <= val(l, "h") + 9) {
             s->selected = i;
-            if ((s->kind == SLIDES || s->kind == ART) && (integer(l, "type") == 2 || integer(l, "type") == 3))
+            if ((s->kind == SLIDES || s->kind == ART) && (integer(l, "type") == 2 || integer(l, "type") == 3 || integer(l,"type")==6))
                 gtk_editable_set_text(GTK_EDITABLE(s->input), str(l, "text"));
             s->resizing = u >= val(l, "w") - 12 && v >= val(l, "h") - 12;
             s->ox = val(l, s->resizing ? "w" : "x");
@@ -815,9 +820,17 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         btn(layers, NULL, "Update selected text", update_slide_text, s);
         ON(s->input, "activate", update_slide_text, s);
     }
+    if (s->kind == SLIDES) {
+        W *data = box(0,2);
+        APP(layers,data);
+        btn(data,NULL,"Table",slide_data_editor,s);
+        btn(data,NULL,"Chart",slide_data_editor,s);
+        btn(data,NULL,"Shape",vector_editor,s);
+    }
     W *effects = box(0,2);
     APP(layers,effects);
     btn(effects,NULL,"Adjust picture",adjust_picture,s);
+    if (s->kind == ART) btn(layers,NULL,"Shape",vector_editor,s);
     if (s->kind == ART) btn(effects,NULL,"Lock / unlock",toggle_layer_lock,s);
     W *imagebar = box(0, 2);
     APP(layers, imagebar);
