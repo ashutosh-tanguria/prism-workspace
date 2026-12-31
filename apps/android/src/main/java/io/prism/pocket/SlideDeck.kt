@@ -36,9 +36,10 @@ private fun Part.plain(): String = when(tag) {
         val chr = this["naryPr"]?.attrs?.get("chr")?.let {
             when(it) { "∫" -> "∫"; "∏" -> "∏"; "∮" -> "∮"; "⋃" -> "⋃"; "⋂" -> "⋂"; else -> "∑" }
         } ?: "∑"
-        chr + (this["sub"]?.let { "_(" + it.plain() + ")" }.orEmpty()) +
-            (this["sup"]?.let { "^(" + it.plain() + ")" }.orEmpty()) +
-            (this["e"]?.let { " (" + it.plain() + ")" }.orEmpty())
+        fun inner(part: Part?) = part?.children?.joinToString("") { it.plain() }.orEmpty()
+        chr + (this["sub"]?.let { "_(" + inner(it) + ")" }.orEmpty()) +
+            (this["sup"]?.let { "^(" + inner(it) + ")" }.orEmpty()) +
+            (this["e"]?.let { " (" + inner(it) + ")" }.orEmpty())
     }
     "d" -> {
         val prst = this["dPr"]
@@ -52,9 +53,11 @@ private fun Part.plain(): String = when(tag) {
     "limLow" -> (this["e"]?.plain().orEmpty()) + (this["lim"]?.let { "_(" + it.plain() + ")" }.orEmpty())
     "limUpp" -> (this["e"]?.plain().orEmpty()) + (this["lim"]?.let { "^(" + it.plain() + ")" }.orEmpty())
     "eqArr" -> children.filter { it.tag=="e" }.joinToString(" ; ") { it.plain() }
-    "m" -> children.filter { it.tag=="mr" }.joinToString(" ; ") { row ->
-        row.children.filter { it.tag=="e" }.joinToString(", ") { it.plain() }
-    }
+    "m" -> if (children.any { it.tag=="mr" })
+        children.filter { it.tag=="mr" }.joinToString(" ; ") { row ->
+            row.children.filter { it.tag=="e" }.joinToString(", ") { it.plain() }
+        }
+    else children.joinToString("") { it.plain() }
     else -> children.joinToString("") { it.plain() }
 }
 

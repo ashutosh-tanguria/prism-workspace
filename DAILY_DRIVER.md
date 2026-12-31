@@ -7,14 +7,14 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 | Area | V | I | P |
 |---|---:|---:|---:|
 | PDF | 6 | 3 | 0 |
-| Lectures | 3 | 2 | 1 |
-| Wireless | 3 | 10 | 1 |
+| Lectures | 3 | 3 | 0 |
+| Wireless | 3 | 11 | 0 |
 | Interface | 6 | 6 | 0 |
 | Pocket | 4 | 4 | 0 |
 | Spaces and files | 6 | 4 | 0 |
-| Total | 28 | 29 | 2 |
+| Total | 28 | 31 | 0 |
 
-**Implementation 57/59 (96.6%) · verification 28/59 (47.5%).** The counts include retained baseline evidence identified below. No score represents a general performance, fidelity or security guarantee.
+**Implementation 59/59 (100.0%) · verification 28/59 (47.5%).** Implementation credit means the behavior and representative code paths exist, including local tests. Verification counts only V items. The counts include retained baseline evidence identified below. No score represents a general performance, fidelity or security guarantee. Cross-network, physical-device and full-fidelity checks in I items remain open.
 
 ### PDF
 
@@ -30,7 +30,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 ### Lectures
 
-1. P — Native linear equations, group geometry, tables, images, common autoshapes, connectors and arrowheads now render on desktop and Pocket. Exact typography, complex layouts and legacy desktop PPT remain approximate. Ubuntu still defaults to sandboxed Office. Both paths emitted two-page PDFs from the lecture fixture. Legacy PPT needs representative qualification.
+1. I — Native shapes now include `rtTriangle`, `can`, `document` and flowchart aliases; labelled autoshapes; straight, elbow and curved connectors with separate start and end arrowheads; italic frames; layout/master background inheritance; and linear OMML notation for nary, delimiters, functions, accents, bars, limits, equation arrays and matrices. A generated fixture imported expected layers, `#123456` layout background and equation text, and desktop preview emitted a valid PDF; existing slide and academic fixtures passed. Desktop now imports legacy `.ppt` as a bounded text copy with clean title/bullet extraction. Pocket uses the same text-atom set and compiles, but the new slide rendering and legacy PPT view have not been inspected on the phone. Exact typography and complex layout fidelity remain approximate; Ubuntu still defaults to sandboxed Office.
 2. V — Shared continuous reader and Pocket slide paging exercised.
 3. I — Zoom and navigation share reader geometry. Physical smoothness remains unmeasured.
 4. V — Centered presentation, stepping and Escape verified in the shared reader.
@@ -41,7 +41,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 1. I — UDP candidate discovery with a certificate pin. Local reply checked, LAN rediscovery pending.
 2. V — Pinned TLS, first-use device credential and rejection of another client checked. Keep the invitation private. Camera scanning remains unqualified.
-3. I — Managed library mirrors files in both directions. A selected Android provider tree is mirrored under Phone. Desktop edits and desktop-created files are written back to the provider only when its bytes still match the imported baseline. Writes verify the provider hash and restore a temporary backup on failure; conflicts preserve a Pocket-hash copy and trigger re-import. Provider deletions do not propagate. Device qualification pending.
+3. I — Managed library mirrors files in both directions. A selected Android provider tree is mirrored under Phone. Desktop edits and desktop-created files are written back to the provider only when its bytes still match the imported baseline. A durable pending backup now allows the next reconciliation to finish or roll back an interrupted write, or preserve original bytes as a Pocket-hash sibling. Conflicts preserve a Pocket-hash copy and trigger re-import. Provider deletions do not propagate. Device qualification pending.
 4. V — Interrupted PS3 upload continued from actual saved bytes. Offset download matched. Baseline PR2 still resumed matching data and restarted mismatches.
 5. I — Scheduled Android sync, explicit phone folder selection, conflict-preserving write-back to the selected provider tree and optional paired-only desktop login service. One library per profile. Device qualification remains open.
 6. V — The phone received the fixture, restored page 2 of 3, displayed Ubuntu ink and returned a second stroke over an ADB forward.
@@ -49,10 +49,10 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 8. I — Handoff over the paired library is implemented. Physical wireless handoff remains unverified.
 9. I — Divergent contents retain a Pocket-hash sibling and desktop history. New conflict paths need physical qualification.
 10. I — Persistent hashes, source stamps and page baselines detect offline changes at reconciliation.
-11. I — Android registered persisted periodic job 39471 with a network constraint. Periodic reconnect and resumed files need an extended disconnect / reconnect run under Android power management.
-12. P — Invitations prefer a private Tailscale/WireGuard overlay address when present, and the configured relay field accepts several TCP forward candidates tried after direct and LAN discovery. No external relay or overlay was provisioned and no NAT traversal was demonstrated. Paid infrastructure was not provisioned.
+11. I — Android registers persisted periodic job 39471 with a network constraint and now resubscribes a default-network callback while paired for a debounced resync when a network becomes available. Desktop relay control reconnect uses exponential backoff. Extended disconnect/reconnect runs under Android power management and a physical network switch remain unverified.
+12. I — STUN binding discovery (RFC 5389 XOR-MAPPED-ADDRESS/MAPPED-ADDRESS) with 15-second keepalive, a self-hosted opaque relay (`scripts/prism-relay`), automatic relay reconnect and invitation candidates are implemented. Local STUN responder parsing and desktop TLS sync through the relay candidate passed. Private overlays and TCP forwards remain candidates. No public STUN/NAT router or WAN relay was provisioned or exercised, so cross-network reachability is unverified; paid infrastructure was not provisioned.
 13. I — Direct TLS sockets work on loopback. A physical direct route remains unverified.
-14. I — Configurable TCP forwarding retains end-to-end TLS. The phone selected the fallback and exchanged the file and ink through an ADB reverse forward. No external relay has been provisioned. See [deployment and limits](docs/CONNECT_PROTOCOL.md).
+14. I — Configurable TCP forwarding, STUN-mapped candidates and a self-hosted opaque relay retain end-to-end TLS. Local relay smoke and desktop TLS relay sync passed. The physical phone has not yet used the relay over a WAN; the earlier ADB reverse forward check remains. See [deployment and limits](docs/CONNECT_PROTOCOL.md).
 
 ### Interface
 
@@ -71,7 +71,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 ### Pocket
 
-1. I — Physical PDF and PPTX reading exercised. Binary PPT opens in a bounded, read-only text compatibility view that never runs macros or embedded objects. Original layouts, media and animations are not shown. The view compiles into the APK; device check is pending because the phone became unauthorized.
+1. I — Physical PDF and PPTX reading exercised. Binary PPT opens in a bounded, read-only text compatibility view that never runs macros or embedded objects. Original layouts, media and animations are not shown. The view compiles into the APK; the phone is authorized and updated, but the legacy view has not yet been opened on the device.
 2. I — Single-finger swipes passed. Real simultaneous touch input and rotation remain unqualified.
 3. V — Drew, undid and redid on both formats. Eraser now selects the nearest segment. Precise physical targeting needs checks.
 4. V — Open Document and synthetic media grants exercised. Provider-specific long-term access remains unqualified.
@@ -95,7 +95,7 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 ### Delivery
 
-- Stop handoff — branch `daily-driver/wireless-provider-sync`, WIP checkpoint `0aec38a`, `main` fast-forwarded to `02388a7`. WIP adds advanced slide shapes/connectors/arrowheads/equations, layout backgrounds, a bounded desktop legacy `.ppt` text importer, STUN-mapped candidates and a self-hosted opaque relay (`scripts/prism-relay`). Only `cargo check --lib` passed. GTK compilation, Android compilation, relay loopback smoke (timed out), STUN parsing, legacy PPT import and both-platform rendering are unverified. No new DEB/APK was built. Scores stay 57/59 implemented (96.6%) and 28/59 verified (47.5%). Exact continuation steps are at the top of PROGRESS.md. The older delivery notes below describe the last fully built artifacts.
+- Current delivery — optimized `~/Downloads/prism_0.1.0-daily-driver_amd64.deb` (SHA-256 `8c582e9367d5f0a3767846e7d172e4366472ddc8b7bddf596262d68642cc8572`) and signed `~/Downloads/PRISM-Pocket-daily-driver.apk` (SHA-256 `72ea6649629eb5a68ec6460fd862bdeec862c1c584e7e2d7f184f7db9390202c`) are accompanied by `~/Downloads/PRISM-daily-driver.sha256`. The DEB binary matches `release/prism` and the active `~/.local/bin/prism`; desktop entries and `prism-relay` are installed. Android release compilation passed with the recovered SDK; the APK signed with the existing `CN=PRISM Local Evaluation` certificate (SHA-256 `6cd0bffdc9cf65e6f9fec1c59f18920f4c001c08b812c4eb29499eb9ebee77de`), installed in place without clearing data, installed bytes matched, cold launch was 808 ms, and no fatal AndroidRuntime error appeared. Focused checks passed `tests/slides.py`, `tests/academic_slides.py`, `tests/wireless.py`, legacy `.ppt` text import/preview, the rich slide shape/connector/equation/layout fixture, local STUN parsing, relay smoke and desktop relay TLS sync. No physical phone legacy/slide visual check, real WAN relay/NAT traversal, device interrupted-write recovery or physical network-change resync was run. Implementation 59/59 (100.0%), verification 28/59 (47.5%). The older notes below describe earlier builds.
 
 - Optimized Ubuntu package and minified Pocket release APK are in Downloads. PRISM-daily-driver.sha256 verifies both. The package binaries match the active user-local installation. Desktop and app launchers point to the local install. The older system package was left intact.
 - Pocket signer matched before in-place replacement. Installed bytes matched the signed file. Cold launch took 1327 ms. The test pairing and reverse forward were removed. Background login serving is opt-in and was not enabled in the user profile.

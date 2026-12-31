@@ -44,6 +44,9 @@ fn shape_name<'a>(n: Node<'a, '_>) -> &'a str {
         .and_then(|x| x.attribute("name"))
         .unwrap_or("")
 }
+pub(super) fn body_frame(n: Node) -> bool {
+    shape_name(n).starts_with("PRISM Body ")
+}
 pub(super) fn shape_preset(n: Node) -> Option<&'static str> {
     let prst = n
         .descendants()
@@ -388,6 +391,20 @@ pub(super) fn content(p: &Value, layout: usize) -> Result<(String, String, Strin
     ))
 }
 
+pub(super) fn paragraph_text(node: Node, limit: usize) -> Result<String> {
+    let mut out = String::new();
+    for (i, p) in node.descendants().filter(|x| named(*x, "p")).enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        slide_text(p, &mut out, 0)?;
+        if out.len() > limit {
+            return Err("Text exceeds native page limit".into());
+        }
+    }
+    Ok(out)
+}
+
 // Linear notation keeps numerator, denominator and script boundaries intact
 // in editable text. The sandboxed preview handles typeset Office Math.
 fn slide_text(node: Node, out: &mut String, depth: usize) -> Result<()> {
@@ -415,7 +432,9 @@ fn slide_text(node: Node, out: &mut String, depth: usize) -> Result<()> {
             for (key, mark) in [("sub", "_("), ("sup", "^(")] {
                 if let Some(c) = child(key) {
                     out.push_str(mark);
-                    slide_text(c, out, depth + 1)?;
+                    for g in c.children().filter(Node::is_element) {
+                        slide_text(g, out, depth + 1)?;
+                    }
                     out.push(')');
                 }
             }
@@ -486,7 +505,9 @@ fn slide_text(node: Node, out: &mut String, depth: usize) -> Result<()> {
             }
             return Ok(());
         }
-        "m" => {
+        // The DrawingML math wrapper a14:m shares the local name "m"; only the
+        // OMML matrix record has direct mr rows.
+        "m" if node.children().any(|c| named(c, "mr")) => {
             let mut first = true;
             for row in node.children().filter(|c| named(*c, "mr")) {
                 if !first {

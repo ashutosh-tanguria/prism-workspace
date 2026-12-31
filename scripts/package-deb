@@ -20,6 +20,7 @@ version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb")
 install -Dm755 "$binary_input" "$stage/usr/bin/prism"
 install -Dm755 scripts/prism-sync "$stage/usr/bin/prism-sync"
 install -Dm755 scripts/prism-wireless "$stage/usr/bin/prism-wireless"
+install -Dm755 scripts/prism-relay "$stage/usr/bin/prism-relay"
 install -Dm644 packaging/io.prism.Sync.desktop "$stage/usr/share/applications/io.prism.Sync.desktop"
 scripts/icons
 for size in 16 24 32 48 64 128 256 512; do

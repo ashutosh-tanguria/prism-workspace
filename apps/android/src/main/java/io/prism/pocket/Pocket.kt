@@ -1,7 +1,10 @@
 package io.prism.pocket
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.platform.LocalContext
+import android.provider.Settings
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -9,6 +12,8 @@ import androidx.compose.ui.geometry.Size
 import android.content.*
 import android.graphics.*
 import android.graphics.pdf.*
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -42,6 +47,16 @@ import kotlinx.coroutines.*
 import java.io.*
 import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
+
+@Composable
+internal fun motionAllowed(): Boolean {
+    val context = LocalContext.current
+    return remember {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+    }
+}
 
 class Pocket:ComponentActivity(){
     private val prefs by lazy { getSharedPreferences("local",0) }
@@ -140,6 +155,25 @@ class Pocket:ComponentActivity(){
                     }
                 }
             } else library=emptyList()
+        }
+        // Reconcile automatically after a network change or reconnect.
+        val networkTrigger = remember { longArrayOf(0L) }
+        DisposableEffect(paired) {
+            if (!paired) return@DisposableEffect onDispose {}
+            val cm = applicationContext.getSystemService(ConnectivityManager::class.java)
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    scope.launch {
+                        val now = System.nanoTime()
+                        if (!syncing && now - networkTrigger[0] > 2_000_000_000L) {
+                            networkTrigger[0] = now
+                            cycle++
+                        }
+                    }
+                }
+            }
+            val registered = runCatching { cm.registerDefaultNetworkCallback(callback) }.isSuccess
+            onDispose { if (registered) runCatching { cm.unregisterNetworkCallback(callback) } }
         }
         var recent by remember { mutableStateOf(prefs.getString("recent.reader", null)) }
         var bundleFiles by remember { mutableStateOf(emptyList<Uri>()) }
@@ -277,10 +311,11 @@ class Pocket:ComponentActivity(){
                 modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 val target = tab.toFloat()
-                val left by animateFloatAsState(target, spring(.84f,
-                    if (target < previousTab) 650f else 235f), label = "Navigation left")
-                val right by animateFloatAsState(target + 1f, spring(.84f,
-                    if (target < previousTab) 235f else 650f), label = "Navigation right")
+                val motion = motionAllowed()
+                val left by animateFloatAsState(target, if (motion) spring(.84f,
+                    if (target < previousTab) 650f else 235f) else snap(), label = "Navigation left")
+                val right by animateFloatAsState(target + 1f, if (motion) spring(.84f,
+                    if (target < previousTab) 235f else 650f) else snap(), label = "Navigation right")
                 Row(Modifier.fillMaxWidth().selectableGroup().padding(4.dp).drawBehind {
                     val unit = size.width / sections.size
                     drawRoundRect(colors.primary.copy(alpha = .18f), Offset(left * unit, 0f),

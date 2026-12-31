@@ -375,12 +375,12 @@ fn slide_texts(bytes: &[u8]) -> Result<Vec<String>> {
                 }
             } else if inside {
                 match kind {
-                    4000 | 4026 => add_text(
+                    4000 => add_text(
                         slides,
                         total,
                         &decode_utf16(&bytes[body..next.min(body + (len & !1))]),
                     )?,
-                    4001 => add_text(slides, total, &decode_latin1(&bytes[body..next]))?,
+                    4008 => add_text(slides, total, &decode_latin1(&bytes[body..next]))?,
                     _ => {}
                 }
             }

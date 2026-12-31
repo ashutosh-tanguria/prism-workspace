@@ -106,7 +106,8 @@ internal fun PureReader(
     var controls by remember { mutableStateOf(true) }
     var jump by remember { mutableStateOf(false) }
     var offset by remember(page) { mutableFloatStateOf(0f) }
-    val slide by animateFloatAsState(offset, spring(.83f, 720f), label = "Page drag")
+    val slide by animateFloatAsState(offset,
+        if (motionAllowed()) spring(.83f, 720f) else androidx.compose.animation.core.snap(), label = "Page drag")
     val bookmarkKey = remember(source) { "bookmarks.$source" }
     var bookmarks by remember(source) {
         mutableStateOf(store.getStringSet(bookmarkKey, emptySet()).orEmpty().toSet())

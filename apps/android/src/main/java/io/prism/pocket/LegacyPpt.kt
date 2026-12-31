@@ -245,8 +245,7 @@ private fun pptText(bytes: ByteArray): List<String> {
             } else if (insideSlide) {
                 when (type) {
                     4000 -> addText(String(bytes, body, len.toInt(), Charsets.UTF_16LE))
-                    4001 -> addText(String(bytes, body, len.toInt(), Charsets.ISO_8859_1))
-                    4026 -> addText(String(bytes, body, len.toInt(), Charsets.UTF_16LE))
+                    4008 -> addText(String(bytes, body, len.toInt(), Charsets.ISO_8859_1))
                 }
             }
             o = next

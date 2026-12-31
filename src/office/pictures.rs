@@ -61,7 +61,8 @@ pub(super) fn read(
         }
         let kind = slides::shape_type(pic);
         if kind.is_none() && !named(pic, "pic") {
-            if !pic.descendants().any(|x| named(x, "ph"))
+            if !slides::body_frame(pic)
+                && !pic.descendants().any(|x| named(x, "ph"))
                 && let Some(shape) = slides::shape_preset(pic)
             {
                 if layers.len() >= 64 {
@@ -75,7 +76,7 @@ pub(super) fn read(
                 } else {
                     layer["type"] = 6.into();
                     layer["shape"] = shape.into();
-                    let text = paragraphs(pic, 4096)?;
+                    let text = slides::paragraph_text(pic, 4096)?;
                     if text.is_empty() {
                         layer["text"] = "".into();
                     } else {
@@ -104,7 +105,7 @@ pub(super) fn read(
             return Err("Too many slide objects".into());
         }
         if let Some(kind) = kind {
-            let text = paragraphs(pic, 4096)?;
+            let text = slides::paragraph_text(pic, 4096)?;
             excluded.insert(pic.id());
             layer["type"] = kind.into();
             layer["text"] = text.into();
