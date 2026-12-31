@@ -276,7 +276,8 @@ internal fun ScannerScreen(
                             }
                         }
                         session = result ?: session
-                        message = "OCR complete · text is searchable offline"
+                        val recognized=session.pages.count { it.ocr?.text?.isNotBlank()==true }
+                        message = "Searchable text on $recognized of ${session.pages.size} pages"
                     } catch (e: Exception) {
                         message = e.message?.take(120) ?: "OCR failed"
                     } finally { busy = false }
@@ -474,6 +475,47 @@ internal fun ScannerScreen(
                     }
                 }
                 current.ocr?.let { ocr ->
+                    var editingLines by remember(current.id,ocr) { mutableStateOf(false) }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        ActionButton("Correct lines",enabled=!busy && ocr.lines.isNotEmpty()) { editingLines=true }
+                        ActionButton("Share scan text",enabled=!busy) {
+                            runCatching {
+                                val text=session.pages.mapIndexed { i,p ->
+                                    "Page ${i+1}\n"+(p.ocr?.text ?: "")
+                                }.joinToString("\n\n")
+                                val uri=shareBytes(context,text.toByteArray(),safeFileName(session.title)+".txt","text/plain")
+                                launchShare(context,uri,"text/plain","Share recognized text")
+                            }.onFailure { message="Could not share scan text" }
+                        }
+                    }
+                    if (editingLines) {
+                        val lines=remember { mutableStateListOf<String>().apply { addAll(ocr.lines.map { it.text }) } }
+                        var error by remember { mutableStateOf("") }
+                        AlertDialog(onDismissRequest={editingLines=false},title={Text("Correct OCR text")},
+                            text={Column {
+                                Text("Line positions stay fixed. Recognizing again replaces corrections.")
+                                if (error.isNotEmpty()) Text(error)
+                                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=340.dp)) {
+                                    items(lines.size) { i ->
+                                        OutlinedTextField(lines[i],{ lines[i]=it.replace('\n',' ') },
+                                            label={Text("Line ${i+1}")},modifier=Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }},
+                            confirmButton={TextButton(enabled=!busy,onClick={
+                                val values=lines.toList()
+                                scope.launch {
+                                    busy=true
+                                    try {
+                                        session=withContext(Dispatchers.IO) { store.correctLines(session.id,current,values) }
+                                        editingLines=false
+                                        message="Search and PDF text updated"
+                                    } catch (e:Exception) { error=e.message ?: "Unable to save text" }
+                                    finally { busy=false }
+                                }
+                            }) {Text("Save")}},
+                            dismissButton={TextButton(onClick={editingLines=false}) {Text("Cancel")}})
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(ocr.text.ifBlank { "No text found on this page" }, style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.heightIn(max = 140.dp).verticalScroll(rememberScrollState()))

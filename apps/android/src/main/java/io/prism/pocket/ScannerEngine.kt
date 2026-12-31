@@ -344,17 +344,33 @@ internal class ScanStore(private val context: Context) {
         }
     }
 
+    // OCR boxes belong to one precise page revision. Reject stale camera and edit results.
+    private fun storeRecognition(sessionId:String, source:ScanPage, result:OcrResult):ScanSession = synchronized(lock) {
+        val fresh=load(sessionId) ?: error("Scan unavailable")
+        val page=fresh.pages.singleOrNull { it.id==source.id } ?: error("Page removed")
+        require(page==source) { "Page changed. Reopen it before editing text." }
+        fresh.pages=fresh.pages.map { if(it.id==page.id) it.copy(ocr=result) else it }
+        saveLocked(fresh)
+        fresh
+    }
+
+    fun correctLines(sessionId:String, page:ScanPage, values:List<String>):ScanSession {
+        val old=requireNotNull(page.ocr)
+        require(values.size==old.lines.size && values.all { it.length<=4096 && !it.contains('\n') })
+        val text=values.joinToString("\n")
+        require(text.toByteArray().size<=262144) { "Corrected page exceeds 256 KiB" }
+        val lines=old.lines.mapIndexed { i,line -> line.copy(text=values[i]) }
+        return storeRecognition(sessionId,page,old.copy(text=text,lines=lines))
+    }
+
     suspend fun recognizePage(sessionId: String, pageId: String): OcrResult? = withContext(Dispatchers.IO) {
         val session = load(sessionId) ?: return@withContext null
         val page = session.pages.firstOrNull { it.id == pageId } ?: return@withContext null
         val bitmap = render(sessionId, page, 2200)
         try {
             val result = OcrEngine.recognize(bitmap)
-            synchronized(lock) {
-                val fresh = load(sessionId) ?: return@synchronized
-                fresh.pages = fresh.pages.map { if (it.id == pageId) it.copy(ocr = result) else it }
-                saveLocked(fresh)
-            }
+            if (result.lines.isEmpty() && page.ocr?.lines?.isNotEmpty()==true) return@withContext null
+            storeRecognition(sessionId,page,result)
             result
         } catch (_: Exception) {
             null
@@ -387,7 +403,7 @@ internal class ScanStore(private val context: Context) {
                 val pageH = (595f * bitmap.height / bitmap.width.coerceAtLeast(1)).coerceIn(120f, 2400f)
                 val ocr = if (includeOcr && page.ocr == null) {
                     runCatching { OcrEngine.recognize(bitmap) }.getOrNull()?.also { result ->
-                        updatePage(sessionId, page.id) { it.copy(ocr = result) }
+                        storeRecognition(sessionId,page,result)
                     }
                 } else page.ocr
                 val ops = if (searchable) ocr?.let { OcrEngine.searchableTextOps(it, pageW, pageH) }.orEmpty() else emptyList()
