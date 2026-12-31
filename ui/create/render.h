@@ -12,7 +12,7 @@ typedef struct {
     W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *sheet_name, *tools,
         *grid, *preview, *layers;
     gboolean loading, present, resizing, follow_cursor, selecting_text;
-    double scale, x0, y0, ox, oy;
+    double scale, x0, y0, ox, oy, guide_x, guide_y;
     guint timer;
     GQueue undo, redo;
     char *saved, *revision;
@@ -431,6 +431,22 @@ static void preview_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, v
                     typeset(c,value,0,10,axis?2:pos+1,axis?pos:1,42,FALSE);
                 }
             }
+        }
+        cairo_restore(c);
+    }
+    if (!s->present && !s->d->s->zen && (s->guide_x >= 0 || s->guide_y >= 0)) {
+        cairo_save(c);
+        cairo_set_source_rgba(c, .9, .28, .52, .92);
+        cairo_set_line_width(c, 1 / s->scale);
+        if (s->guide_x >= 0) {
+            cairo_move_to(c, s->guide_x, 0);
+            cairo_line_to(c, s->guide_x, h);
+            cairo_stroke(c);
+        }
+        if (s->guide_y >= 0) {
+            cairo_move_to(c, 0, s->guide_y);
+            cairo_line_to(c, w, s->guide_y);
+            cairo_stroke(c);
         }
         cairo_restore(c);
     }

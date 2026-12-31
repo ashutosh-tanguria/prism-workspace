@@ -623,8 +623,41 @@ static void page_pick(Studio *s, double x, double y, gboolean extend) {
     gtk_widget_queue_draw(s->area);
     s->selecting_text = TRUE;
 }
+// Snap a moving object edge or centre to the page and other object edges or centres.
+static double snap_axis(Studio *s, J *l, double pos, int axis, double *guide) {
+    double size = val(l, axis ? "h" : "w");
+    double page = page_dimension(s->root, s->p, axis);
+    double best = pos, dist = 6., hit = -1;
+    double anchors[3] = {pos, pos + size / 2, pos + size};
+    J *layers = field(s->p, "layers");
+    for (size_t i = 0; i <= len(layers); i++) {
+        double cand[3];
+        int n = 0;
+        if (i == len(layers)) {
+            cand[0] = 0; cand[1] = page / 2; cand[2] = page; n = 3;
+        } else if (i < len(layers)) {
+            J *o = at(layers, i);
+            if (o == l || in_group(l, o) || integer(o, "inline"))
+                continue;
+            double p = val(o, axis ? "y" : "x"), e = val(o, axis ? "h" : "w");
+            cand[0] = p; cand[1] = p + e / 2; cand[2] = p + e; n = 3;
+        }
+        for (int c = 0; c < n; c++)
+            for (int a = 0; a < 3; a++) {
+                double d = fabs(anchors[a] - cand[c]);
+                if (d < dist) {
+                    dist = d;
+                    best = pos + (cand[c] - anchors[a]);
+                    hit = cand[c];
+                }
+            }
+    }
+    *guide = hit;
+    return best;
+}
 static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
     s->selecting_text = FALSE;
+    s->guide_x = s->guide_y = -1;
     if (s->present || (s->part && s->kind != DOCUMENT) || !s->scale)
         return;
     slide_stop(s->area);
@@ -669,6 +702,11 @@ static void move_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
     double x = s->ox + dx / s->scale, y = s->oy + dy / s->scale;
     int snap=integer(s->p,"gridStep");
     if (snap>0) {x=round(x/snap)*snap; y=round(y/snap)*snap;}
+    s->guide_x = s->guide_y = -1;
+    if (!s->resizing && s->kind != SHEET) {
+        x = snap_axis(s, l, x, 0, &s->guide_x);
+        y = snap_axis(s, l, y, 1, &s->guide_y);
+    }
     if (s->resizing) {
         double nw = CLAMP(x, 24, 1600), nh = CLAMP(y, 12, 1600);
         if (str(l,"group") && *str(l,"group"))
@@ -685,7 +723,13 @@ static void move_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
     }
     gtk_widget_queue_draw(s->area);
 }
-static void end_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) { studio_save(s); }
+static void end_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
+    if (s->guide_x >= 0 || s->guide_y >= 0) {
+        s->guide_x = s->guide_y = -1;
+        gtk_widget_queue_draw(s->area);
+    }
+    studio_save(s);
+}
 static W *author_text(Studio *s, int height) {
     W *w = gtk_text_view_new();
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(w), GTK_WRAP_WORD_CHAR);
@@ -721,6 +765,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         }
     }
     Studio *s = g_new0(Studio, 1);
+    s->guide_x = s->guide_y = -1;
     s->saved = g_strdup(saved);
     s->root = root;
     s->pages = field(root, "pages");

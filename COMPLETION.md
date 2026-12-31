@@ -154,7 +154,7 @@ Tables, charts and equations. | In progress | Editable table matrices and single
 Custom backgrounds. | In progress | Page colour picker and persisted slideBackground. Interchange and visual checks pending.
 Object layers and grouping. | In progress | Named groups, group move and resize checked against locked members and page bounds. Group and equation metadata survive native PPTX round trip through shape descriptions. Interaction unverified.
 Alignment and distribution. | In progress | Group edges, centres and spacing on both axes. Interaction unverified.
-Snap guides. | In progress | Configurable page grid and drag snapping. Smart alignment guides pending.
+Snap guides. | In progress | Configurable page grid and drag snapping. Dragged edges and centres snap to page and object edges/centres with visible pink guides. Interaction unverified.
 Speaker notes. | In progress | tests/native_office.py · imported, changed and independently reopened. Presenter workflow pending
 Presenter mode. | In progress | ui/create · test representative multi-page projects and exports
 Fullscreen presentation. | In progress | ui/create · test representative multi-page projects and exports
@@ -200,7 +200,7 @@ Image opacity. | In progress | —
 Brightness and contrast. | In progress | Project parameters, Cairo preview and Office PNG export. Colour fidelity pending.
 Non-destructive effects. | In progress | Source pixels retained for grayscale, opacity, crop and tone changes. Reopen and export evidence pending.
 Custom backgrounds. | In progress | Page colour picker and persisted slideBackground. Interchange and visual checks pending.
-Rulers, guides and snapping. | In progress | Page grid interval, coordinate labels and drag snapping. Movable guides pending.
+Rulers, guides and snapping. | In progress | Page grid interval, coordinate labels, drag snapping and object/page alignment guides. Movable guides pending.
 Reliable transformations. | In progress | ui/create · test representative multi-page projects and exports
 Templates. | In progress | ui/create/templates.h · named local artboard templates can be saved and reopened from Create. UI unverified.
 PNG, SVG and PDF exports where appropriate. | In progress | SVG current artboard added alongside PNG and PDF. Output fidelity unverified.
