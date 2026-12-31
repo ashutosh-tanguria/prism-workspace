@@ -186,6 +186,46 @@ static void action(Shell *s, const char *a) {
     else if (g_str_has_prefix(a, "Workspace:")) {
         S(k) = F("workspace:%s", a + 10);
         load_tabs(s, k, FALSE);
+    } else if (g_str_has_prefix(a,"CardHit:")) {
+        const char *sep=strchr(a+8,':');
+        gsize n=g_ascii_strtoull(a+8,NULL,10);
+        if (!sep || n>strlen(sep+1)) return;
+        S(id)=g_strndup(sep+1,n);
+        const char *key=sep+1+n;
+        if (!g_str_has_prefix(key,"Space:")) return;
+        open_path(s,key);
+        Doc *doc=current(s);
+        Board *b=doc && EQ(doc->path,key)?doc->board:NULL;
+        J *node=card_find(b,id);
+        if (!node) { msg(s,"Card unavailable"); return; }
+        b->z=1;
+        b->x=(MAX(480,gtk_widget_get_width(b->area))-card_width(node))/2-val(node,"x");
+        b->y=(MAX(360,gtk_widget_get_height(b->area))-card_height(node))/2-val(node,"y");
+        board_redraw(b);
+    } else if (g_str_has_prefix(a,"ProjectHit:")) {
+        g_auto(GStrv) fields=g_strsplit(a+11,":",3);
+        if (g_strv_length(fields)!=3 || !g_str_has_prefix(fields[2],"Project:")) return;
+        open_path(s,fields[2]);
+        Doc *doc=current(s);
+        Studio *st=doc && EQ(doc->path,fields[2])?studio_of(doc):NULL;
+        int page=atoi(fields[0]);
+        if (!st || page<0 || page>=(int)len(st->pages)) return;
+        st->index=page;
+        studio_load(st);
+        int x,y;
+        if (st->kind==SHEET && sheet_address(fields[1],&x,&y)) sheet_select(st,x,y,FALSE);
+        else if (g_str_has_prefix(fields[1],"layer")) {
+            int layer=atoi(fields[1]+5);
+            if (layer>=0 && layer<(int)len(field(st->p,"layers"))) {
+                st->selected=layer;
+                slide_sync_controls(st);
+                gtk_widget_queue_draw(st->area);
+            }
+        } else if (EQ(fields[1],"notes") || EQ(fields[1],"source")) {
+            W *expander=gtk_widget_get_ancestor(st->notes,GTK_TYPE_EXPANDER);
+            if (expander) gtk_expander_set_expanded(GTK_EXPANDER(expander),TRUE);
+            gtk_widget_grab_focus(EQ(fields[1],"source") && st->source_url?st->source_url:st->notes);
+        }
     } else if (g_str_has_prefix(a, "Annotation:")) {
         const char *path = strchr(a + 11, ':') + 1;
         int page = atoi(a + 11);

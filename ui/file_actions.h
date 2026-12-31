@@ -1,3 +1,4 @@
+#include "trash_restore.h"
 // Take a snapshot before leaving a folder. The directory model can reorder while a job runs.
 static guint first_file(Shell *s) {
     g_autoptr(GtkBitset) set = gtk_selection_model_get_selection(s->selection);
@@ -90,12 +91,14 @@ static gboolean file_operation(const char *path, const char *dest, gboolean cut,
     g_rmdir(tmp);
     return ok;
 }
+#include "folder_copy.h"
 static void batch_run(GTask *task, gpointer source, gpointer data, GCancellable *cancelled) {
     FileBatch *b = data;
     for (guint i = 0; i < b->paths->len; i++) {
         g_autoptr(GError) error = NULL;
         const char *path = b->paths->pdata[i];
-        if (file_operation(path, b->destination, b->cut, &error))
+        gboolean folder=b->destination && !b->cut && g_file_test(path,G_FILE_TEST_IS_DIR);
+        if (folder ? copy_folder(path,b->destination,&error) : file_operation(path, b->destination, b->cut, &error))
             b->success++;
         else if (!b->first_error) {
             S(name) = g_filename_display_basename(path);

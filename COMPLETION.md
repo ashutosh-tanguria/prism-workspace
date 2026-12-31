@@ -266,8 +266,8 @@ Folder breadcrumbs. | In progress | Desktop clickable segments in ui/home.h.
 Favorites. | In progress | Pin folder with GTK sidebar list.
 Multi-selection. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 Copy, move and rename. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
-Bulk operations. | In progress | Pocket selection, ZIP, copy, move, link, sync and recovery. ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
-Safe trash and restore. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
+Bulk operations. | In progress | Desktop recursive staged folder copy rejects links and collisions. Pocket selection, ZIP, copy, move, link, sync and recovery. ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
+Safe trash and restore. | In progress | Desktop GIO trash enumeration and original-path restoration unverified. ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 File properties. | In progress | ui/file_actions.h, ui/quick_look.h and tests/files.c · GTK adjacent text previews and two-file copy passed. Folder transfer, Trash restore and wider format coverage pending.
 Drag-and-drop. | In progress | GTK row drag provider and file-list drop target.
 Open With integration. | In progress | System app chooser from GTK file selection.
@@ -280,7 +280,7 @@ Spaces and notes search. | In progress | —
 Annotation search. | In progress | —
 Command palette. | In progress | Spotlight command list via Ctrl+K.
 Search-result snippets. | In progress | —
-Direct result-location navigation. | In progress | —
+Direct result-location navigation. | In progress | GTK Spotlight routes project hits to pages, objects, notes and cells, and Space hits to cards. SQL checks passed. UI unverified.
 Incremental indexing and stale-result cleanup. | In progress | tests/index.py · 809 files, two batches and symlink replacement passed. Add failed-item cursor and stronger identity.
 
 ## K. Project Fluid — exceptional UI (4) · `ui/style.h`

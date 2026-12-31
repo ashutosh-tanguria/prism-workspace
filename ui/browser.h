@@ -120,6 +120,7 @@ static void make_browser(Shell *s) {
     btn(actions, "document-open-symbolic", "Open with…", browser_open_with, s);
     btn(actions, "document-properties-symbolic", "Properties", file_properties, s);
     cmd(actions, s, "user-trash-symbolic", "Move to Trash", "Trash selected");
+    btn(actions,"edit-undo-symbolic","Restore from Trash",restore_trash,s);
     APP(actions, cl(wide(label("Space to preview  •  Ctrl or Shift to select")), "mini"));
 }
 static void folder(Shell *s, const char *path) {

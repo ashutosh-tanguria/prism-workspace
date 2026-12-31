@@ -34,6 +34,33 @@ static void result_item(Spot *z, const char *image, const char *name, const char
     APP(r, cl(icon("go-next-symbolic"), "mini"));
     g_object_set_data_full(G_OBJECT(w), "act", g_strdup(a), g_free);
 }
+static void search_projects(Spot *z,const char *q) {
+    // Query visible values only. Do not match pixel data or archived source bytes.
+    const char *sql=
+        "WITH pages AS (SELECT k,j.key AS idx,j.value AS p FROM state,"
+        "json_each(CASE WHEN k LIKE 'Project:%' AND json_valid(v) THEN v END,'$.pages') j WHERE j.type='object'),"
+        "items AS (SELECT k,idx,'body' AS where_,p->>'$.body' AS value FROM pages "
+        "UNION ALL SELECT k,idx,'notes',p->>'$.notes' FROM pages "
+        "UNION ALL SELECT k,idx,'source',p->>'$.sourceUrl' FROM pages "
+        "UNION ALL SELECT k,idx,'layer'||o.key,o.value->>'$.text' FROM pages,json_each(p,'$.layers') o WHERE o.type='object' "
+        "UNION ALL SELECT k,idx,c.key,c.value FROM pages,json_each(p,'$.cells') c) "
+        "SELECT k,idx,where_,substr(value,max(1,instr(lower(value),lower(?1))-36),128) "
+        "FROM items WHERE instr(lower(value),lower(?1))>0 LIMIT 35";
+    sqlite3_stmt *rows=NULL;
+    if (sqlite3_prepare_v2(db,sql,-1,&rows,NULL)!=SQLITE_OK) return;
+    sqlite3_bind_text(rows,1,q,-1,SQLITE_TRANSIENT);
+    while (sqlite3_step(rows)==SQLITE_ROW) {
+        const char *key=(const char*)sqlite3_column_text(rows,0);
+        int page=sqlite3_column_int(rows,1);
+        const char *loc=(const char*)sqlite3_column_text(rows,2);
+        const char *detail=(const char*)sqlite3_column_text(rows,3);
+        if (!loc || !detail || strlen(loc)>16 || strchr(loc,':')) continue;
+        S(title)=F("%s · %d · %s",key+8,page+1,loc);
+        S(act)=F("ProjectHit:%d:%s:%s",page,loc,key);
+        result_item(z,"edit-find-symbolic",title,detail,act);
+    }
+    sqlite3_finalize(rows);
+}
 static gboolean search_refresh(void *x) {
     Spot *z = x;
     z->timer = 0;
@@ -64,15 +91,16 @@ static gboolean search_refresh(void *x) {
     }
     S(q) = g_string_free(phrase, FALSE);
     int hits = 0;
+    if ((mode==0 || mode==4) && *q && !ext) search_projects(z,q);
     if (mode >= 6 || (mode == 0 && *q && !ext)) {
         const char *queries[] = {
             "SELECT k,v FROM state WHERE k LIKE 'Note:%' AND (instr(lower(v),lower(?1)) OR "
             "instr(lower(k),lower(?1))) LIMIT 25",
             "WITH boards AS (SELECT k, CASE WHEN json_valid(v) THEN v END AS data FROM state WHERE k LIKE 'Space:%'),"
-            "parts AS (SELECT k,trim(coalesce(j.value->>'$.prismCollection','')||' '||coalesce(j.value->>'$.title','')||' '||"
+            "parts AS (SELECT k,j.value->>'$.id' AS id,trim(coalesce(j.value->>'$.prismCollection','')||' '||coalesce(j.value->>'$.title','')||' '||"
             "coalesce(j.value->>'$.file',j.value->>'$.text','')) AS detail FROM boards,json_each(data,'$.nodes') j WHERE j.type='object' "
-            "UNION ALL SELECT k,j.value->>'$.label' FROM boards,json_each(data,'$.edges') j WHERE j.type='object') "
-            "SELECT k,detail FROM parts WHERE detail<>'' AND instr(lower(detail),lower(?1)) LIMIT 25",
+            "UNION ALL SELECT k,j.value->>'$.toNode',j.value->>'$.label' FROM boards,json_each(data,'$.edges') j WHERE j.type='object') "
+            "SELECT k,detail,id FROM parts WHERE detail<>'' AND instr(lower(detail),lower(?1)) LIMIT 25",
             "SELECT k,json_extract(j.value,'$[0].note') AS detail FROM state,json_each(CASE WHEN k "
             "LIKE 'ink:%' AND json_valid(v) THEN v END) j WHERE detail IS NOT NULL AND "
             "instr(lower(detail),lower(?1)) LIMIT 25"};
@@ -111,7 +139,9 @@ static gboolean search_refresh(void *x) {
                 }
                 S(name) = g_path_get_basename(path);
                 S(title) = page ? F("%s · page %d", name, page) : g_strdup(name);
-                S(act) = page ? F("Annotation:%d:%s", page, path) : F("Open:%s", path);
+                const char *id=n==1?(const char *)sqlite3_column_text(rows,2):NULL;
+                S(act) = id && *id ? F("CardHit:%zu:%s%s",strlen(id),id,path) :
+                    page ? F("Annotation:%d:%s", page, path) : F("Open:%s", path);
                 result_item(z, "edit-find-symbolic", title, detail, act);
             }
             sqlite3_finalize(rows);
