@@ -1,6 +1,7 @@
 #include "file_actions.h"
 #include "quick_look.h"
-static void activate_file(GtkListView *b, guint index, Shell *s) {
+static void activate_file(W *b, guint index, Shell *s) {
+    (void)b;
     gtk_selection_model_select_item(s->selection, index, TRUE);
     S(p) = g_strdup(selected(s));
     open_path(s, p);
@@ -73,6 +74,82 @@ static void row_bind(GtkSignalListItemFactory *f, GtkListItem *r, Shell *s) {
     gtk_label_set_text(GTK_LABEL(NEXT(image)), g_file_info_get_display_name(i));
     row_meta(i, gtk_list_item_get_child(r));
 }
+static void grid_setup(GtkSignalListItemFactory *f, GtkListItem *r, Shell *s) {
+    (void)f; (void)s;
+    W *b = pad(box(1, 4), 8);
+    gtk_widget_set_size_request(b, 104, 92);
+    W *image = gtk_image_new();
+    gtk_image_set_pixel_size(GTK_IMAGE(image), 42);
+    APP(b, image);
+    W *name = cl(label(""), "mini");
+    gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_MIDDLE);
+    gtk_label_set_max_width_chars(GTK_LABEL(name), 14);
+    gtk_label_set_justify(GTK_LABEL(name), GTK_JUSTIFY_CENTER);
+    APP(b, name);
+    gtk_list_item_set_child(r, b);
+}
+static void grid_bind(GtkSignalListItemFactory *f, GtkListItem *r, Shell *s) {
+    (void)f; (void)s;
+    GFileInfo *i = gtk_list_item_get_item(r);
+    W *b = gtk_list_item_get_child(r);
+    W *image = CHILD(b);
+    GIcon *icon = g_file_info_get_symbolic_icon(i);
+    if (icon)
+        gtk_image_set_from_gicon(GTK_IMAGE(image), icon);
+    else
+        gtk_image_set_from_icon_name(GTK_IMAGE(image), "text-x-generic-symbolic");
+    const char *name = g_file_info_get_display_name(i);
+    gtk_label_set_text(GTK_LABEL(NEXT(image)), name);
+    gtk_widget_set_tooltip_text(b, name);
+}
+static void toggle_file_layout(W *w, Shell *s) {
+    (void)w;
+    gboolean grid = !EQ(gtk_stack_get_visible_child_name(GTK_STACK(s->fileview)), "grid");
+    gtk_stack_set_visible_child_name(GTK_STACK(s->fileview), grid ? "grid" : "list");
+    num("filegrid", grid ? 1 : 0);
+    gtk_widget_grab_focus(grid ? s->filegrid : s->files);
+}
+static void archive_ok(W *w, Shell *s) {
+    W *b = gtk_widget_get_parent(w);
+    const char *out = TXT(CHILD(b));
+    if (!g_path_is_absolute(out) || !*out) {
+        msg(s, "Use a full destination path");
+        return;
+    }
+    if (EQ(g_object_get_data(G_OBJECT(b), "archive-mode"), "zip")) {
+        g_autoptr(GPtrArray) files = file_snapshot(s);
+        if (!files->len) return;
+        char **argv = g_new0(char *, files->len + 1);
+        for (guint i = 0; i < files->len; i++)
+            argv[i] = files->pdata[i];
+        job(s, NULL, "bundle", out, argv, NULL);
+        g_free(argv);
+        msg(s, "Building ZIP…   •   Ctrl+Escape to cancel");
+    } else {
+        const char *archive = selected(s);
+        if (!archive) return;
+        char *argv[] = {(char *)archive, NULL};
+        job(s, NULL, "extract", out, argv, NULL);
+        msg(s, "Extracting archive…   •   Ctrl+Escape to cancel");
+    }
+    dismiss(b);
+}
+static void archive_prompt(W *w, Shell *s, const char *mode) {
+    (void)w;
+    const char *file = selected(s);
+    if (!file) { msg(s, "Select files first"); return; }
+    gboolean zip = EQ(mode, "zip");
+    W *b = dialog(s, zip ? "Compress selected to ZIP" : "Extract archive", 520, 125);
+    g_object_set_data(G_OBJECT(b), "archive-mode", (gpointer)mode);
+    W *e = entry("Full destination path");
+    S(name) = g_path_get_basename(file);
+    S(def) = zip ? F("%s/%s.zip", s->folder, name) : F("%s/%s", s->folder, name);
+    gtk_editable_set_text(GTK_EDITABLE(e), def);
+    APP(b, e);
+    cl(btn(b, NULL, zip ? "Create ZIP" : "Extract here", archive_ok, s), "suggested-action");
+}
+static void archive_zip(W *w, Shell *s) { archive_prompt(w, s, "zip"); }
+static void archive_extract(W *w, Shell *s) { archive_prompt(w, s, "extract"); }
 static int compare_files(gconstpointer x, gconstpointer y, gpointer data) {
     GFileInfo *a = (void *)x, *b = (void *)y;
     int dir = (g_file_info_get_file_type(b) == G_FILE_TYPE_DIRECTORY) -
@@ -110,9 +187,24 @@ static void make_browser(Shell *s) {
     s->files = gtk_list_view_new(GTK_SELECTION_MODEL(s->selection), f);
     ON(s->files, "activate", activate_file, s);
     gtk_list_view_set_enable_rubberband(GTK_LIST_VIEW(s->files), TRUE);
+    GtkListItemFactory *gf = gtk_signal_list_item_factory_new();
+    ON(gf, "setup", grid_setup, s);
+    ON(gf, "bind", grid_bind, s);
+    s->filegrid = gtk_grid_view_new(GTK_SELECTION_MODEL(s->selection), gf);
+    ON(s->filegrid, "activate", activate_file, s);
+    gtk_grid_view_set_enable_rubberband(GTK_GRID_VIEW(s->filegrid), TRUE);
+    gtk_grid_view_set_min_columns(GTK_GRID_VIEW(s->filegrid), 1);
+    gtk_grid_view_set_max_columns(GTK_GRID_VIEW(s->filegrid), 8);
+    s->fileview = gtk_stack_new();
+    gtk_stack_add_named(GTK_STACK(s->fileview), s->files, "list");
+    gtk_stack_add_named(GTK_STACK(s->fileview), s->filegrid, "grid");
+    gtk_stack_set_visible_child_name(GTK_STACK(s->fileview), pref("filegrid", 0) ? "grid" : "list");
     W *actions = box(0, 4);
     APP(s->tools, actions);
     btn(actions, "view-reveal-symbolic", "Quick Look   Space", quick_start, s);
+    btn(actions, "view-grid-symbolic", "Grid / list layout", toggle_file_layout, s);
+    btn(actions, "package-x-generic-symbolic", "Compress to ZIP…", archive_zip, s);
+    btn(actions, "folder-download-symbolic", "Extract archive…", archive_extract, s);
     cmd(actions, s, "edit-copy-symbolic", "Copy   Ctrl+C", "Copy");
     cmd(actions, s, "edit-cut-symbolic", "Cut   Ctrl+X", "Cut");
     cmd(actions, s, "edit-paste-symbolic", "Paste   Ctrl+V", "Paste");

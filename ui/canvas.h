@@ -191,6 +191,15 @@ static void board_pick(W *w, Board *b) {
     ON(picker, "response", board_pick_done, data);
     gtk_native_dialog_show(GTK_NATIVE_DIALOG(picker));
 }
+static void board_pick_folder(W *w, Board *b) {
+    (void)w;
+    GtkFileChooserNative *picker = gtk_file_chooser_native_new("Add folder to Space",
+        GTK_WINDOW(b->d->s->win), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "Add folder", "Cancel");
+    BoardPicker *data = g_new0(BoardPicker, 1);
+    g_weak_ref_init(&data->owner, b->d->root);
+    ON(picker, "response", board_pick_done, data);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(picker));
+}
 static void add_note(W *w, Board *b) {
     if (*TXT(b->note)) {
         add_card(b->d, NULL, 65 + len(b->nodes) % 3 * 232, 65 + len(b->nodes) % 6 / 3 * 132);
@@ -257,8 +266,10 @@ static gboolean board_preview_load(gpointer data) {
         S(ext)=g_ascii_strdown(strrchr(path,'.')?:"",-1);
         gboolean office=EQ(ext,".ppt")||EQ(ext,".pptx")||EQ(ext,".odp")||EQ(ext,".doc")||
             EQ(ext,".docx")||EQ(ext,".odt")||EQ(ext,".xls")||EQ(ext,".xlsx")||EQ(ext,".ods");
+        gboolean video=EQ(ext,".mp4")||EQ(ext,".mov")||EQ(ext,".mkv")||EQ(ext,".webm")||
+            EQ(ext,".avi")||EQ(ext,".m4v")||EQ(ext,".ogv");
         if (office && !prism_office_available()) continue;
-        if (!pdf && !office && !g_str_has_prefix(mime,"image/")) continue;
+        if (!pdf && !office && !video && !g_str_has_prefix(mime,"image/")) continue;
         eligible++;
         int page = MAX(1, card_page(n));
         BoardPreview *p = board_preview(b,path,page);
@@ -274,7 +285,7 @@ static gboolean board_preview_load(gpointer data) {
         p->used=++b->preview_clock; p->pending=scratch("png"); b->preview_busy=TRUE;
         p->page = page;
         S(number) = F("%d", page);
-        job(b->d->s,b->d,pdf?"space-mini":office?"space-office":"space-thumb",p->pending,(char *[]){p->path,pdf || office ? number : NULL,NULL},board_preview_ready);
+        job(b->d->s,b->d,pdf?"space-mini":office?"space-office":video?"space-video":"space-thumb",p->pending,(char *[]){p->path,pdf || office ? number : NULL,NULL},board_preview_ready);
         break;
     }
     return G_SOURCE_REMOVE;
@@ -414,7 +425,10 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
         const char *kind = "Note";
         if (f) {
             S(ext) = g_ascii_strdown(strrchr(f, '.') ?: "", -1);
-            kind = EQ(ext, ".pdf") ? "PDF · Open ↗" :
+            gboolean folder = g_file_test(f, G_FILE_TEST_IS_DIR);
+            gboolean video = EQ(ext, ".mp4") || EQ(ext, ".mov") || EQ(ext, ".mkv") ||
+                EQ(ext, ".webm") || EQ(ext, ".avi") || EQ(ext, ".m4v") || EQ(ext, ".ogv");
+            kind = folder ? "Folder · Open ↗" : video ? "Video · Open ↗" : EQ(ext, ".pdf") ? "PDF · Open ↗" :
                 EQ(ext, ".ppt") || EQ(ext, ".pptx") || EQ(ext, ".odp") ? "Slides · Open ↗" :
                 EQ(ext, ".doc") || EQ(ext, ".docx") || EQ(ext, ".odt") ? "Document · Open ↗" : "File · Open ↗";
             S(target) = card_page(n) ? F("%s %d · Open ↗", EQ(ext, ".pdf") ? "Page" : "Slide", card_page(n)) : NULL;
@@ -854,6 +868,7 @@ static void board_open(Shell *s, const char *name) {
     ON(b->note, "activate", add_note, b);
     btn(r, "list-add-symbolic", "Add note", add_note, b);
     btn(r, "document-open-symbolic", "Add files to Space", board_pick, b);
+    btn(r, "folder-new-symbolic", "Add folder to Space", board_pick_folder, b);
     b->pen = board_toggle(r, "document-edit-symbolic", "Pen", b);
     b->marker = board_toggle(r, "format-text-underline-symbolic", "Highlighter", b);
     b->eraser = board_toggle(r, "edit-clear-symbolic", "Erase stroke or card", b);

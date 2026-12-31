@@ -13,7 +13,7 @@ static gboolean quick_open(Shell *s, guint index) {
     if (!opened || before == opened)
         return FALSE;
     gtk_selection_model_select_item(s->selection, index, TRUE);
-    gtk_list_view_scroll_to(GTK_LIST_VIEW(s->files), index, GTK_LIST_SCROLL_FOCUS, NULL);
+    file_scroll_to(s, index);
     if (opened->view)
         gtk_text_view_set_editable(GTK_TEXT_VIEW(opened->view), FALSE);
     s->quick = opened;
@@ -72,7 +72,7 @@ static gboolean quick_key(Shell *s, guint key, GdkModifierType modifiers) {
     } else {
         close_doc(NULL, d);
         page_view(s, "Files");
-        gtk_widget_grab_focus(s->files);
+        gtk_widget_grab_focus(active_file_view(s));
     }
     panels(s);
     return TRUE;

@@ -43,7 +43,7 @@ struct Shell {
     GtkSelectionModel *selection;
     GtkFilter *filefilter;
     Doc *quick;
-    W *win, *tabs, *side, *tools, *status, *files, *address, *filter, *info, *split, *recent, *head;
+    W *win, *tabs, *side, *tools, *status, *files, *filegrid, *fileview, *address, *filter, *info, *split, *recent, *head;
     char *folder, *previous;
     gboolean cut, hidden, nav_key;
     int zen, previous_mode;

@@ -105,6 +105,13 @@ fn worker(a: &[String]) -> Result<()> {
         "space-pack" => space_bundle::pack(&file,&staged)?,
         "space-unpack" => space_bundle::unpack(&file,&staged,dest)?,
         "bundle" => bundle::pack(&a[2..], &staged)?,
+        "space-video" => {
+            run(Command::new("ffmpeg").args([
+                "-nostdin", "-v", "error", "-i", src, "-frames:v", "1", "-vf",
+                "scale=320:-2:force_original_aspect_ratio=decrease", "-f", "image2", "-c:v", "png",
+                "-y", out,
+            ]))?;
+        }
         "redact-preview" => {
             let page = arg.parse::<u32>()?.to_string();
             if native(&["pdf-native".into(), out.into(), src.into(), page, "1600".into()], false) != 0 {

@@ -61,6 +61,33 @@ static void search_projects(Spot *z,const char *q) {
     }
     sqlite3_finalize(rows);
 }
+static void search_walk(Spot *z, Shell *s, const char *dir, const char *prefix,
+                        const char *q, const char *ext, int depth, int *seen, int *hits) {
+    if (depth > 6 || *hits >= 35 || *seen >= 12000) return;
+    g_autoptr(GDir) d = g_dir_open(dir, 0, NULL);
+    if (!d) return;
+    const char *n;
+    while ((n = g_dir_read_name(d)) && *hits < 35 && (*seen)++ < 12000) {
+        if (*n == '.' || !g_utf8_validate(n, -1, NULL)) continue;
+        S(rel) = prefix && *prefix ? g_strdup_printf("%s/%s", prefix, n) : g_strdup(n);
+        S(full) = g_build_filename(dir, n, NULL);
+        GStatBuf st;
+        if (g_lstat(full, &st)) continue;
+        gboolean folder = S_ISDIR(st.st_mode);
+        if (!folder && !S_ISREG(st.st_mode)) continue;
+        if (ext && (folder || !g_str_has_suffix(n, ext))) {
+            if (!folder) continue;
+        }
+        gboolean match = !*q || fuzzy(n, q) || fuzzy(rel, q) || strcasestr(rel, q);
+        if (match && (!ext || (folder && *q))) {
+            S(a) = F("Open:%s", full);
+            S(detail) = F("%s%s", rel, folder ? "/" : "");
+            result_item(z, folder ? "folder-symbolic" : symbol(n), n, detail, a);
+            (*hits)++;
+        }
+        if (folder && depth < 6 && *hits < 35) search_walk(z, s, full, rel, q, ext, depth + 1, seen, hits);
+    }
+}
 static gboolean search_refresh(void *x) {
     Spot *z = x;
     z->timer = 0;
@@ -72,8 +99,8 @@ static gboolean search_refresh(void *x) {
     gtk_label_set_text(GTK_LABEL(z->hint),
                        mode == 2
                            ? "Local index • visible subfolders included • scanned pages need OCR"
-                       : mode == 1 ? s->folder
-                                   : "Filter with ext:pdf, type:md or name:lecture");
+                       : mode == 1 ? "This folder and subfolders • filename and relative path matches"
+                                   : "Filter with ext:pdf, type:md, name:lecture or a relative path");
     g_auto(GStrv) words = g_strsplit(text, " ", -1);
     GString *phrase = g_string_new("");
     const char *ext = NULL;
@@ -208,6 +235,9 @@ static gboolean search_refresh(void *x) {
                                "Paste",
                                "Hidden files",
                                "Trash selected",
+                               "Grid / list",
+                               "Compress to ZIP",
+                               "Extract archive",
                                "Cancel jobs",
                                "Discard changes",
                                "Light / dark",
@@ -220,8 +250,8 @@ static gboolean search_refresh(void *x) {
                 *space = 0;
             if (!fuzzy(a, q))
                 continue;
-            if ((EQ(a, "Rename") || EQ(a, "Copy") || EQ(a, "Cut") || EQ(a, "Trash selected")) &&
-                !selected(s))
+            if ((EQ(a, "Rename") || EQ(a, "Copy") || EQ(a, "Cut") || EQ(a, "Trash selected") ||
+                 EQ(a, "Compress to ZIP") || EQ(a, "Extract archive")) && !selected(s))
                 continue;
             Doc *d = current(s);
             if ((EQ(a, "Save") || EQ(a, "Discard changes")) && (!d || !d->dirty))
@@ -251,18 +281,8 @@ static gboolean search_refresh(void *x) {
             }
         }
         if (mode == 1 || *q || ext) {
-            g_autoptr(GDir) dir = g_dir_open(s->folder, 0, NULL);
-            const char *n;
             int seen = 0;
-            while (dir && hits < 35 && (n = g_dir_read_name(dir)) && seen++ < 12000) {
-                if (*n == '.' || !g_utf8_validate(n, -1, NULL) || !fuzzy(n, q) ||
-                    (ext && !g_str_has_suffix(n, ext)))
-                    continue;
-                S(p) = g_build_filename(s->folder, n, NULL);
-                S(a) = F("Open:%s", p);
-                result_item(z, symbol(n), n, s->folder, a);
-                hits++;
-            }
+            search_walk(z, s, s->folder, "", q, ext, 0, &seen, &hits);
         }
     }
     if ((mode == 0 || mode == 4) && !ext) {

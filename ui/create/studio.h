@@ -443,6 +443,38 @@ static void export_click(W *w, Studio *s) {
     dismiss(w);
     msg(s->d->s, "Export saved • editable project retained");
 }
+static void studio_print_done(GObject *source, GAsyncResult *result, gpointer data) {
+    GWeakRef *parent = data;
+    g_autoptr(GObject) window = g_weak_ref_get(parent);
+    g_autoptr(GError) error = NULL;
+    if (!gtk_print_dialog_print_file_finish(GTK_PRINT_DIALOG(source), result, &error)
+        && window && error && !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)
+        && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        GtkAlertDialog *alert = gtk_alert_dialog_new("Printing failed");
+        gtk_alert_dialog_set_detail(alert, error->message);
+        gtk_alert_dialog_show(alert, GTK_WINDOW(window));
+        g_object_unref(alert);
+    }
+    const char *path = g_object_get_data(source, "print-path");
+    if (path) g_unlink(path);
+    g_weak_ref_clear(parent);
+    g_free(parent);
+}
+static void studio_print(W *w, Studio *s) {
+    (void)w;
+    S(pdf) = scratch("pdf");
+    if (!author_export(s->root, 0, 0, pdf)) {
+        msg(s->d->s, "Cannot prepare print-ready PDF");
+        return;
+    }
+    g_autoptr(GFile) file = g_file_new_for_path(pdf);
+    GtkPrintDialog *print = gtk_print_dialog_new();
+    g_object_set_data_full(G_OBJECT(print), "print-path", g_strdup(pdf), g_free);
+    GWeakRef *parent = g_new0(GWeakRef, 1);
+    g_weak_ref_init(parent, s->d->s->win);
+    gtk_print_dialog_print_file(print, GTK_WINDOW(s->d->s->win), NULL, file, NULL, studio_print_done, parent);
+    g_object_unref(print);
+}
 static void studio_export(W *w, Studio *s) {
     W *b = dialog(s->d->s, "Export a copy", 485, 235);
     const char *formats[] = {"PDF  ·  All pages",
@@ -461,7 +493,9 @@ static void studio_export(W *w, Studio *s) {
     APP(b, gtk_drop_down_new_from_strings(formats));
     APP(b, entry("Full output path including extension"));
     APP(b, cl(label("Only PRISM preserves every editable layer."), "muted"));
-    cl(btn(b, NULL, "Export", export_click, s), "suggested-action");
+    W *actions = box(0, 8); APP(b, actions);
+    cl(btn(actions, NULL, "Print · All pages…", studio_print, s), "suggested-action");
+    cl(btn(actions, NULL, "Export", export_click, s), "suggested-action");
     if (field(s->root,"officeSource")) {
         APP(b,label("PRISM copies include the entire original, including hidden data."));
         W *extract=btn(b,NULL,"Save unedited original to path above",export_click,s);

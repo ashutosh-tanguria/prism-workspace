@@ -166,6 +166,12 @@ static void action(Shell *s, const char *a) {
         connect_panel(s);
     else if (EQ(a, "Open files"))
         choose(s);
+    else if (EQ(a, "Grid / list"))
+        toggle_file_layout(NULL, s);
+    else if (EQ(a, "Compress to ZIP"))
+        archive_prompt(NULL, s, "zip");
+    else if (EQ(a, "Extract archive"))
+        archive_prompt(NULL, s, "extract");
     else if (EQ(a, "Settings"))
         settings(s);
     else if (EQ(a, "New window"))
@@ -473,7 +479,8 @@ static gboolean keys(GtkEventControllerKey *c, guint k, guint code, GdkModifierT
             break;
         case GDK_KEY_space: {
             W *focus = gtk_window_get_focus(GTK_WINDOW(s->win));
-            if (focus && gtk_widget_is_ancestor(focus, s->files) && selected(s)) {
+            if (focus && (gtk_widget_is_ancestor(focus, s->files) ||
+                          (s->filegrid && gtk_widget_is_ancestor(focus, s->filegrid))) && selected(s)) {
                 quick_start(NULL, s);
                 return TRUE;
             }
@@ -640,7 +647,7 @@ static Shell *window(void) {
     APP(t, s->filter);
     ON(s->filter, "search-changed", filter_change, s);
     make_browser(s);
-    APP(t, cl(scroll(s->files), "glass"));
+    APP(t, cl(scroll(s->fileview), "glass"));
     s->info = pad(box(1, 10), 14);
     gtk_widget_set_hexpand(s->info, FALSE);
     gtk_widget_set_size_request(s->info, 175, -1);

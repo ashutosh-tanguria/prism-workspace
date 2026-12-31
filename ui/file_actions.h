@@ -1,4 +1,16 @@
 #include "trash_restore.h"
+static W *active_file_view(Shell *s) {
+    if (s->filegrid && s->fileview &&
+        EQ(gtk_stack_get_visible_child_name(GTK_STACK(s->fileview)), "grid"))
+        return s->filegrid;
+    return s->files;
+}
+static void file_scroll_to(Shell *s, guint index) {
+    if (active_file_view(s) == s->filegrid)
+        gtk_grid_view_scroll_to(GTK_GRID_VIEW(s->filegrid), index, GTK_LIST_SCROLL_FOCUS, NULL);
+    else
+        gtk_list_view_scroll_to(GTK_LIST_VIEW(s->files), index, GTK_LIST_SCROLL_FOCUS, NULL);
+}
 // Take a snapshot before leaving a folder. The directory model can reorder while a job runs.
 static guint first_file(Shell *s) {
     g_autoptr(GtkBitset) set = gtk_selection_model_get_selection(s->selection);
