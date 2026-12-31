@@ -157,7 +157,7 @@ class Pocket:ComponentActivity(){
             } else library=emptyList()
         }
         // Reconcile automatically after a network change or reconnect.
-        val networkTrigger = remember { longArrayOf(0L) }
+        val networkTrigger = remember { longArrayOf(System.nanoTime()) }
         DisposableEffect(paired) {
             if (!paired) return@DisposableEffect onDispose {}
             val cm = applicationContext.getSystemService(ConnectivityManager::class.java)

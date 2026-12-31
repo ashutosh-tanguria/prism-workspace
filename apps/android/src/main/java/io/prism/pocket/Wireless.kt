@@ -175,6 +175,9 @@ internal class Wireless(private val context: Context) {
                     val path = prefix+name
                     if ('/' in name || !validPath(path)) continue
                     if (c.getString(2)==Docs.Document.MIME_TYPE_DIR) { walk(child,"$path/",depth+1); continue }
+                    // Never import a provider file whose interrupted write is
+                    // still awaiting restoration of its original bytes.
+                    if (config.contains("pending:$path")) continue
                     val file = File(root,path)
                     val stamp = "$tree/$child/${c.getLong(3)}/${c.getLong(4)}"
                     if (c.getLong(3)>0 && config.getString("source:$path",null)==stamp && file.exists()) continue
@@ -264,7 +267,7 @@ internal class Wireless(private val context: Context) {
     }
 
     // Finish or roll back a provider write interrupted by process death.
-    private fun recoverProviderBackups(tree: Uri, root: File) {
+    private fun recoverProviderBackups(tree: Uri, root: File, canWrite: Boolean) {
         val cr = context.contentResolver
         val snapshot = config.all
         for ((key, value) in snapshot) {
@@ -298,7 +301,7 @@ internal class Wireless(private val context: Context) {
                     backup.delete()
                     continue
                 }
-                if (remote != null && uri != null) {
+                if (canWrite && remote != null && uri != null) {
                     val restored = runCatching {
                         requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
                             backup.inputStream().use { it.copyTo(out, 65536) }
@@ -312,10 +315,10 @@ internal class Wireless(private val context: Context) {
                         continue
                     }
                 }
-                // Restoration was impossible. Keep the original bytes as a sibling.
+                // Restoration is still impossible. Keep the original bytes as a
+                // sibling and retain the pending marker so the next pass can retry
+                // before either collection or write-back touches this path.
                 preserveBytes(file, backup, original)
-                config.edit().remove(key).remove("source:$path").apply()
-                backup.delete()
             } catch (_: Exception) {
                 // Leave the pending marker for the next reconciliation pass.
             }
@@ -324,10 +327,10 @@ internal class Wireless(private val context: Context) {
 
     private fun writeBack(tree: Uri, root: File): Pair<Int,Int> {
         val cr = context.contentResolver
-        if (cr.persistedUriPermissions.none { it.uri == tree && it.isWritePermission }) return 0 to 0
+        val canWrite = cr.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
         var written = 0
         var conflicts = 0
-        recoverProviderBackups(tree, root)
+        if (!canWrite) return 0 to 0
         val snapshot = config.all
         val mime = android.webkit.MimeTypeMap.getSingleton()
         // New files created in the managed Phone tree by the desktop or a peer.
@@ -335,7 +338,7 @@ internal class Wireless(private val context: Context) {
             val path = file.relativeTo(root).invariantSeparatorsPath
             if (!path.startsWith("Phone/") || !validPath(path)) continue
             if (file.name.startsWith("Pocket-") || file.name.startsWith(".")) continue
-            if (snapshot.containsKey("import:$path")) continue
+            if (snapshot.containsKey("import:$path") || snapshot.containsKey("pending:$path")) continue
             val local = file.sha()
             runCatching {
                 val parts = path.split('/').drop(1)
@@ -377,6 +380,8 @@ internal class Wireless(private val context: Context) {
             if (!path.startsWith("Phone/") || !validPath(path)) continue
             val file = File(root, path)
             if (!file.isFile || !file.canonicalPath.startsWith(root.canonicalPath + File.separator)) continue
+            // Leave an unresolved interrupted write for recoverProviderBackups.
+            if (snapshot.containsKey("pending:$path")) continue
             val local = file.sha()
             if (local == value) continue
             val doc = snapshot["doc:$path"] as? String ?: continue
@@ -459,6 +464,20 @@ internal class Wireless(private val context: Context) {
         val snapshot = prefs.all
         for ((key,value) in snapshot) if (key.startsWith(prefix) && value is String)
             ink.put(key.removePrefix(prefix),JSONArray(value))
+        // On first association migrate annotations saved before pairing into the
+        // paired layer so local ink is uploaded and survives the identity change.
+        if (snapshot["identity.$uri"] == null) {
+            val previewPrefix = "preview.$uri."
+            for ((key,value) in snapshot) {
+                if (!key.startsWith(previewPrefix) || value !is String || !value.startsWith("marks.")) continue
+                val pageIndex = key.removePrefix(previewPrefix).toIntOrNull()?.takeIf { it in 0 until 100000 } ?: continue
+                val n = (pageIndex + 1).toString()
+                if (ink.has(n)) continue
+                val saved = snapshot[value] as? String ?: continue
+                val rows = runCatching { JSONArray(saved) }.getOrNull() ?: continue
+                if (rows.length() <= 1024) ink.put(n, rows)
+            }
+        }
         val prior = JSONObject(config.getString("ink:$hash","{}") ?: "{}")
         val page = if (snapshot["identity.$uri"]==hash) prefs.getInt(pageKey,-1)+1 else 0
         channel.send(request.put("op","read").put("page",page).put("previous",config.getInt("page:$hash",0)).put("ink",ink).put("prior",prior))
@@ -503,10 +522,21 @@ internal class Wireless(private val context: Context) {
         val relays = relay.split(',').map(String::trim).filter(String::isNotEmpty)
         val root = library.apply { mkdirs() }
         try {
-            val treeError = runCatching { config.getString("tree",null)?.let { collect(Uri.parse(it),root) } }.isFailure
+            val treeUri = config.getString("tree", null)?.let { Uri.parse(it) }
+            val treeError = runCatching {
+                treeUri?.let { tree ->
+                    val canWrite = context.contentResolver.persistedUriPermissions.any {
+                        it.uri == tree && it.isWritePermission
+                    }
+                    // Recover an interrupted provider write before collecting or syncing
+                    // so a partially written provider file never reaches the desktop.
+                    recoverProviderBackups(tree, root, canWrite)
+                    collect(tree, root)
+                }
+            }.isFailure
             val addresses = sequence { yield(host); yield(discover(pin)); yieldAll(relays) }.filterNotNull().filter { it.isNotBlank() }.distinct()
             val (address,socket) = addresses.mapNotNull { addr -> runCatching { addr to connect(addr,pin) }.getOrNull() }
-                .firstOrNull() ?: error("Offline · direct, discovery and ${relays.size} forward routes failed")
+                .firstOrNull() ?: error("Offline · direct, discovery and ${relays.size} tunnel routes failed")
             socket.use {
                 check(code==session)
                 val peer = Channel(socket)
@@ -543,12 +573,12 @@ internal class Wireless(private val context: Context) {
                         reading(peer,request.put("base",hash),file,hash)
                 }
                 val (written, conflicts) = if (treeError) 0 to 0 else runCatching {
-                    config.getString("tree", null)?.let { writeBack(Uri.parse(it), root) } ?: (0 to 0)
+                    treeUri?.let { writeBack(it, root) } ?: (0 to 0)
                 }.getOrDefault(0 to 0)
                 peer.send(JSONObject().put("op","done"))
                 check(peer.line()=="true")
                 val route = when {
-                    relays.contains(address) -> "Forward"
+                    relays.contains(address) -> "Tunnel"
                     address == host -> "Direct"
                     else -> "Nearby"
                 }
