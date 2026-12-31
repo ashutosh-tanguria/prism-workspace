@@ -183,6 +183,84 @@ static void option(W *w, GParamSpec *p, Studio *s) {
     s->part = 0;
     studio_save(s);
 }
+typedef struct {
+    Studio *s;
+    int index;
+} SlideThumb;
+static void slide_thumb_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, void *data) {
+    SlideThumb *t = data;
+    Studio *s = t->s;
+    if (t->index < 0 || t->index >= (int)len(s->pages))
+        return;
+    J *page = at(s->pages, t->index);
+    double w = page_dimension(s->root, page, 0), h = page_dimension(s->root, page, 1);
+    width = MAX(1, width); height = MAX(1, height);
+    cairo_set_source_rgb(c, .93, .93, .93);
+    cairo_paint(c);
+    double scale = MIN(width / w, height / h);
+    cairo_translate(c, (width - w * scale) / 2, (height - h * scale) / 2);
+    cairo_scale(c, scale, scale);
+    draw_page(c, s->root, t->index, 0, -1);
+}
+static gboolean slide_deferred_load(gpointer data) {
+    studio_load(data);
+    return G_SOURCE_REMOVE;
+}
+static void slide_thumb_pick(W *w, Studio *s) {
+    s->index = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "page"));
+    g_idle_add(slide_deferred_load, s);
+}
+static void slide_thumb_move(W *w, Studio *s) {
+    int i = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "page"));
+    int dir = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "dir"));
+    int j = i + dir, n = len(s->pages);
+    if (i < 0 || i >= n || j < 0 || j >= n)
+        return;
+    remember_state(s);
+    J *a = s->pages, *x = json_object_get(at(a, i)), *y = json_object_get(at(a, j));
+    json_object_array_put_idx(a, i, y);
+    json_object_array_put_idx(a, j, x);
+    s->index = j;
+    g_idle_add(slide_deferred_load, s);
+}
+static void slide_strip(Studio *s) {
+    if (!s->slide_list)
+        return;
+    clear(s->slide_list);
+    for (size_t i = 0; i < len(s->pages); i++) {
+        W *row = box(0, 4);
+        APP(s->slide_list, row);
+        W *pick = gtk_button_new();
+        cl(pick, "flat");
+        W *area = gtk_drawing_area_new();
+        gtk_widget_set_size_request(area, 128, 72);
+        SlideThumb *thumb = g_new0(SlideThumb, 1);
+        thumb->s = s;
+        thumb->index = (int)i;
+        gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), slide_thumb_draw, thumb,
+                                       (GDestroyNotify)g_free);
+        gtk_button_set_child(GTK_BUTTON(pick), area);
+        g_object_set_data(G_OBJECT(pick), "page", GINT_TO_POINTER((int)i));
+        S(tip) = F("Go to slide %zu", i + 1);
+        gtk_widget_set_tooltip_text(pick, tip);
+        ON(pick, "clicked", slide_thumb_pick, s);
+        APP(row, pick);
+        W *side = box(1, 2);
+        APP(row, side);
+        S(num) = F("%zu", i + 1);
+        APP(side, cl(label(num), "mini"));
+        W *up = btn(side, "go-up-symbolic", "Move earlier", slide_thumb_move, s);
+        g_object_set_data(G_OBJECT(up), "page", GINT_TO_POINTER((int)i));
+        g_object_set_data(G_OBJECT(up), "dir", GINT_TO_POINTER(-1));
+        gtk_widget_set_sensitive(up, i > 0);
+        W *down = btn(side, "go-down-symbolic", "Move later", slide_thumb_move, s);
+        g_object_set_data(G_OBJECT(down), "page", GINT_TO_POINTER((int)i));
+        g_object_set_data(G_OBJECT(down), "dir", GINT_TO_POINTER(1));
+        gtk_widget_set_sensitive(down, i + 1 < len(s->pages));
+        if ((int)i == s->index)
+            cl(pick, "suggested-action");
+    }
+}
 static void studio_load(Studio *s) {
     if (s->kind == SLIDES && !s->present)
         slide_stop(s->area);
@@ -221,6 +299,8 @@ static void studio_load(Studio *s) {
         sheet_refresh(s);
     }
     s->loading = FALSE;
+    if (s->kind == SLIDES)
+        slide_strip(s);
     studio_save(s);
 }
 #include "outline.h"
@@ -830,6 +910,13 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
             (const char *[]){"Free flow", "Centered title", "Title and content", "Side by side", NULL}));
         gtk_widget_set_tooltip_text(s->slide_layout, "Presets use the first line as the title");
         ON(s->slide_layout, "notify::selected", option, s);
+        W *strip = gtk_expander_new("Slides");
+        APP(sidebar, strip);
+        W *list = box(1, 4);
+        W *scrollbox = scroll(list);
+        gtk_widget_set_size_request(scrollbox, -1, 260);
+        gtk_expander_set_child(GTK_EXPANDER(strip), scrollbox);
+        s->slide_list = list;
         W *effects = gtk_expander_new("Presentation effects");
         W *settings = box(1, 5);
         gtk_expander_set_child(GTK_EXPANDER(effects), settings);

@@ -13,7 +13,9 @@ STOP revoked. Resumed from checkpoint `671c035` (implementation `4c44392`). Phas
 
 - Smart alignment guides: `ui/create/studio.h` (`snap_axis`) and `ui/create/render.h` snap dragged object edges and centres to page and other-object edges/centres within 6 points and draw pink guides during the drag.
 
-**Next continuation** — verify the new template and equation dialogs, grouped transform limits and smart guides in GTK, and run a PPTX round trip with styles, groups and an equation. Remaining Phase I work still includes the open rows for independent PDF editing, Office fidelity, Docs/Sheets coverage, boards, file recovery, Pocket sync parity, network traversal and native platform hosts.
+- Slide thumbnails and reordering: `ui/create/studio.h` (`slide_strip`, `slide_thumb_draw`, `slide_thumb_pick`, `slide_thumb_move`) adds a sidebar Slides strip with rendered thumbnails, jump and per-slide move controls; the strip refreshes on every page change.
+
+**Next continuation** — verify the new template, equation and slide-thumbnail controls plus grouped transforms and smart guides in GTK, and run a PPTX round trip with styles, groups and an equation. Remaining Phase I work still includes the open rows for independent PDF editing, Office fidelity, Docs/Sheets coverage, boards, file recovery, Pocket sync parity, network traversal and native platform hosts.
 
 ## STOPPED by user · Phase I only · 31 December 2026
 

@@ -10,7 +10,7 @@ typedef struct {
     int kind, index, selected, part, parts;
     W *chart;
     W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *sheet_name, *tools,
-        *grid, *preview, *layers;
+        *grid, *preview, *layers, *slide_list;
     gboolean loading, present, resizing, follow_cursor, selecting_text;
     double scale, x0, y0, ox, oy, guide_x, guide_y;
     guint timer;

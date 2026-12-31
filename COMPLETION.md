@@ -145,7 +145,7 @@ Supported DOCX interoperability. | In progress | tests/word_pictures.py and test
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Native slide creation and editing. | In progress | —
-Slide thumbnails and reordering. | In progress | —
+Slide thumbnails and reordering. | In progress | ui/create/studio.h · sidebar Slides strip renders each page thumbnail with jump and per-slide move earlier/later controls alongside the toolbar reorder buttons. UI unverified.
 Slide duplication. | In progress | ui/create · test representative multi-page projects and exports
 Templates and master layouts. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Named reusable slide templates saved locally and offered in Create. Masters and complex shapes pending.
 Text boxes and typography. | In progress | ui/create/slide_import.h and src/office/slides.rs · size, bold, italic, alignment, ink and fill apply to new and imported text objects and survive PPTX. UI unverified.
