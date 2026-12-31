@@ -24,6 +24,7 @@ static void studio_save(Studio *s) {
     if (s->timer) { g_source_remove(s->timer); s->timer = 0; }
     if (s->loading)
         return;
+    if (s->kind == SLIDES && !s->present) slide_stop(s->area);
     gtk_widget_queue_draw(s->area);
     if (!valid_project(s->root)) {
         s->d->dirty = TRUE;
@@ -47,6 +48,7 @@ static gboolean studio_deferred_save(gpointer p) {
     return G_SOURCE_REMOVE;
 }
 static void studio_schedule_save(Studio *s) {
+    if (s->kind == SLIDES && !s->present) slide_stop(s->area);
     s->d->dirty = TRUE;
     cl(s->d->title, "dirty");
     gtk_widget_queue_draw(s->area);
@@ -89,6 +91,45 @@ static void page_detail(W *w, Studio *s) {
     setj(s->p, w == s->header ? "header" : "footer", js(TXT(w)));
     studio_schedule_save(s);
 }
+static J *slide_selected(Studio *s) {
+    if (s->kind != SLIDES || s->selected < 0 || (size_t)s->selected >= len(field(s->p, "layers")))
+        return NULL;
+    return at(field(s->p, "layers"), s->selected);
+}
+static void slide_sync_controls(Studio *s) {
+    if (!s->object_effect)
+        return;
+    J *l = slide_selected(s);
+    gboolean was_loading = s->loading;
+    s->loading = TRUE;
+    gtk_widget_set_sensitive(s->object_effect, l != NULL);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(s->object_effect),
+                               l && field(l, "entrance") ? integer(l, "entrance") + 1 : 0);
+    gboolean enabled = l && (field(l, "entrance") ? integer(l, "entrance") : integer(s->p, "entrance"));
+    gtk_widget_set_sensitive(s->object_delay, enabled);
+    gtk_widget_set_sensitive(s->object_duration, enabled);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(s->object_delay), l ? integer(l, "delayMs") : 0);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(s->object_duration), l ? integer(l, "durationMs") : 0);
+    s->loading = was_loading;
+}
+static void slide_timing(W *w, Studio *s) {
+    J *l = slide_selected(s);
+    if (s->loading || !l)
+        return;
+    int value = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(w));
+    if (w == s->object_duration && value && value < 50) {
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(w), 50);
+        return;
+    }
+    remember_state(s);
+    slide_stop(s->area);
+    const char *key = w == s->object_delay ? "delayMs" : "durationMs";
+    if (value)
+        setj(l, key, jd(value));
+    else
+        json_object_object_del(l, key);
+    studio_save(s);
+}
 static void option(W *w, GParamSpec *p, Studio *s) {
     if (s->loading)
         return;
@@ -96,11 +137,21 @@ static void option(W *w, GParamSpec *p, Studio *s) {
     int n = gtk_drop_down_get_selected(GTK_DROP_DOWN(w));
     if (s->kind == SLIDES)
         slide_stop(s->area);
-    if (w == s->slide_transition)
+    if (w == s->object_effect) {
+        J *l = slide_selected(s);
+        if (!l)
+            return;
+        if (n)
+            setj(l, "entrance", jd(n - 1));
+        else
+            json_object_object_del(l, "entrance");
+        slide_sync_controls(s);
+    } else if (w == s->slide_transition)
         setj(s->p, "transition", jd(n));
-    else if (w == s->slide_entrance)
+    else if (w == s->slide_entrance) {
         setj(s->p, "entrance", jd(n));
-    else if (w == s->slide_layout)
+        slide_sync_controls(s);
+    } else if (w == s->slide_layout)
         setj(s->p, "slideLayout", jd(n));
     else if (w == s->margin)
         setj(s->p, "margin", jd(n));
@@ -126,6 +177,7 @@ static void studio_load(Studio *s) {
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->face), integer(s->p, "font"));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(s->layout), integer(s->root, "layout"));
     if (s->slide_layout) {
+        slide_sync_controls(s);
         gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_layout), integer(s->p, "slideLayout"));
         gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_transition), slide_choice(s->p, "transition", 4));
         gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_entrance), slide_choice(s->p, "entrance", 2));
@@ -343,6 +395,7 @@ static void insert_render(Doc *d, const char *file) {
     }
     push(layers, l);
     s->selected = len(layers) - 1;
+    slide_sync_controls(s);
     studio_save(s);
 }
 static void image_response(GtkNativeDialog *n, int response, Studio *s) {
@@ -408,6 +461,7 @@ static void layer_add(W *w, Studio *s) {
     setj(l, "h", jd(type == 1 ? 110 : 50));
     push(layers, l);
     s->selected = len(layers) - 1;
+    slide_sync_controls(s);
     studio_save(s);
     if (type == 3)
         msg(s->d->s, "Visual signature only • no certificate or verification");
@@ -461,6 +515,7 @@ static void layer_delete(W *w, Studio *s) {
     }
     json_object_array_del_idx(field(s->p, "layers"), s->selected, 1);
     s->selected = -1;
+    slide_sync_controls(s);
     studio_save(s);
 }
 static void page_pick(Studio *s, double x, double y, gboolean extend) {
@@ -490,6 +545,7 @@ static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
     s->selecting_text = FALSE;
     if (s->present || (s->part && s->kind != DOCUMENT) || !s->scale)
         return;
+    slide_stop(s->area);
     x = (x - s->x0) / s->scale;
     y = (y - s->y0) / s->scale;
     s->selected = -1;
@@ -510,6 +566,7 @@ static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
             break;
         }
     }
+    slide_sync_controls(s);
     if (s->kind == DOCUMENT && s->selected < 0) {
         s->ox = x;
         s->oy = y;
@@ -599,6 +656,11 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     W *main = box(0, 9);
     APP(d->root, grow(main));
     s->area = gtk_drawing_area_new();
+    if (s->kind == SLIDES) {
+        ON(s->area, "unmap", slide_unmap, NULL);
+        g_signal_connect_object(gtk_widget_get_settings(s->area), "notify::gtk-enable-animations",
+                                G_CALLBACK(slide_settings_changed), s->area, 0);
+    }
     cl(s->area, "paper");
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(s->area), preview_draw, s, NULL);
     GtkGesture *g = gtk_gesture_drag_new();
@@ -639,6 +701,20 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
             (const char *[]){"Still objects", "Fade in objects", "Rise into place", NULL}));
         ON(s->slide_transition, "notify::selected", option, s);
         ON(s->slide_entrance, "notify::selected", option, s);
+        APP(settings, label("Selected object"));
+        APP(settings, s->object_effect = gtk_drop_down_new_from_strings(
+            (const char *[]){"Use slide effect", "Still", "Fade", "Rise", NULL}));
+        ON(s->object_effect, "notify::selected", option, s);
+        W *delay = box(0, 5), *duration = box(0, 5);
+        APP(settings, delay);
+        APP(settings, duration);
+        APP(delay, wide(label("Delay (ms)")));
+        APP(duration, wide(label("Duration (ms)")));
+        APP(delay, s->object_delay = gtk_spin_button_new_with_range(0, 5000, 50));
+        APP(duration, s->object_duration = gtk_spin_button_new_with_range(0, 3000, 50));
+        APP(settings, cl(label("0 duration follows motion speed"), "muted"));
+        ON(s->object_delay, "value-changed", slide_timing, s);
+        ON(s->object_duration, "value-changed", slide_timing, s);
         btn(settings, NULL, "Preview effects", slide_preview, s);
     }
     if (s->kind == DOCUMENT) {

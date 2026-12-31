@@ -5,6 +5,7 @@ typedef struct {
     Doc *d;
     J *root, *pages, *p;
     W *header, *footer, *margin, *slide_layout, *slide_transition, *slide_entrance;
+    W *object_effect, *object_delay, *object_duration;
     int kind, index, selected, part, parts;
     W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *sheet_name, *tools,
         *grid, *preview, *layers;
@@ -68,11 +69,11 @@ static char *rich(const char *s) {
 #include "slides.h"
 static int sheet_draw(cairo_t *, J *, int, int, int, int);
 enum { SLIDE_BACKGROUND = -2 };
-static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
+static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t first, size_t end) {
     if (selected == SLIDE_BACKGROUND)
         return;
     J *layers = field(p, "layers");
-    for (size_t i = 0; i < len(layers); i++) {
+    for (size_t i = first; i < end; i++) {
         J *l = at(layers, i);
         if (integer(l, "inline"))
             continue;
@@ -118,6 +119,9 @@ static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
             cairo_restore(c);
         }
     }
+}
+static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
+    paint_layer_range(c, p, paper, selected, 0, len(field(p, "layers")));
 }
 // Count physical pages and draw only the requested page. Explicit breaks are separate model pages.
 #include "caret.h"

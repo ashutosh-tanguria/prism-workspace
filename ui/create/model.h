@@ -65,12 +65,18 @@ static gboolean valid_project(J *root) {
             return FALSE;
         if ((field(p, "header") && !bounded_text(p, "header", 512)) ||
             (field(p, "footer") && !bounded_text(p, "footer", 512)) ||
+            (field(p, "transition") && !ordinal(p, "transition", 4)) ||
+            (field(p, "entrance") && !ordinal(p, "entrance", 2)) ||
             (field(p, "slideLayout") && !ordinal(p, "slideLayout", 3)) ||
             (field(p, "margin") && !ordinal(p, "margin", 2)))
             return FALSE;
         if (!sheet_valid(p, cells)) return FALSE;
         for (size_t j = 0; j < len(layers); j++) {
             J *l = at(layers, j);
+            if ((field(l, "entrance") && !ordinal(l, "entrance", 2)) ||
+                (field(l, "delayMs") && !ordinal(l, "delayMs", 5000)) ||
+                (field(l, "durationMs") && (!ordinal(l, "durationMs", 3000) || integer(l, "durationMs") < 50)))
+                return FALSE;
             if (integer(l, "type") == 4) {
                 if (!ordinal(l, "pw", 1024) || !ordinal(l, "ph", 1024) || !integer(l, "pw") ||
                     !integer(l, "ph") || !bounded_text(l, "pixels", 5600000))

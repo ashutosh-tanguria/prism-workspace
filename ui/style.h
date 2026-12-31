@@ -37,8 +37,13 @@ static void style(void) {
     Palette p = active;
     int mode = pref("glass-mode", 0);
     gboolean native = mode == 1 && composite(), solid = mode == 3 || pref("contrast", 0);
-    g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", p.dark,
-                 "gtk-enable-animations", pref("motion", 1) != 0, NULL);
+    GtkSettings *settings = gtk_settings_get_default();
+    g_object_set(settings, "gtk-application-prefer-dark-theme", p.dark, NULL);
+    // An app preference can reduce motion further, never override the desktop's opt-out.
+    if (pref("motion", 1))
+        gtk_settings_reset_property(settings, "gtk-enable-animations");
+    else
+        g_object_set(settings, "gtk-enable-animations", FALSE, NULL);
     S(accent) = get("custom-accent", p.accent);
     S(tint) = get("custom-tint", p.tint);
     GdkRGBA c;
