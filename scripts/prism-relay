@@ -1,0 +1,247 @@
+#!/usr/bin/python3
+"""Self-hosted opaque TCP relay for PRISM Connect.
+
+The relay never terminates TLS or stores payload bytes. A paired desktop holds an
+authenticated control connection for a stable session port. Clients connect to
+that port and the relay copies bytes between the two sockets. Both ends remain
+authenticated by the desktop's pinned TLS certificate and per-peer token.
+"""
+import argparse
+import hashlib
+import hmac
+import os
+from pathlib import Path
+import re
+import socket
+import socketserver
+import sys
+import threading
+
+
+def read_line(conn, limit=256):
+    out = b''
+    while len(out) < limit:
+        try:
+            b = conn.recv(1)
+        except OSError:
+            return None
+        if not b:
+            return None
+        if b == b'\n':
+            return out.decode('ascii', 'replace')
+        out += b
+    return None
+
+
+class Session:
+    def __init__(self, port):
+        self.port = port
+        self.cond = threading.Condition()
+        self.host = None
+        self.active = False
+        self.done = threading.Event()
+
+
+class Relay:
+    def __init__(self, low, high, secret):
+        self.low, self.high = low, high
+        self.secret = secret.encode()
+        self.lock = threading.Lock()
+        self.sessions = {}
+        self.by_port = {}
+        self.servers = []
+
+    def listener(self, session):
+        srv = ClientServer(('0.0.0.0', session.port), ClientConnection)
+        srv.daemon_threads = True
+        srv.allow_reuse_address = True
+        srv.session = session
+        self.servers.append(srv)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def register(self, session_id):
+        with self.lock:
+            session = self.sessions.get(session_id)
+            if session is not None:
+                return session
+            for port in range(self.low, self.high + 1):
+                if port in self.by_port:
+                    continue
+                try:
+                    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    probe.bind(('0.0.0.0', port))
+                    probe.close()
+                except OSError:
+                    continue
+                session = Session(port)
+                self.sessions[session_id] = session
+                self.by_port[port] = session
+                self.listener(session)
+                return session
+            return None
+
+
+def splice(a, b):
+    def pump(src, dst):
+        try:
+            while True:
+                data = src.recv(65536)
+                if not data:
+                    break
+                dst.sendall(data)
+        except OSError:
+            pass
+        finally:
+            try:
+                dst.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+    t = threading.Thread(target=pump, args=(a, b), daemon=True)
+    t.start()
+    pump(b, a)
+    t.join(timeout=30)
+
+
+def close_socket(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    try:
+        sock.close()
+    except OSError:
+        pass
+
+
+class ClientConnection(socketserver.BaseRequestHandler):
+    def handle(self):
+        session = self.server.session
+        host = None
+        with session.cond:
+            if session.host is not None and not session.active:
+                host = session.host
+                session.host = None
+                session.active = True
+                session.cond.notify_all()
+        if host is None:
+            return
+        try:
+            self.request.settimeout(None)
+            host.settimeout(None)
+            splice(self.request, host)
+        finally:
+            close_socket(self.request)
+            close_socket(host)
+            with session.cond:
+                session.active = False
+                session.done.set()
+                session.cond.notify_all()
+
+
+class ControlHandler(socketserver.BaseRequestHandler):
+    def handle(self):
+        conn = self.request
+        conn.settimeout(15)
+        line = read_line(conn)
+        if not line:
+            return
+        parts = line.split(' ')
+        if len(parts) != 4 or parts[0] != 'PRISM-RELAY' or parts[1] != '1':
+            return
+        _, _, session_id, mac = parts
+        if not re.fullmatch('[0-9a-f]{16,64}', session_id) or not re.fullmatch('[0-9a-f]{64}', mac):
+            return
+        expected = hmac.new(self.server.relay.secret, ('relay:' + session_id).encode(),
+                            hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, mac):
+            return
+        session = self.server.relay.register(session_id)
+        if session is None:
+            conn.sendall(b'FULL\n')
+            return
+        with session.cond:
+            if session.host is not None or session.active:
+                conn.sendall(b'BUSY\n')
+                return
+            session.host = conn
+            session.done.clear()
+            session.active = False
+            conn.sendall(f'PORT {session.port}\n'.encode())
+            session.cond.notify_all()
+        try:
+            # Wait for the splice to finish. A host socket that closes before a
+            # client arrives releases the session for the next reconnect.
+            conn.settimeout(.5)
+            while not session.done.is_set():
+                with session.cond:
+                    if session.host is not conn:
+                        session.done.wait(1)
+                        continue
+                try:
+                    if not conn.recv(1, socket.MSG_PEEK):
+                        break
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+        finally:
+            with session.cond:
+                if session.host is conn:
+                    session.host = None
+                session.done.set()
+                session.cond.notify_all()
+
+
+class ClientServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+class ControlServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def secure(path):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not path.exists():
+        path.write_text(os.urandom(32).hex() + '\n')
+        os.chmod(path, 0o600)
+    return path.read_text().strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(description='PRISM Connect self-hosted opaque relay')
+    parser.add_argument('--control-port', type=int, default=39473)
+    parser.add_argument('--port-range', default='39500-39599')
+    parser.add_argument('--secret-file', default=str(
+        Path(os.getenv('XDG_CONFIG_HOME', Path.home() / '.config')) / 'prism-relay' / 'secret'))
+    args = parser.parse_args()
+    try:
+        low, high = (int(x) for x in args.port_range.split('-', 1))
+        if not (1 <= low <= high <= 65535 and 1 <= args.control_port <= 65535):
+            raise ValueError
+    except ValueError:
+        print('Invalid port range', file=sys.stderr)
+        return 2
+    secret = secure(Path(args.secret_file))
+    if len(secret) < 16:
+        print('Relay secret must be at least 16 characters', file=sys.stderr)
+        return 2
+    relay = Relay(low, high, secret)
+    server = ControlServer(('0.0.0.0', args.control_port), ControlHandler)
+    server.relay = relay
+    print(f'PRISM relay control 0.0.0.0:{args.control_port} sessions {low}-{high}', file=sys.stderr)
+    print(f'Secret file: {args.secret_file}', file=sys.stderr)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

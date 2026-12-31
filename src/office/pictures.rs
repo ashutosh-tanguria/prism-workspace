@@ -54,6 +54,7 @@ pub(super) fn read(
             }
             layer["type"] = 5.into();
             layer["text"] = "".into();
+            layer["route"] = slides::connector_route(pic).unwrap_or(0).into();
             apply_line(pic, &mut layer);
             layers.push(layer);
             continue;
@@ -66,13 +67,21 @@ pub(super) fn read(
                 if layers.len() >= 64 {
                     return Err("Too many slide objects".into());
                 }
-                layer["text"] = "".into();
                 if shape == "line" {
                     layer["type"] = 5.into();
+                    layer["text"] = "".into();
+                    layer["route"] = slides::connector_route(pic).unwrap_or(0).into();
                     apply_line(pic, &mut layer);
                 } else {
                     layer["type"] = 6.into();
                     layer["shape"] = shape.into();
+                    let text = paragraphs(pic, 4096)?;
+                    if text.is_empty() {
+                        layer["text"] = "".into();
+                    } else {
+                        layer["text"] = text.into();
+                        excluded.insert(pic.id());
+                    }
                     if layer.get("fill").is_none()
                         && let Some(fill) = pic
                             .children()
@@ -123,7 +132,13 @@ pub(super) fn read(
         }
         layers.push(layer);
     }
-    slides::page_data(slide, Value::Array(layers), &excluded, frames)
+    let mut p = slides::page_data(slide, Value::Array(layers), &excluded, frames)?;
+    if p.get("slideBackground").is_none()
+        && let Some(bg) = templates.background(rels)
+    {
+        p["slideBackground"] = bg.into();
+    }
+    Ok(p)
 }
 
 fn solid_hex(n: Node) -> Option<String> {
@@ -163,12 +178,12 @@ fn apply_line(n: Node, layer: &mut Value) {
             layer["flipV"] = 1.into();
         }
     }
-    let arrow = n
-        .descendants()
-        .filter(|x| named(*x, "headEnd") || named(*x, "tailEnd"))
-        .any(|x| x.attribute("type").is_some_and(|v| v != "none" && !v.is_empty()));
-    if arrow {
+    let (start, end) = slides::arrows(n);
+    if end {
         layer["arrow"] = 1.into();
+    }
+    if start {
+        layer["arrowStart"] = 1.into();
     }
 }
 

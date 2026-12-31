@@ -21,13 +21,17 @@ static void color(cairo_t *c, const char *hex) {
     gdk_rgba_parse(&rgba, hex);
     gdk_cairo_set_source_rgba(c, &rgba);
 }
-static void font(PangoLayout *l, int face, double size, gboolean heavy) {
+static void font_style(PangoLayout *l, int face, double size, gboolean heavy, gboolean italic) {
     PangoFontDescription *f = pango_font_description_new();
     pango_font_description_set_family(f, fonts[face]);
     pango_font_description_set_absolute_size(f, size * PANGO_SCALE);
     pango_font_description_set_weight(f, heavy ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    pango_font_description_set_style(f, italic ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
     pango_layout_set_font_description(l, f);
     pango_font_description_free(f);
+}
+static void font(PangoLayout *l, int face, double size, gboolean heavy) {
+    font_style(l, face, size, heavy, FALSE);
 }
 #include "tables.h"
 static void typeset(cairo_t *c, const char *s, int face, double size, double x, double y, double width,
@@ -68,6 +72,13 @@ static char *rich(const char *s) {
 }
 #include "slides.h"
 #include "slide_import.h"
+static void slide_arrow(cairo_t *c, double x, double y, double angle, double width) {
+    double head = MAX(6., 4. * width);
+    for (int j = -1; j <= 1; j += 2) {
+        cairo_move_to(c, x, y);
+        cairo_line_to(c, x - head * cos(angle + j * .52), y - head * sin(angle + j * .52));
+    }
+}
 static void slide_line_draw(cairo_t *c, J *l, double x, double y, double w, double h) {
     double ax = integer(l, "flipH") ? x + w : x;
     double ay = integer(l, "flipV") ? y + h : y;
@@ -76,15 +87,26 @@ static void slide_line_draw(cairo_t *c, J *l, double x, double y, double w, doub
     double width = MAX(.25, field(l, "strokeWidth") ? val(l, "strokeWidth") : 1);
     cairo_set_line_width(c, width);
     cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(c, CAIRO_LINE_JOIN_ROUND);
+    int route = integer(l, "route");
+    double end_a = atan2(by - ay, bx - ax), start_a = atan2(ay - by, ax - bx);
     cairo_move_to(c, ax, ay);
-    cairo_line_to(c, bx, by);
-    if (integer(l, "arrow")) {
-        double a = atan2(by - ay, bx - ax), head = MAX(6., 4. * width);
-        for (int j = -1; j <= 1; j += 2) {
-            cairo_move_to(c, bx, by);
-            cairo_line_to(c, bx - head * cos(a + j * .52), by - head * sin(a + j * .52));
-        }
+    if (route == 1) {
+        // Elbow connectors turn once at the opposite corner.
+        cairo_line_to(c, bx, ay);
+        cairo_line_to(c, bx, by);
+        end_a = atan2(by - ay, 0);
+        start_a = atan2(0, ax - bx);
+    } else if (route == 2) {
+        double mx = (ax + bx) / 2;
+        cairo_curve_to(c, mx, ay, mx, by, bx, by);
+        end_a = atan2(0, bx - mx);
+        start_a = atan2(0, ax - mx);
+    } else {
+        cairo_line_to(c, bx, by);
     }
+    if (integer(l, "arrow")) slide_arrow(c, bx, by, end_a, width);
+    if (integer(l, "arrowStart")) slide_arrow(c, ax, ay, start_a, width);
     cairo_stroke(c);
 }
 static gboolean slide_poly_path(cairo_t *c, J *l, double x, double y, double w, double h) {
@@ -102,7 +124,29 @@ static gboolean slide_poly_path(cairo_t *c, J *l, double x, double y, double w, 
     }
 #define SP(u, v) cairo_line_to(c, x + (u) * w, y + (v) * h)
 #define SM(u, v) cairo_move_to(c, x + (u) * w, y + (v) * h)
-    if (!strcmp(s, "triangle")) { SM(.5, 0); SP(1, 1); SP(0, 1); }
+    if (!strcmp(s, "rect")) { SM(0, 0); SP(1, 0); SP(1, 1); SP(0, 1); }
+    else if (!strcmp(s, "triangle")) { SM(.5, 0); SP(1, 1); SP(0, 1); }
+    else if (!strcmp(s, "rtTriangle")) { SM(0, 0); SP(0, 1); SP(1, 1); }
+    else if (!strcmp(s, "can")) {
+        double rx = w / 2, ry = MIN(h * .09, h / 2);
+        cairo_new_sub_path(c);
+        cairo_move_to(c, x, y + ry);
+        cairo_save(c);
+        cairo_translate(c, x + rx, y + ry);
+        cairo_scale(c, rx, ry);
+        cairo_arc(c, 0, 0, 1, G_PI, 2 * G_PI);
+        cairo_restore(c);
+        cairo_line_to(c, x + w, y + h - ry);
+        cairo_save(c);
+        cairo_translate(c, x + rx, y + h - ry);
+        cairo_scale(c, rx, ry);
+        cairo_arc(c, 0, 0, 1, 0, G_PI);
+        cairo_restore(c);
+    }
+    else if (!strcmp(s, "document")) {
+        SM(0, 0); SP(1, 0); SP(1, .82);
+        cairo_curve_to(c, x + .75 * w, y + h * 1.02, x + .25 * w, y + h * .68, x, y + h * .9);
+    }
     else if (!strcmp(s, "diamond")) { SM(.5, 0); SP(1, .5); SP(.5, 1); SP(0, .5); }
     else if (!strcmp(s, "parallelogram")) { SM(.25, 0); SP(1, 0); SP(.75, 1); SP(0, 1); }
     else if (!strcmp(s, "trapezoid")) { SM(.25, 0); SP(.75, 0); SP(1, 1); SP(0, 1); }
@@ -196,6 +240,8 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
                     cairo_new_path(c);
                 }
             }
+            if (str(l, "text") && *str(l, "text"))
+                slide_label(c, p, l, str(l, "text"), x + 6, y + 4, MAX(0, w - 12), MAX(0, h - 8), FALSE);
             break;
         }
         cairo_restore(c);

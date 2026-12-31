@@ -50,16 +50,21 @@ pub(super) fn shape_preset(n: Node) -> Option<&'static str> {
         .find(|x| named(*x, "prstGeom"))
         .and_then(|x| x.attribute("prst"))?;
     Some(match prst {
-        "roundRect" => "roundRect",
-        "triangle" | "rtTriangle" => "triangle",
-        "diamond" => "diamond",
-        "parallelogram" => "parallelogram",
+        "rect" | "flowChartProcess" => "rect",
+        "ellipse" | "flowChartConnector" => "ellipse",
+        "roundRect" | "flowChartTerminator" | "flowChartAlternateProcess" => "roundRect",
+        "triangle" => "triangle",
+        "rtTriangle" => "rtTriangle",
+        "diamond" | "flowChartDecision" => "diamond",
+        "parallelogram" | "flowChartInputOutput" => "parallelogram",
         "trapezoid" => "trapezoid",
         "pentagon" => "pentagon",
-        "hexagon" => "hexagon",
+        "hexagon" | "flowChartPreparation" => "hexagon",
         "octagon" => "octagon",
         "star5" => "star5",
-        "plus" => "plus",
+        "plus" | "flowChartCross" => "plus",
+        "can" | "flowChartMagneticDisk" => "can",
+        "flowChartDocument" => "document",
         "rightArrow" => "rightArrow",
         "leftArrow" => "leftArrow",
         "upArrow" => "upArrow",
@@ -67,9 +72,37 @@ pub(super) fn shape_preset(n: Node) -> Option<&'static str> {
         "chevron" => "chevron",
         "homePlate" => "homePlate",
         "line" | "straightConnector1" | "bentConnector2" | "bentConnector3"
-        | "curvedConnector2" | "curvedConnector3" => "line",
+        | "bentConnector4" | "bentConnector5" | "curvedConnector2" | "curvedConnector3"
+        | "curvedConnector4" | "curvedConnector5" => "line",
         _ => return None,
     })
+}
+// 0 straight, 1 elbow, 2 curved. Kept separate from the visual preset name.
+pub(super) fn connector_route(n: Node) -> Option<u8> {
+    let prst = n
+        .descendants()
+        .find(|x| named(*x, "prstGeom"))
+        .and_then(|x| x.attribute("prst"))?;
+    Some(match prst {
+        "line" | "straightConnector1" => 0,
+        "bentConnector2" | "bentConnector3" | "bentConnector4" | "bentConnector5" => 1,
+        "curvedConnector2" | "curvedConnector3" | "curvedConnector4" | "curvedConnector5" => 2,
+        _ => return None,
+    })
+}
+// OOXML headEnd marks the start of a line, tailEnd marks the end.
+pub(super) fn arrows(n: Node) -> (bool, bool) {
+    let mut start = false;
+    let mut end = false;
+    for x in n.descendants() {
+        if named(x, "headEnd") && x.attribute("type").is_some_and(|v| v != "none" && !v.is_empty()) {
+            start = true;
+        }
+        if named(x, "tailEnd") && x.attribute("type").is_some_and(|v| v != "none" && !v.is_empty()) {
+            end = true;
+        }
+    }
+    (start, end)
 }
 pub(super) fn shape_type(n: Node) -> Option<u8> {
     if !named(n, "sp") || n.descendants().any(|x| named(x, "ph")) {
@@ -95,7 +128,12 @@ pub(super) fn shape_type(n: Node) -> Option<u8> {
     {
         Some(2)
     } else if has_text {
-        Some(2)
+        // Known autoshapes keep their geometry and carry the label on top.
+        if shape_preset(n).is_some() {
+            None
+        } else {
+            Some(2)
+        }
     } else {
         match shape {
             Some("rect") => Some(0),
@@ -324,8 +362,9 @@ pub(super) fn content(p: &Value, layout: usize) -> Result<(String, String, Strin
         .xml(p)?;
         Ok(())
     };
+    let body_size = (h * 0.0389).clamp(12., 40.);
     if mode == 0 {
-        add(2, raw, [0.05, 0.08, 0.90, 0.84], 21., false, false)?;
+        add(2, raw, [0.05, 0.08, 0.90, 0.84], body_size, false, false)?;
     } else {
         let mut parts = raw.splitn(2, '\n');
         let title = parts.next().unwrap_or("");
@@ -334,9 +373,9 @@ pub(super) fn content(p: &Value, layout: usize) -> Result<(String, String, Strin
             2 => ([0.07, 0.08, 0.86, 0.20], [0.07, 0.31, 0.86, 0.60]),
             _ => ([0.06, 0.16, 0.38, 0.68], [0.52, 0.16, 0.42, 0.68]),
         };
-        add(2, title, a, w.min(h) * 0.083, true, mode == 1)?;
+        add(2, title, a, (w.min(h) * 0.083).min(96.), true, mode == 1)?;
         if let Some(body) = parts.next() {
-            add(3, body, b, 21., false, mode == 1)?;
+            add(3, body, b, body_size, false, mode == 1)?;
         }
     }
     Ok((
@@ -356,6 +395,117 @@ fn slide_text(node: Node, out: &mut String, depth: usize) -> Result<()> {
         return Err("Slide paragraph exceeds native limit".into());
     }
     let tag = node.tag_name().name();
+    let child = |key: &str| node.children().find(|x| named(*x, key));
+    match tag {
+        "nary" => {
+            let chr = node
+                .children()
+                .find(|x| named(*x, "naryPr"))
+                .and_then(|p| p.attribute("chr"))
+                .map(|c| match c {
+                    "∫" => "∫",
+                    "∏" => "∏",
+                    "∮" => "∮",
+                    "⋃" => "⋃",
+                    "⋂" => "⋂",
+                    _ => "∑",
+                })
+                .unwrap_or("∑");
+            out.push_str(chr);
+            for (key, mark) in [("sub", "_("), ("sup", "^(")] {
+                if let Some(c) = child(key) {
+                    out.push_str(mark);
+                    slide_text(c, out, depth + 1)?;
+                    out.push(')');
+                }
+            }
+            if let Some(e) = child("e") {
+                out.push_str(" (");
+                slide_text(e, out, depth + 1)?;
+                out.push(')');
+            }
+            return Ok(());
+        }
+        "d" => {
+            let prst = child("dPr");
+            let beg = prst.and_then(|p| p.attribute("begChr")).unwrap_or("(");
+            let end = prst.and_then(|p| p.attribute("endChr")).unwrap_or(")");
+            out.push_str(beg);
+            for c in node.children().filter(Node::is_element) {
+                if named(c, "e") {
+                    slide_text(c, out, depth + 1)?;
+                }
+            }
+            out.push_str(end);
+            return Ok(());
+        }
+        "func" => {
+            if let Some(name) = child("fName") {
+                slide_text(name, out, depth + 1)?;
+            }
+            if let Some(e) = child("e") {
+                out.push('(');
+                slide_text(e, out, depth + 1)?;
+                out.push(')');
+            }
+            return Ok(());
+        }
+        "acc" => {
+            if let Some(chr) = child("accPr").and_then(|p| p.attribute("chr")) {
+                out.push_str(chr);
+            }
+            if let Some(e) = child("e") {
+                out.push('(');
+                slide_text(e, out, depth + 1)?;
+                out.push(')');
+            }
+            return Ok(());
+        }
+        "bar" => out.push('‾'),
+        "limLow" | "limUpp" => {
+            if let Some(e) = child("e") {
+                slide_text(e, out, depth + 1)?;
+            }
+            if let Some(lim) = child("lim") {
+                out.push_str(if tag == "limLow" { "_(" } else { "^(" });
+                slide_text(lim, out, depth + 1)?;
+                out.push(')');
+            }
+            return Ok(());
+        }
+        "eqArr" => {
+            let mut first = true;
+            for c in node.children().filter(Node::is_element) {
+                if named(c, "e") {
+                    if !first {
+                        out.push_str(" ; ");
+                    }
+                    first = false;
+                    slide_text(c, out, depth + 1)?;
+                }
+            }
+            return Ok(());
+        }
+        "m" => {
+            let mut first = true;
+            for row in node.children().filter(|c| named(*c, "mr")) {
+                if !first {
+                    out.push_str(" ; ");
+                }
+                first = false;
+                let mut cell = true;
+                for c in row.children().filter(|c| named(*c, "e")) {
+                    if !cell {
+                        out.push_str(", ");
+                    }
+                    cell = false;
+                    slide_text(c, out, depth + 1)?;
+                }
+            }
+            return Ok(());
+        }
+        _ => {}
+    }
     let (open, close) = match tag {
         "t" => (node.text().unwrap_or(""), ""),
         "br" => ("\n", ""),
@@ -365,7 +515,7 @@ fn slide_text(node: Node, out: &mut String, depth: usize) -> Result<()> {
         "sup" => ("^(", ")"),
         "sub" => ("_(", ")"),
         "rad" => ("√(", ")"),
-        "deg" | "rPr" | "pPr" => return Ok(()),
+        "deg" | "rPr" | "pPr" | "dPr" | "accPr" | "naryPr" => return Ok(()),
         _ => ("", ""),
     };
     out.push_str(open);

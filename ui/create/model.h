@@ -79,6 +79,11 @@ static gboolean valid_project(J *root) {
                 (field(l, "flipH") && !ordinal(l, "flipH", 1)) ||
                 (field(l, "flipV") && !ordinal(l, "flipV", 1)) ||
                 (field(l, "arrow") && !ordinal(l, "arrow", 1)) ||
+                (field(l, "arrowStart") && !ordinal(l, "arrowStart", 1)) ||
+                (field(l, "route") && !ordinal(l, "route", 2)) ||
+                (field(l, "italic") && !ordinal(l, "italic", 1)) ||
+                (field(l, "bold") && !ordinal(l, "bold", 1)) ||
+                (field(l, "align") && !ordinal(l, "align", 2)) ||
                 (field(l, "entrance") && !ordinal(l, "entrance", 2)) ||
                 (field(l, "delayMs") && !ordinal(l, "delayMs", 5000)) ||
                 (field(l, "durationMs") && (!ordinal(l, "durationMs", 3000) || integer(l, "durationMs") < 50)))

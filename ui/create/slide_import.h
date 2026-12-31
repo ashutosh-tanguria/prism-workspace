@@ -22,7 +22,8 @@ static void slide_label(cairo_t *c, J *page, J *frame, const char *text,
     double size = field(frame, "size") ? CLAMP(val(frame, "size"), 4., 180.) : 16;
     int h;
     for (;;) {
-        font(l, integer(page, "font"), size, header || integer(frame, "bold"));
+        font_style(l, integer(page, "font"), size, header || integer(frame, "bold"),
+                   integer(frame, "italic"));
         pango_layout_get_pixel_size(l, NULL, &h);
         if (h <= height || size <= 7) break;
         size = MAX(7, size * .9);

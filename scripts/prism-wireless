@@ -16,6 +16,7 @@ import socket
 import socketserver
 import sqlite3
 import ssl
+import struct
 import subprocess
 import sys
 import shutil
@@ -242,6 +243,125 @@ class Peer(socketserver.StreamRequestHandler):
                     self.send(True)
 
 
+def serve_channel(server, channel, address):
+    handler = Peer.__new__(Peer)
+    handler.request = channel
+    handler.client_address = address
+    handler.server = server
+    handler.setup()
+    try:
+        handler.handle()
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+        pass
+    finally:
+        handler.finish()
+
+
+def stun_public(stun):
+    """Query a configured STUN server for the IPv4 mapped address:port (RFC 5389)."""
+    host, _, port = stun.rpartition(':')
+    if not host or not port.isdigit() or not 1 <= int(port) <= 65535:
+        return None
+    txid = secrets.token_bytes(12)
+    cookie = 0x2112A442
+    request = struct.pack('>HHI', 0x0001, 0, cookie) + txid
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.settimeout(2)
+        for _ in range(2):
+            try:
+                udp.sendto(request, (host, int(port)))
+                data, _addr = udp.recvfrom(512)
+            except OSError:
+                continue
+            if len(data) < 20 or struct.unpack('>H', data[:2])[0] != 0x0101:
+                continue
+            if struct.unpack('>I', data[4:8])[0] != cookie or data[8:20] != txid:
+                continue
+            attrs = data[20:20 + struct.unpack('>H', data[2:4])[0]]
+            offset = 0
+            while offset + 4 <= len(attrs):
+                kind, size = struct.unpack('>HH', attrs[offset:offset + 4])
+                value = attrs[offset + 4:offset + 4 + size]
+                offset += 4 + ((size + 3) // 4) * 4
+                if kind not in (0x0001, 0x0020) or len(value) < 8 or value[1] != 1:
+                    continue
+                port_word = struct.unpack('>H', value[2:4])[0]
+                ip = value[4:8]
+                if kind == 0x0020:
+                    port_word ^= cookie >> 16
+                    ip = bytes(a ^ b for a, b in zip(ip, struct.pack('>I', cookie)))
+                address = socket.inet_ntoa(ip)
+                if not ipaddress.ip_address(address).is_unspecified:
+                    return f'{address}:{port_word}'
+    return None
+
+
+def start_stun(server, stun):
+    def run():
+        while not getattr(server, 'stop', False):
+            mapped = stun_public(stun)
+            if mapped:
+                server.stun_candidate = mapped
+                server.stun_ready.set()
+            time.sleep(15)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def relay_connect(endpoint, secret):
+    host, _, port = endpoint.rpartition(':')
+    check(host and port.isdigit() and 1 <= int(port) <= 65535)
+    sock = socket.create_connection((host, int(port)), 5)
+    try:
+        session = hashlib.sha256(b'prism-relay-session:' + secret.encode()).hexdigest()[:32]
+        mac = hmac.new(secret.encode(), ('relay:' + session).encode(), hashlib.sha256).hexdigest()
+        sock.sendall(f'PRISM-RELAY 1 {session} {mac}\n'.encode())
+        line = b''
+        while len(line) < 32:
+            b = sock.recv(1)
+            if not b:
+                raise ValueError('Relay closed')
+            if b == b'\n':
+                break
+            line += b
+        reply = line.decode('ascii', 'replace').strip()
+        if reply.startswith('PORT '):
+            public = int(reply[5:])
+            check(1 <= public <= 65535)
+            return sock, host, public
+        raise ValueError('Relay unavailable')
+    except Exception:
+        sock.close()
+        raise
+
+
+def start_relay(server, endpoint, secret):
+    def run():
+        delay = 2
+        while not getattr(server, 'stop', False):
+            sock = None
+            try:
+                sock, host, public = relay_connect(endpoint, secret)
+                server.relay_candidate = f'{host}:{public}'
+                server.relay_ready.set()
+                sock.settimeout(30)
+                channel = server.tls.wrap_socket(sock, server_side=True)
+                sock = None
+                try:
+                    serve_channel(server, channel, (host, public))
+                finally:
+                    channel.close()
+                delay = 2
+            except (OSError, ValueError, ssl.SSLError, sqlite3.Error):
+                if sock:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+                time.sleep(delay)
+                delay = min(30, delay * 2)
+    threading.Thread(target=run, daemon=True).start()
+
+
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -272,6 +392,11 @@ def serve(root):
                         '-nodes','-days','3650','-subj','/CN=PRISM','-keyout',key,'-out',cert],check=True)
     server = Server(('',PORT),Peer)
     server.root = root
+    server.stop = False
+    server.relay_candidate = None
+    server.relay_ready = threading.Event()
+    server.stun_candidate = None
+    server.stun_ready = threading.Event()
     server.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server.tls.minimum_version = ssl.TLSVersion.TLSv1_2
     server.tls.load_cert_chain(cert,key)
@@ -440,7 +565,12 @@ def main():
             for name in ('key.pem','cert.pem'):
                 (STATE/name).unlink(missing_ok=True)
             return
-        root,relay = json.loads(config.read_text())
+        saved = json.loads(config.read_text())
+        if isinstance(saved, list):
+            root, relay = saved[0], saved[1]
+            extras = saved[2] if len(saved) > 2 and isinstance(saved[2], dict) else {}
+        else:
+            root, relay, extras = saved['root'], saved.get('forwards',''), saved
         root = Path(root)
     else:
         if daemon:
@@ -450,23 +580,54 @@ def main():
         relay = dialog('--entry','--text=Optional encrypted TCP forwards (host:port, comma separated). Leave blank for direct only.')
         check(not relay or (len(relay) <= 240 and all(re.fullmatch(r'[a-zA-Z0-9.-]+:[0-9]{1,5}', x)
                                             for x in relay.split(','))))
+        stun = dialog('--entry','--text=Optional STUN server (host:port) to discover a public direct endpoint. Leave blank to skip.').strip()
+        check(not stun or (len(stun) <= 80 and re.fullmatch(r'[a-zA-Z0-9.-]+:[0-9]{1,5}', stun)))
+        relay_server = dialog('--entry','--text=Optional self-hosted PRISM relay control (host:port). Leave blank to skip.').strip()
+        check(not relay_server or (len(relay_server) <= 80 and re.fullmatch(r'[a-zA-Z0-9.-]+:[0-9]{1,5}', relay_server)))
+        relay_secret = ''
+        if relay_server:
+            relay_secret = dialog('--password','--title=PRISM Wireless').strip()
+            check(16 <= len(relay_secret) <= 256)
         dialog('--question','--no-markup','--text=Allow Pocket to read and write visible files and reading layers in '+str(root)+'?')
-        config.write_text(json.dumps([str(root),relay]))
+        extras = {'stun': stun, 'relay': relay_server, 'relay_secret': relay_secret}
+        config.write_text(json.dumps({'root': str(root), 'forwards': relay, **extras}))
     check(root.is_dir())
+    stun = extras.get('stun','') if isinstance(extras.get('stun',''), str) else ''
+    relay_server = extras.get('relay','') if isinstance(extras.get('relay',''), str) else ''
+    relay_secret = extras.get('relay_secret','') if isinstance(extras.get('relay_secret',''), str) else ''
     server = serve(root)
+    if stun:
+        start_stun(server, stun)
+    if relay_server and relay_secret:
+        start_relay(server, relay_server, relay_secret)
     if daemon:
         server.expiry = 0
         while trust.exists() and config.exists():
             time.sleep(2)
+        server.stop = True
         return
     with tempfile.TemporaryDirectory() as tmp:
         if not trust.exists():
             host = local_host()
-            code = '|'.join(['PS3',host,server.pin,server.invite,relay])
+            candidates = []
+            if stun:
+                server.stun_ready.wait(3)
+                mapped = server.stun_candidate
+                if mapped and mapped != f'{host}:{PORT}':
+                    candidates.append(mapped)
+            if relay_server and relay_secret:
+                server.relay_ready.wait(8)
+                if server.relay_candidate:
+                    candidates.append(server.relay_candidate)
+            candidates.extend(x.strip() for x in relay.split(',') if x.strip())
+            candidates = list(dict.fromkeys(candidates))
+            code = '|'.join(['PS3',host,server.pin,server.invite,','.join(candidates)])
+            check(len(code) <= 1024)
             image = Path(tmp)/'pair.pgm'
             qr(code,image)
             pairing_window(code,image,trust)
             if not trust.exists():
+                server.stop = True
                 return
         dialog('--info','--no-markup','--text=Wireless sync active for '+str(root)+'\nClose to disconnect. Restart PRISM Sync to revoke trust.')
 

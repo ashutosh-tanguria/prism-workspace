@@ -32,6 +32,29 @@ private fun Part.plain(): String = when(tag) {
     "sup" -> "^("+children.joinToString("") { it.plain() }+")"
     "sub" -> "_("+children.joinToString("") { it.plain() }+")"
     "rad" -> "√("+this["e"]?.plain().orEmpty()+")"
+    "nary" -> {
+        val chr = this["naryPr"]?.attrs?.get("chr")?.let {
+            when(it) { "∫" -> "∫"; "∏" -> "∏"; "∮" -> "∮"; "⋃" -> "⋃"; "⋂" -> "⋂"; else -> "∑" }
+        } ?: "∑"
+        chr + (this["sub"]?.let { "_(" + it.plain() + ")" }.orEmpty()) +
+            (this["sup"]?.let { "^(" + it.plain() + ")" }.orEmpty()) +
+            (this["e"]?.let { " (" + it.plain() + ")" }.orEmpty())
+    }
+    "d" -> {
+        val prst = this["dPr"]
+        val beg = prst?.attrs?.get("begChr") ?: "("
+        val end = prst?.attrs?.get("endChr") ?: ")"
+        beg + children.filter { it.tag=="e" }.joinToString("") { it.plain() } + end
+    }
+    "func" -> (this["fName"]?.plain().orEmpty()) + (this["e"]?.let { "(" + it.plain() + ")" }.orEmpty())
+    "acc" -> (this["accPr"]?.attrs?.get("chr").orEmpty()) + (this["e"]?.let { "(" + it.plain() + ")" }.orEmpty())
+    "bar" -> "‾" + (this["e"]?.let { "(" + it.plain() + ")" }.orEmpty())
+    "limLow" -> (this["e"]?.plain().orEmpty()) + (this["lim"]?.let { "_(" + it.plain() + ")" }.orEmpty())
+    "limUpp" -> (this["e"]?.plain().orEmpty()) + (this["lim"]?.let { "^(" + it.plain() + ")" }.orEmpty())
+    "eqArr" -> children.filter { it.tag=="e" }.joinToString(" ; ") { it.plain() }
+    "m" -> children.filter { it.tag=="mr" }.joinToString(" ; ") { row ->
+        row.children.filter { it.tag=="e" }.joinToString(", ") { it.plain() }
+    }
     else -> children.joinToString("") { it.plain() }
 }
 
@@ -99,7 +122,20 @@ private fun slidePath(prst: String, r: RectF): Path? {
     fun m(u: Float, v: Float) = path.moveTo(x + u * w, y + v * h)
     fun l(u: Float, v: Float) = path.lineTo(x + u * w, y + v * h)
     when (prst) {
+        "rect" -> { m(0f, 0f); l(1f, 0f); l(1f, 1f); l(0f, 1f) }
         "triangle" -> { m(.5f, 0f); l(1f, 1f); l(0f, 1f) }
+        "rtTriangle" -> { m(0f, 0f); l(0f, 1f); l(1f, 1f) }
+        "can" -> {
+            val ry = minOf(h * .09f, h / 2)
+            path.moveTo(x, y + ry)
+            path.arcTo(RectF(x, y, x + w, y + 2 * ry), 180f, 180f, false)
+            path.lineTo(x + w, y + h - ry)
+            path.arcTo(RectF(x, y + h - 2 * ry, x + w, y + h), 0f, 180f, false)
+        }
+        "document" -> {
+            m(0f, 0f); l(1f, 0f); l(1f, .82f)
+            path.cubicTo(x + .75f * w, y + h * 1.02f, x + .25f * w, y + .68f * h, x, y + .9f * h)
+        }
         "diamond" -> { m(.5f, 0f); l(1f, .5f); l(.5f, 1f); l(0f, .5f) }
         "parallelogram" -> { m(.25f, 0f); l(1f, 0f); l(.75f, 1f); l(0f, 1f) }
         "trapezoid" -> { m(.25f, 0f); l(.75f, 0f); l(1f, 1f); l(0f, 1f) }
@@ -238,12 +274,13 @@ internal class SlideDeck(input: InputStream) : Deck {
             val h = extent?.number("cy")?.times(sy) ?: bitmap.height - top
             if (!left.isFinite() || !top.isFinite() || w !in 0f..pixels * 4f || h !in 0f..pixels * 4f) continue
             val geom = style?.get("prstGeom")?.attrs?.get("prst")
-            if (shape.tag=="cxnSp" || geom=="line") {
+            if (shape.tag=="cxnSp" || geom=="line" || geom?.contains("Connector")==true) {
                 val line = style?.get("ln")
                 val sw = ((line?.number("w") ?: 0f)*scale).coerceIn(1.5f,48f)
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     strokeWidth = sw
                     strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
                     color = line?.fill() ?: Color.DKGRAY
                 }
                 val fh = transform?.attrs?.get("flipH") in listOf("1", "true")
@@ -252,20 +289,41 @@ internal class SlideDeck(input: InputStream) : Deck {
                 val ay = if (fv) top+h else top
                 val bx = if (fh) left else left+w
                 val by = if (fv) top else top+h
-                canvas.drawLine(ax, ay, bx, by, stroke)
-                val arrow = line?.children?.any {
-                    (it.tag == "headEnd" || it.tag == "tailEnd") &&
-                        !it.attrs["type"].isNullOrEmpty() && it.attrs["type"] != "none"
-                } == true
-                if (arrow) {
-                    val angle = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble())
-                    val head = maxOf(6f*scale, 4f*sw)
-                    for (j in intArrayOf(-1, 1)) {
-                        canvas.drawLine(bx, by,
-                            bx - head * cos(angle + j * .52).toFloat(),
-                            by - head * sin(angle + j * .52).toFloat(), stroke)
-                    }
+                val route = when {
+                    geom?.startsWith("bent")==true -> 1
+                    geom?.startsWith("curved")==true -> 2
+                    else -> 0
                 }
+                var endA = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble())
+                var startA = kotlin.math.atan2((ay - by).toDouble(), (ax - bx).toDouble())
+                val path = Path()
+                path.moveTo(ax, ay)
+                when (route) {
+                    1 -> {
+                        path.lineTo(bx, ay); path.lineTo(bx, by)
+                        endA = kotlin.math.atan2((by - ay).toDouble(), 0.0)
+                        startA = kotlin.math.atan2(0.0, (ax - bx).toDouble())
+                    }
+                    2 -> {
+                        val mx = (ax + bx) / 2
+                        path.cubicTo(mx, ay, mx, by, bx, by)
+                        endA = kotlin.math.atan2(0.0, (bx - mx).toDouble())
+                        startA = kotlin.math.atan2(0.0, (ax - mx).toDouble())
+                    }
+                    else -> path.lineTo(bx, by)
+                }
+                canvas.drawPath(path, stroke)
+                fun arrow(px: Float, py: Float, angle: Double) {
+                    val head = maxOf(6f*scale, 4f*sw)
+                    for (j in intArrayOf(-1, 1)) canvas.drawLine(px, py,
+                        px - head * cos(angle + j * .52).toFloat(),
+                        py - head * sin(angle + j * .52).toFloat(), stroke)
+                }
+                val has = { tag: String -> line?.children?.any {
+                    it.tag == tag && !it.attrs["type"].isNullOrEmpty() && it.attrs["type"] != "none"
+                } == true }
+                if (has("tailEnd")) arrow(bx, by, endA)
+                if (has("headEnd")) arrow(ax, ay, startA)
                 continue
             }
             if (w<1 || h<1) continue
@@ -332,7 +390,8 @@ internal class SlideDeck(input: InputStream) : Deck {
                 val size = props?.number("sz")?.takeIf { it > 0 } ?: if (title) 3400f else 2000f
                 val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     textSize = (size * 127f * scale).coerceIn(5f, pixels * .25f)
-                    isFakeBoldText = props?.attrs?.get("b") == "1" || title
+                    isFakeBoldText = props?.attrs?.get("b") in listOf("1", "true") || title
+                    textSkewX = if (props?.attrs?.get("i") in listOf("1", "true")) -.2f else 0f
                     color = props?.fill() ?: if (Color.luminance(style?.fill() ?: bg) < .35f) Color.WHITE else Color.BLACK
                 }
                 val align = when (p["pPr"]?.attrs?.get("algn")) {

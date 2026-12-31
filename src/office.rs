@@ -130,6 +130,12 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     if file.metadata()?.len() > 32 << 20 {
         return Err("32 MiB Office input limit".into());
     }
+    let mut probe = file.try_clone()?;
+    let mut magic = [0u8; 8];
+    let read = std::io::Read::read(&mut probe, &mut magic)?;
+    if read == 8 && magic == [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1] {
+        return legacy_ppt::import(input, output);
+    }
     let mut pkg = Package {
         zip: ZipArchive::new(file)?,
         left: 32 << 20,
@@ -276,6 +282,7 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     File::create(output)?.write_all(&serde_json::to_vec(&project)?)?;
     Ok(())
 }
+mod legacy_ppt;
 mod pictures;
 mod slide_layout;
 mod slide_table;

@@ -6,6 +6,8 @@ use super::*;
 pub(super) struct Templates {
     layouts: HashMap<String, HashMap<u32, Placeholder>>,
     masters: HashMap<String, HashMap<String, [f64; 4]>>,
+    master_backgrounds: HashMap<String, String>,
+    backgrounds: HashMap<String, String>,
 }
 struct Placeholder {
     kind: String,
@@ -67,6 +69,7 @@ impl Templates {
         }
         let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
         let mut master = None;
+        let mut master_path = None;
         if pkg
             .zip
             .index_for_name(&format!("{dir}/_rels/{file}.rels"))
@@ -74,6 +77,7 @@ impl Templates {
         {
             let links = pkg.links(path)?;
             if let Some(m) = related(&links, "slideMaster") {
+                master_path = Some(m.to_owned());
                 if !self.masters.contains_key(m) {
                     let data = pkg.part(m)?;
                     let xml = xml(&data)?;
@@ -82,6 +86,9 @@ impl Templates {
                         if let (Some((_, kind)), Some(rect)) = (ph(sp), transform(sp)) {
                             boxes.insert(kind.to_owned(), rect);
                         }
+                    }
+                    if let Some(bg) = background(xml.root_element()) {
+                        self.master_backgrounds.insert(m.to_owned(), bg);
                     }
                     self.masters.insert(m.to_owned(), boxes);
                 }
@@ -105,8 +112,18 @@ impl Templates {
                 );
             }
         }
+        if let Some(bg) = background(xml.root_element())
+            .or_else(|| master_path.and_then(|m| self.master_backgrounds.get(&m).cloned()))
+        {
+            self.backgrounds.insert(path.to_owned(), bg);
+        }
         self.layouts.insert(path.to_owned(), boxes);
         Ok(())
+    }
+    pub(super) fn background(&self, rels: &Links) -> Option<String> {
+        self.backgrounds
+            .get(related(rels, "slideLayout")?)
+            .cloned()
     }
     pub(super) fn frame(&self, rels: &Links, sp: Node, sx: f64, sy: f64) -> Option<Value> {
         let placeholder = ph(sp);
@@ -150,6 +167,9 @@ impl Templates {
                 }
                 if let Some(v) = r.attribute("b") {
                     bold = matches!(v, "1" | "true");
+                }
+                if let Some(v) = r.attribute("i") {
+                    frame["italic"] = u8::from(matches!(v, "1" | "true")).into();
                 }
                 if let Some(color) = solid(r) {
                     frame["ink"] = color.into();
