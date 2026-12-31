@@ -1,3 +1,4 @@
+#include <cairo-svg.h>
 #include "model.h"
 #include "pictures.h"
 #include "inline.h"
@@ -282,7 +283,7 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
     cairo_save(c);
     cairo_rectangle(c, 0, 0, w, h);
     cairo_clip(c);
-    color(c, kind == SLIDES ? slide_color(p, "slideBackground", fills[paper]) : fills[paper]);
+    color(c,slide_color(p,"slideBackground",fills[paper]));
     cairo_paint(c);
     if (paper >= 5) {
         cairo_set_source_rgba(c, .23, .34, .52, .16);
@@ -419,6 +420,25 @@ static void preview_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, v
         s->part = cursor.physical;
         page_layout(c, s->root, s->index, s->part, s->selected, &cursor);
     }
+    int step=integer(s->p,"gridStep");
+    if (step>0 && !s->present && !s->d->s->zen) {
+        cairo_save(c);
+        cairo_set_line_width(c,1/s->scale);
+        for (int axis=0;axis<2;axis++) {
+            for (int pos=step;pos<(axis?h:w);pos+=step) {
+                cairo_set_source_rgba(c,.32,.52,.85,.28);
+                cairo_move_to(c,axis?0:pos,axis?pos:0);
+                cairo_line_to(c,axis?w:pos,axis?pos:h);
+                cairo_stroke(c);
+                if (pos%(step*MAX(1,(int)ceil(50./step)))==0) {
+                    S(value)=F("%d",pos);
+                    cairo_set_source_rgba(c,.25,.48,.8,.98);
+                    typeset(c,value,0,10,axis?2:pos+1,axis?pos:1,42,FALSE);
+                }
+            }
+        }
+        cairo_restore(c);
+    }
     s->follow_cursor = FALSE;
     if (s->part >= s->parts) {
         s->part = s->parts - 1;
@@ -444,7 +464,16 @@ static gboolean author_export(J *root, int index, int type, const char *path) {
     J *page=at(field(root,"pages"),index);
     int w=page_dimension(root,page,0), h=page_dimension(root,page,1);
     gboolean ok = TRUE;
-    if (type <= 1) {
+    if (type==8) {
+        cairo_surface_t *surface=cairo_svg_surface_create_for_stream(send_bytes,&sink,w,h);
+        cairo_t *cr=cairo_create(surface);
+        draw_page(cr,root,index,0,-1);
+        ok=cairo_status(cr)==CAIRO_STATUS_SUCCESS;
+        cairo_destroy(cr);
+        cairo_surface_finish(surface);
+        ok=ok && cairo_surface_status(surface)==CAIRO_STATUS_SUCCESS;
+        cairo_surface_destroy(surface);
+    } else if (type <= 1) {
         cairo_surface_t *surface = type ? cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w * 2, h * 2)
                                         : cairo_pdf_surface_create_for_stream(send_bytes, &sink, w, h);
         cairo_t *c = cairo_create(surface);

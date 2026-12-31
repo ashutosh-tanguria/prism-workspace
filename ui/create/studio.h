@@ -176,8 +176,10 @@ static void option(W *w, GParamSpec *p, Studio *s) {
             json_object_object_del(s->p,"inset");
         } else setj(s->root, "layout", jd(n));
     }
-    else
+    else {
+        if (w==s->paper) json_object_object_del(s->p,"slideBackground");
         setj(s->p, w == s->paper ? "paper" : "font", jd(n));
+    }
     s->part = 0;
     studio_save(s);
 }
@@ -273,6 +275,10 @@ static void page_command(W *w, Studio *s) {
         }
         J *p = EQ(cmd, "Duplicate") ? json_tokener_parse(encode(s->p))
                                     : new_page("", integer(s->p, "paper"));
+        if (EQ(cmd,"New page") && (s->kind==ART || s->kind==DOCUMENT)) {
+            const char *keys[]={"pageWidth","pageHeight","inset","margin","gridStep","slideBackground"};
+            for (int i=0;i<6;i++) if (field(s->p,keys[i])) setj(p,keys[i],json_object_get(field(s->p,keys[i])));
+        }
         if (s->kind == SHEET) {
             char title[32];
             int suffix = n + 1;
@@ -336,6 +342,7 @@ static void export_click(W *w, Studio *s) {
         return;
     }
     guint office_index = s->kind == SHEET ? 6 : 5;
+    if (s->kind==ART && type==5) type=8;
     gboolean original = g_object_get_data(G_OBJECT(w),"original") != NULL;
     if (original || type == office_index || type == office_index + 1) {
         S(snapshot) = scratch("prism");
@@ -365,7 +372,7 @@ static void studio_export(W *w, Studio *s) {
                              "Text  ·  Speaker notes only",
                              s->kind == SHEET ? "CSV  ·  Current sheet values" :
                              s->kind == DOCUMENT ? "DOCX  ·  Text, headings and inline pictures" :
-                             s->kind == SLIDES ? "PPTX  ·  Layouts, objects and notes" : NULL,
+                             s->kind == SLIDES ? "PPTX  ·  Layouts, objects and notes" : "SVG · Current artboard",
                              s->kind == SHEET ? "XLSX  ·  Cells and workbook formulas" :
                              s->kind == DOCUMENT ? "ODT · Text and headings only" :
                              s->kind == SLIDES ? "ODP · Text and notes only" : NULL,
@@ -479,6 +486,7 @@ static void image_select(W *w, Studio *s) {
 }
 #include "adjustments.h"
 #include "page_size.h"
+#include "arrange.h"
 #include "slide_data_editor.h"
 static void transform_image(W *w, Studio *s) {
     J *layers = field(s->p, "layers");
@@ -657,12 +665,14 @@ static void move_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
     if (!l || integer(l,"locked"))
         return;
     double x = s->ox + dx / s->scale, y = s->oy + dy / s->scale;
+    int snap=integer(s->p,"gridStep");
+    if (snap>0) {x=round(x/snap)*snap; y=round(y/snap)*snap;}
     if (s->resizing) {
         setj(l, "w", jd(CLAMP(x, 24, 1600)));
         setj(l, "h", jd(CLAMP(y, 12, 1600)));
     } else {
-        setj(l, "x", jd(CLAMP(x, 0, page_dimension(s->root,s->p,0) - 18)));
-        setj(l, "y", jd(CLAMP(y, 0, page_dimension(s->root,s->p,1) - 16)));
+        group_move(s,l,CLAMP(x,0,page_dimension(s->root,s->p,0)-18),
+            CLAMP(y,0,page_dimension(s->root,s->p,1)-16));
     }
     gtk_widget_queue_draw(s->area);
 }
@@ -852,6 +862,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         btn(data,NULL,"Chart",slide_data_editor,s);
         btn(data,NULL,"Shape",vector_editor,s);
     }
+    if (s->kind!=SHEET) arrange_tools(layers,s);
     W *effects = box(0,2);
     APP(layers,effects);
     btn(effects,NULL,"Adjust picture",adjust_picture,s);

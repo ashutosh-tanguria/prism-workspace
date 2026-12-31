@@ -73,6 +73,7 @@ static gboolean valid_project(J *root) {
             !json_object_is_type(layers, json_type_array) || len(layers) > 64 ||
             !json_object_is_type(cells, json_type_object))
             return FALSE;
+        if (field(p,"gridStep") && !ordinal(p,"gridStep",160)) return FALSE;
         if (field(p,"pageWidth") || field(p,"pageHeight") || field(p,"inset")) {
             if ((integer(root,"kind")!=DOCUMENT && integer(root,"kind")!=ART) ||
                 !ordinal(p,"pageWidth",1600) || integer(p,"pageWidth")<180 ||
@@ -105,6 +106,7 @@ static gboolean valid_project(J *root) {
                 (field(l, "delayMs") && !ordinal(l, "delayMs", 5000)) ||
                 (field(l, "durationMs") && (!ordinal(l, "durationMs", 3000) || integer(l, "durationMs") < 50)))
                 return FALSE;
+            if (field(l,"group") && !bounded_text(l,"group",512)) return FALSE;
             if (field(l,"locked") && (integer(root,"kind") != ART || !ordinal(l,"locked",1))) return FALSE;
             if (integer(l, "type") == 4) {
                 const char *adjust[] = {"brightness","contrast","opacity","gray","leftCrop","rightCrop","topCrop","bottomCrop"};
