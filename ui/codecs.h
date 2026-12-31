@@ -54,15 +54,17 @@ static int unpack(char **v) {
     archive_read_free(r);
     return code != ARCHIVE_EOF || (f && fclose(f));
 }
-static int index_dir(const char *);
+static int index_dir(const char *, gboolean);
 #include "pdf_worker.h"
 #include "pdf_words.h"
+static int annotated_pdf(const char *, const char *, const char *);
 int codec(int argc, char **v) {
+    if (argc == 4 && !strcmp(v[0], "annotated-pdf")) return annotated_pdf(v[1],v[2],v[3]);
     if (argc == 5 && !strcmp(v[0], "pdf-words")) return pdf_words_native(v[2], v[1], atoi(v[3]), atoi(v[4]));
     if ((argc == 3 || argc == 5) && !strcmp(v[0], "pdf-native")) return pdf_convert_native(argc,v);
     if (argc == 2 && !strcmp(v[0], "--pdf-worker")) return pdf_worker(v[1]);
-    if (argc == 3 && !strcmp(v[0], "index"))
-        return index_dir(v[2]);
+    if ((argc == 3 || argc == 4) && !strcmp(v[0], "index"))
+        return index_dir(v[2],argc==4 && !strcmp(v[3],"tree"));
     if (!strcmp(v[0], "list") || !strcmp(v[0], "extract"))
         return unpack(v);
     cairo_surface_t *s = NULL;

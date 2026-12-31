@@ -75,7 +75,7 @@ static char *extract_text(int fd) {
     }
     return txt;
 }
-static int build_index(const char *folder) {
+static int build_index(const char *folder, gboolean tree) {
     g_autoptr(GDir) dir = g_dir_open(folder, 0, NULL);
     if (!dir)
         return 1;
@@ -92,7 +92,8 @@ static int build_index(const char *folder) {
     if (sqlite3_prepare_v2(ix, "INSERT INTO docs VALUES(?,?,?)", -1, &insert, NULL) ||
         sqlite3_prepare_v2(ix, "DELETE FROM docs WHERE rowid=?", -1, &del, NULL))
         return 1;
-    // Retire disappeared and replaced files only within the explicitly refreshed folder.
+    // Prefix includes a separator so a refresh of /work never touches /work-old.
+    S(prefix) = g_strconcat(folder,EQ(folder,"/") ? "" : "/",NULL);
     sqlite3_stmt *old = NULL;
     if (sqlite3_prepare_v2(ix, "SELECT rowid,path,stamp FROM docs", -1, &old, NULL))
         return 1;
@@ -103,10 +104,11 @@ static int build_index(const char *folder) {
         const char *file = (const char *)sqlite3_column_text(old, 1);
         if (!file) continue;
         S(parent) = g_path_get_dirname(file);
-        if (!EQ(parent, folder)) continue;
+        if (!EQ(parent, folder) && !(tree && g_str_has_prefix(file,prefix))) continue;
         GStatBuf st;
         if (!g_lstat(file, &st) && S_ISREG(st.st_mode) && st.st_size <= 64 * 1024 * 1024 &&
-            st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec == sqlite3_column_int64(old, 2)) {
+            st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec == sqlite3_column_int64(old,2) &&
+            (!tree || g_str_has_suffix((const char *)sqlite3_column_text(old,2),":v2"))) {
             g_hash_table_add(unchanged, g_strdup(file));
         } else {
             sqlite3_int64 id = sqlite3_column_int64(old, 0);
@@ -122,13 +124,28 @@ static int build_index(const char *folder) {
     }
     const char *name;
     int count = 0;
-    while ((name = g_dir_read_name(dir)) && count < 400) {
+    g_autoptr(GPtrArray) queue = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(queue,g_strdup(folder));
+    for (guint pos=0; pos<queue->len; ++pos) {
+      const char *base = g_ptr_array_index(queue,pos);
+      if (pos) {
+          g_clear_pointer(&dir,g_dir_close);
+          dir = g_dir_open(base,0,NULL);
+          if (!dir) continue;
+      }
+      while ((name = g_dir_read_name(dir)) && (tree || count < 400)) {
         if (*name == '.' || !g_utf8_validate(name, -1, NULL))
             continue;
-        S(p) = g_build_filename(folder, name, NULL);
+        S(p) = g_build_filename(base, name, NULL);
         if (g_hash_table_contains(unchanged, p)) continue;
         GStatBuf st;
-        if (g_lstat(p, &st) || !S_ISREG(st.st_mode) || st.st_size > 64 * 1024 * 1024)
+        if (g_lstat(p,&st)) continue;
+        if (tree && S_ISDIR(st.st_mode)) {
+            if (queue->len >= 16384) return 1;
+            g_ptr_array_add(queue,g_strdup(p));
+            continue;
+        }
+        if (!S_ISREG(st.st_mode) || st.st_size > 64 * 1024 * 1024)
             continue;
         S(ext) = g_ascii_strdown(name, -1);
         if (!g_regex_match_simple("\\.(txt|md|pdf|json|csv|xml|html|css|ts|js|yaml|toml|rs|h|c|cpp|"
@@ -153,11 +170,14 @@ static int build_index(const char *folder) {
             continue;
         S(body) = g_utf8_make_valid(t, -1);
         sqlite3_bind_text(insert, 1, p, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_int64(insert, 2, stamp);
+        // SQLite integer reads retain the nanosecond prefix for older clients.
+        S(version) = F("%" G_GINT64_FORMAT ":v2", (gint64)stamp);
+        sqlite3_bind_text(insert, 2, version, -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(insert, 3, body, -1, SQLITE_TRANSIENT);
         if (sqlite3_step(insert) != SQLITE_DONE)
             return 1;
         sqlite3_reset(insert);
+      }
     }
     sqlite3_finalize(insert);
     sqlite3_finalize(del);
@@ -166,7 +186,7 @@ static int build_index(const char *folder) {
     return rc;
 }
 
-static int index_dir(const char *dir) {
+static int index_dir(const char *dir, gboolean tree) {
     S(folder) = g_canonicalize_filename(dir, NULL);
     S(state) = g_build_filename(g_get_user_data_dir(), "prism", NULL);
     if (g_mkdir_with_parents(state, 0700))
@@ -174,7 +194,7 @@ static int index_dir(const char *dir) {
     temp = g_dir_make_tmp("prism-search-XXXXXX", NULL);
     if (!temp)
         return 1;
-    int rc = build_index(folder);
+    int rc = build_index(folder,tree);
     g_rmdir(temp);
     return rc;
 }

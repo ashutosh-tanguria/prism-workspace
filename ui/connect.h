@@ -171,6 +171,13 @@ static void link_clipboard(GObject *source,GAsyncResult *result,gpointer data) {
 static void link_copy(W *w, Link *l) {
     if (!l->p) gdk_clipboard_read_text_async(gtk_widget_get_clipboard(w),NULL,link_clipboard,g_weak_ref_get(&l->owner));
 }
+static void wireless_library(W *button, Shell *s) {
+    S(dir) = g_path_get_dirname(exe);
+    S(tool) = g_build_filename(dir,"prism-wireless",NULL);
+    g_autoptr(GSubprocess) peer = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE,NULL,tool,NULL);
+    if (peer) gtk_popover_popdown(GTK_POPOVER(s->pop));
+    else msg(s,"Install PRISM Wireless alongside the desktop executable");
+}
 static void connect_panel(Shell *s) {
     W *b = pad(box(1, 6), 9);
     GtkPopover *pop = GTK_POPOVER(s->pop);
@@ -184,6 +191,7 @@ static void connect_panel(Shell *s) {
     APP(header, cl(icon("network-transmit-receive-symbolic"), "filemark"));
     APP(header, wide(title("Connect", "title")));
     APP(header, title("LAN / VPN", "chip"));
+    btn(b,NULL,"Pair or resume wireless library",wireless_library,s);
     l->shell=s;
     l->ip = entry("Private IPv4 address");
     struct ifaddrs *list = NULL;

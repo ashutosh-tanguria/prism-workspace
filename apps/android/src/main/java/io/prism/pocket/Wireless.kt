@@ -211,12 +211,15 @@ internal class Wireless(private val context: Context) {
         val snapshot = prefs.all
         for ((key,value) in snapshot) if (key.startsWith(prefix) && value is String)
             ink.put(key.removePrefix(prefix),JSONArray(value))
-        val page = prefs.getInt(pageKey,-1)+1
+        val page = if (snapshot["identity.$uri"]==hash) prefs.getInt(pageKey,-1)+1 else 0
         channel.send(request.put("op","read").put("page",page).put("previous",config.getInt("page:$hash",0)).put("ink",ink))
         val result = JSONObject(channel.line())
         val next = result.getInt("page")
         val edit = prefs.edit().putString("identity.$uri",hash)
-        if (next in 1..100000 && prefs.getInt(pageKey,-1)+1==page) edit.putInt(pageKey,next-1)
+        if (prefs.all[pageKey]==snapshot[pageKey]) {
+            if (next in 1..100000) edit.putInt(pageKey,next-1)
+            else if (snapshot["identity.$uri"]!=hash) edit.remove(pageKey)
+        }
         val layers = result.getJSONObject("ink")
         for (n in layers.keys()) {
             require(n.toInt() in 1..100000)

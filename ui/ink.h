@@ -53,7 +53,7 @@ static double coord(J *l, int k) { return json_object_get_double(at(l, k)); }
 static void pdf_selection(Ink *, cairo_t *);
 static void ink_draw(GtkDrawingArea *area, cairo_t *c, int w, int h, void *data) {
     Ink *i = data;
-    GdkPaintable *p = gtk_picture_get_paintable(GTK_PICTURE(i->d->pic));
+    GdkPaintable *p = i->aspect ? NULL : gtk_picture_get_paintable(GTK_PICTURE(i->d->pic));
     if ((!p && !i->aspect) || !i->lines)
         return;
     double ratio = i->aspect ? i->aspect : gdk_paintable_get_intrinsic_aspect_ratio(p);

@@ -21,6 +21,76 @@ private class Part(val tag: String, val attrs: Map<String, String> = emptyMap())
         ?.takeIf { it.length == 6 }?.toIntOrNull(16)?.or(0xff000000.toInt())
 }
 
+// Keep the equation readable when the deck has no raster fallback.
+private fun Part.plain(): String = when(tag) {
+    "t" -> value
+    "br" -> "\n"
+    "tab" -> "\t"
+    "f" -> "("+this["num"]?.plain().orEmpty()+")/("+this["den"]?.plain().orEmpty()+")"
+    "sup" -> "^("+children.joinToString("") { it.plain() }+")"
+    "sub" -> "_("+children.joinToString("") { it.plain() }+")"
+    "rad" -> "√("+this["e"]?.plain().orEmpty()+")"
+    else -> children.joinToString("") { it.plain() }
+}
+
+private data class Placement(val shape: Part,val x: Float,val y: Float,val sx: Float,val sy: Float)
+private fun Part.flatten(into: MutableList<Placement>, x: Float, y: Float, sx: Float, sy: Float) {
+    for (child in children) {
+        if (child.tag!="grpSp") {
+            if (child.tag in listOf("sp","pic","cxnSp","graphicFrame")) into.add(Placement(child,x,y,sx,sy))
+            continue
+        }
+        val frame = child["grpSpPr"]?.get("xfrm") ?: continue
+        val off = frame["off"] ?: continue
+        val ext = frame["ext"] ?: continue
+        val origin = frame["chOff"] ?: continue
+        val size = frame["chExt"] ?: continue
+        val dx = sx*ext.number("cx")/size.number("cx")
+        val dy = sy*ext.number("cy")/size.number("cy")
+        if (dx.isFinite() && dy.isFinite()) child.flatten(into,
+            x+off.number("x")*sx-origin.number("x")*dx,y+off.number("y")*sy-origin.number("y")*dy,dx,dy)
+    }
+}
+
+private fun Canvas.table(table: Part, rect: RectF, scale: Float) {
+    val rows = table.children.filter { it.tag=="tr" }
+    val widths = table["tblGrid"]?.children?.map { it.number("w").coerceAtLeast(1f) } ?: return
+    val height = rows.sumOf { it.number("h").coerceAtLeast(1f).toDouble() }.toFloat()
+    val width = widths.sum()
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    var top = rect.top
+    for ((i,row) in rows.withIndex()) {
+        val bottom = top+rect.height()*row.number("h").coerceAtLeast(1f)/height
+        var left = rect.left
+        for ((j,cell) in row.children.filter { it.tag=="tc" }.take(widths.size).withIndex()) {
+            val right = left+rect.width()*widths[j]/width
+            val fill = cell["tcPr"]?.fill() ?: if (i==0) 0xff324965.toInt() else if (i%2==0) 0xffe8eff7.toInt() else Color.WHITE
+            paint.color=fill
+            drawRect(left,top,right,bottom,paint)
+            paint.color=0x558592a4
+            drawLine(left,top,left,bottom,paint)
+            drawLine(left,top,right,top,paint)
+            val body = cell["txBody"]
+            val content = body?.children?.filter { it.tag=="p" }?.joinToString("\n") { it.plain() }.orEmpty().take(4096)
+            if (content.isNotEmpty() && right-left>4 && bottom-top>4) {
+                val font = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color=if (Color.luminance(fill)<.36f) Color.WHITE else Color.BLACK
+                    textSize=minOf(1600f*127f*scale,(bottom-top)*.65f).coerceAtLeast(4f)
+                    isFakeBoldText=i==0
+                }
+                save()
+                clipRect(left,top,right,bottom)
+                translate(left+3,top+2)
+                StaticLayout.Builder.obtain(content,0,content.length,font,(right-left-6).toInt().coerceAtLeast(1))
+                    .setIncludePad(false).setMaxLines(32).build().draw(this)
+                restore()
+            }
+            left=right
+        }
+        top=bottom
+    }
+}
+
 private fun parsePart(bytes: ByteArray): Part {
     require(bytes.size <= 2 * 1024 * 1024)
     val xml = Xml.newPullParser()
@@ -113,18 +183,32 @@ internal class SlideDeck(input: InputStream) {
         canvas.drawColor(bg)
         var fallbackY = bitmap.height * .08f
         var pictures = 0
-        for (shape in doc["spTree"]!!.children) {
-            if (shape.tag !in listOf("sp", "pic", "cxnSp")) continue
+        val shapes = mutableListOf<Placement>()
+        doc["spTree"]!!.flatten(shapes,0f,0f,scale,scale)
+        for ((shape,x,groupY,sx,sy) in shapes) {
             val style = shape["spPr"]
-            val transform = style?.get("xfrm")
+            val transform = style?.get("xfrm") ?: shape["xfrm"]
             val origin = transform?.get("off")
             val extent = transform?.get("ext")
-            val left = origin?.number("x")?.times(scale) ?: bitmap.width * .07f
-            val top = origin?.number("y")?.times(scale) ?: fallbackY
-            val w = extent?.number("cx")?.times(scale) ?: bitmap.width * .86f
-            val h = extent?.number("cy")?.times(scale) ?: bitmap.height - top
-            if (w !in 1f..pixels * 4f || h !in 1f..pixels * 4f) continue
+            val left = origin?.number("x")?.let { x+it*sx } ?: bitmap.width * .07f
+            val top = origin?.number("y")?.let { groupY+it*sy } ?: fallbackY
+            val w = extent?.number("cx")?.times(sx) ?: bitmap.width * .86f
+            val h = extent?.number("cy")?.times(sy) ?: bitmap.height - top
+            if (!left.isFinite() || !top.isFinite() || w !in 0f..pixels * 4f || h !in 0f..pixels * 4f) continue
+            if (shape.tag=="cxnSp" || style?.get("prstGeom")?.attrs?.get("prst")=="line") {
+                val line = style?.get("ln")
+                val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    strokeWidth = ((line?.number("w") ?: 0f)*scale).coerceIn(1.5f,48f)
+                    color = line?.fill() ?: Color.DKGRAY
+                }
+                val flip=(transform?.attrs?.get("flipH")=="1") xor (transform?.attrs?.get("flipV")=="1")
+                canvas.drawLine(left,if (flip) top+h else top,left+w,if (flip) top else top+h,stroke)
+                continue
+            }
+            if (w<1 || h<1) continue
             val rect = RectF(left, top, left + w, top + h)
+            val table = shape["graphic"]?.get("graphicData")?.get("tbl")
+            if (table!=null) { canvas.table(table,rect,scale); continue }
             style?.fill()?.let { color ->
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
                 if (style["prstGeom"]?.attrs?.get("prst") == "ellipse") canvas.drawOval(rect, paint)
@@ -154,9 +238,7 @@ internal class SlideDeck(input: InputStream) {
             var y = 0f
             for (p in text.children.filter { it.tag == "p" }) {
                 if (y >= h) break
-                val content = p.children.joinToString("") {
-                    if (it.tag == "br") "\n" else it["t"]?.value.orEmpty()
-                }.take(8192)
+                val content = (if (p["pPr"]?.get("buChar")!=null) "• " else "") + p.plain().take(8192)
                 val props = p["r"]?.get("rPr") ?: p["pPr"]?.get("defRPr")
                 val size = props?.number("sz")?.takeIf { it > 0 } ?: if (title) 3400f else 2000f
                 val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -110,7 +110,8 @@ pub(super) fn page_data(
         if para.ancestors().any(|x| excluded.contains(&x.id())) {
             continue;
         }
-        let mut value = paragraphs(para, 65536)?;
+        let mut value = String::new();
+        slide_text(para, &mut value, 0)?;
         if let Some(sp) = para.ancestors().find(|x| named(*x, "sp"))
             && let Some(name) = shape_name(sp).strip_prefix("PRISM Body ")
             && name.ends_with(" heading")
@@ -319,4 +320,31 @@ pub(super) fn content(p: &Value, layout: usize) -> Result<(String, String, Strin
         ),
         boxes,
     ))
+}
+
+// Linear notation keeps numerator, denominator and script boundaries intact
+// in editable text. The sandboxed preview handles typeset Office Math.
+fn slide_text(node: Node, out: &mut String, depth: usize) -> Result<()> {
+    if depth > 64 || out.len() > 65536 {
+        return Err("Slide paragraph exceeds native limit".into());
+    }
+    let tag = node.tag_name().name();
+    let (open, close) = match tag {
+        "t" => (node.text().unwrap_or(""), ""),
+        "br" => ("\n", ""),
+        "tab" => ("\t", ""),
+        "num" => ("(", ")"),
+        "den" => ("/(", ")"),
+        "sup" => ("^(", ")"),
+        "sub" => ("_(", ")"),
+        "rad" => ("√(", ")"),
+        "deg" | "rPr" | "pPr" => return Ok(()),
+        _ => ("", ""),
+    };
+    out.push_str(open);
+    for child in node.children().filter(Node::is_element) {
+        slide_text(child, out, depth + 1)?;
+    }
+    out.push_str(close);
+    Ok(())
 }

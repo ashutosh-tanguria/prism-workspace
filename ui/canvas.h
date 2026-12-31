@@ -494,7 +494,15 @@ static void dbl(GtkGestureClick *g, int count, double x, double y, Board *b) {
     if (n) card_open(b, n);
 }
 static gboolean wheel(GtkEventControllerScroll *c, double dx, double dy, Board *b) {
-    double z = CLAMP(b->z * exp(-dy * .12), .001, 5);
+    if (c && gtk_event_controller_scroll_get_unit(c)==GDK_SCROLL_UNIT_SURFACE &&
+        !(gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(c)) & GDK_CONTROL_MASK)) {
+        b->x -= dx/b->z;
+        b->y -= dy/b->z;
+        board_redraw(b);
+        return TRUE;
+    }
+    double speed = c && gtk_event_controller_scroll_get_unit(c)==GDK_SCROLL_UNIT_SURFACE ? .003 : .12;
+    double z = CLAMP(b->z * exp(-dy * speed), .001, 5);
     double px=gtk_widget_get_width(b->area)/2., py=gtk_widget_get_height(b->area)/2.;
     GdkEvent *ev=c?gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(c)):NULL;
     GtkNative *native=gtk_widget_get_native(b->area);
@@ -644,7 +652,8 @@ static void links(Board *b, cairo_t *c) {
         const char *id=str(n,"id");
         if (id) g_hash_table_insert(map, (void *)id, n);
     }
-    cairo_set_line_width(c, 2.2);
+    cairo_set_line_width(c, CLAMP(2./b->z,1.,5.));
+    cairo_set_line_cap(c,CAIRO_LINE_CAP_ROUND);
     cairo_set_source_rgba(c, .91, .57, .48, .9);
     for (size_t j = 0; j < len(edges); j++) {
         J *edge = at(edges, j);
@@ -655,11 +664,24 @@ static void links(Board *b, cairo_t *c) {
             continue;
         double x = val(from, "x") + card_width(from)/2, y = val(from, "y") + card_height(from)/2,
                u = val(to, "x") + card_width(to)/2, v = val(to, "y") + card_height(to)/2;
-        cairo_move_to(c, x, y);
-        cairo_curve_to(c, (x + u) / 2, y, (x + u) / 2, v, u, v);
+        gboolean horizontal = fabs(u-x) > fabs(v-y);
+        double dx = horizontal ? copysign(1.,u-x) : 0.;
+        double dy = horizontal ? 0. : copysign(1.,v-y);
+        x += dx * card_width(from)/2; u -= dx * card_width(to)/2;
+        y += dy * card_height(from)/2; v -= dy * card_height(to)/2;
+        double bend = CLAMP(hypot(u-x,v-y)*.45,28.,260.);
+        cairo_move_to(c,x,y);
+        cairo_curve_to(c,x+dx*bend,y+dy*bend,u-dx*bend,v-dy*bend,u,v);
+        cairo_stroke(c);
+        cairo_arc(c,x,y,3.5,0,2*G_PI);
+        cairo_fill(c);
+        cairo_move_to(c,u-10*dx+5*dy,v-10*dy-5*dx);
+        cairo_line_to(c,u,v);
+        cairo_line_to(c,u-10*dx-5*dy,v-10*dy+5*dx);
         cairo_stroke(c);
     }
 }
+#include "collections.h"
 static void board_open(Shell *s, const char *name) {
     for (int i = 0; i < gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs)); i++) {
         Doc *t =
@@ -718,6 +740,7 @@ static void board_open(Shell *s, const char *name) {
     btn(controls, "zoom-original-symbolic", "Center", board_zoom, b);
     btn(controls, "zoom-in-symbolic", "Zoom in", board_zoom, b);
     btn(controls, "zoom-fit-best-symbolic", "Fit Space", board_zoom, b);
+    collection_button(controls,b);
     btn(controls, "view-grid-symbolic", "Toggle minimap", board_map_toggle, b);
     b->map = gtk_drawing_area_new();
     gtk_widget_set_size_request(b->map, 164, 105);
@@ -745,7 +768,7 @@ static void board_open(Shell *s, const char *name) {
     g = gtk_gesture_click_new();
     ON(g, "pressed", board_press, b);
     gtk_widget_add_controller(a, GTK_EVENT_CONTROLLER(g));
-    GtkEventController *c = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
+    GtkEventController *c = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
     ON(c, "scroll", wheel, b);
     gtk_widget_add_controller(a, c);
     msg(s, "Drag to pan   /   Scroll to zoom   /   ••• for card options and page links");

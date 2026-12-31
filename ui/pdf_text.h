@@ -11,7 +11,7 @@ typedef struct {
     int first, last, anchor;
     double sx, sy;
     gboolean loading, loaded;
-    int batch, remaining, direction;
+    int stride, batch, remaining, direction;
     char *needle;
 } PdfText;
 static void word_free(gpointer data) {
@@ -59,7 +59,7 @@ static void flow_pdf_selection(Doc *d, cairo_t *c, int page, int width, int heig
     cairo_fill(c);
     cairo_restore(c);
 }
-enum { TEXT_PAGES = 32 };
+
 static void pdf_batch(PdfText *, int);
 static void pdf_scan(PdfText *t) {
     if (!t->needle || !EQ(t->needle, TXT(t->query)) || !gtk_widget_get_visible(t->search)) {
@@ -119,7 +119,7 @@ static void pdf_scan(PdfText *t) {
     }
     pdf_clear(t);
     if (--t->remaining > 0) {
-        int batches = MAX(1, (t->d->count + TEXT_PAGES - 1) / TEXT_PAGES);
+        int batches = MAX(1, (t->d->count + t->stride - 1) / t->stride);
         pdf_batch(t, (t->batch + step + batches) % batches);
     } else gtk_label_set_text(GTK_LABEL(t->status), "No match");
 }
@@ -129,7 +129,7 @@ static void pdf_find(W *b, PdfText *t) {
     g_free(t->needle);
     t->needle = g_strdup(TXT(t->query));
     t->direction = EQ(gtk_widget_get_tooltip_text(b), "Previous match") ? -1 : 1;
-    t->remaining = MAX(1, (t->d->count + TEXT_PAGES - 1) / TEXT_PAGES) + (t->first >= 0);
+    t->remaining = MAX(1, (t->d->count + t->stride - 1) / t->stride) + (t->first >= 0);
     if (!t->loading) {
         if (!t->loaded) pdf_batch(t, t->batch);
         else pdf_scan(t);
@@ -199,8 +199,17 @@ static void words_publish(GObject *source, GAsyncResult *result, gpointer data) 
     t->loading = FALSE;
     GArray *words = g_task_propagate_pointer(G_TASK(result), NULL);
     if (!words) {
+        // Retry a dense window at finer granularity. The new partition still
+        // spans the entire document in either direction, including wraparound.
+        if (t->stride > 1) {
+            t->stride /= 2;
+            if (t->remaining) t->remaining = MAX(1, (d->count + t->stride - 1) / t->stride);
+            int next = t->remaining ? 2*t->batch + (t->direction < 0) : MAX(0,d->number-1)/t->stride;
+            pdf_batch(t, MIN(next, MAX(0,d->count-1)/t->stride));
+            return;
+        }
         t->remaining = 0;
-        S(error) = F("Incomplete search • failed at page %d", t->batch * TEXT_PAGES + 1);
+        S(error) = F("Incomplete search • failed at page %d", t->batch * t->stride + 1);
         gtk_label_set_text(GTK_LABEL(t->status), error);
         return;
     }
@@ -227,9 +236,9 @@ static void pdf_batch(PdfText *t, int batch) {
     t->batch = batch;
     t->loading = TRUE;
     t->loaded = FALSE;
-    int start = batch * TEXT_PAGES + 1;
+    int start = batch * t->stride + 1;
     S(first) = F("%d", start);
-    S(last) = F("%d", MIN(100000, start + TEXT_PAGES - 1));
+    S(last) = F("%d", MIN(100000, start + t->stride - 1));
     S(progress) = F("Reading %d / %d", start, d->count);
     gtk_label_set_text(GTK_LABEL(t->status), progress);
     S(path) = scratch("tsv");
@@ -238,7 +247,7 @@ static void pdf_batch(PdfText *t, int batch) {
 static void pdf_index(Doc *d) {
     PdfText *t = d->text;
     if (!t || !d->pdf || t->loading || t->remaining) return;
-    int batch = MAX(0, d->number - 1) / TEXT_PAGES;
+    int batch = MAX(0, d->number - 1) / t->stride;
     if (!t->loaded || (batch != t->batch && !gtk_widget_get_visible(t->search))) pdf_batch(t, batch);
 }
 static void pdf_search(Doc *d) {
@@ -413,6 +422,7 @@ static void pdf_close(W *w, PdfText *t) {
 }
 static void pdf_attach(Doc *d, W *frame) {
     PdfText *t = d->text = g_new0(PdfText, 1);
+    t->stride = 32;
     t->d = d;
     t->words = g_array_new(FALSE, FALSE, sizeof(Word));
     g_array_set_clear_func(t->words, word_free);

@@ -121,6 +121,7 @@ class Pocket:ComponentActivity(){
         val wireless = remember { Wireless(applicationContext) }
         var paired by remember { mutableStateOf(wireless.code.isNotEmpty()) }
         var syncing by remember { mutableStateOf(false) }
+        var showLibrary by remember { mutableStateOf(false) }
         var library by remember { mutableStateOf(emptyList<File>()) }
         var cycle by remember { mutableIntStateOf(0) }
         val chooseSync = rememberLauncherForActivityResult(OpenDocumentTree()) { tree ->
@@ -165,7 +166,7 @@ class Pocket:ComponentActivity(){
         }
         val pick=rememberLauncherForActivityResult(OpenDocument()){it?.let{
             runCatching { cr.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            uri=it;tab=1
+            uri=it;showLibrary=false;tab=1
         }}
         val select=rememberLauncherForActivityResult(OpenMultipleDocuments()){images=it.take(24)}
         val pdf=rememberLauncherForActivityResult(CreateDocument("application/pdf")){out->if(out!=null)work{makePdf(out,images);status="PDF exported"}}
@@ -265,8 +266,9 @@ class Pocket:ComponentActivity(){
         Scaffold(bottomBar={
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                border = BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
-                color = colors.surfaceVariant.copy(alpha = .90f),
+                color = colors.surface.copy(alpha = .94f),
+                border = BorderStroke(1.dp,colors.primary.copy(alpha=.20f)),
+                shadowElevation = 6.dp,
                 modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 val target = tab.toFloat()
@@ -294,13 +296,14 @@ class Pocket:ComponentActivity(){
                 }
             }
         }){padding->
-            val reading = tab == 1 && pages > 0 && continuous && uri != null
+            val reading = tab == 1 && pages > 0 && continuous && uri != null && !showLibrary
             if (reading) {
                 val currentUri = requireNotNull(uri)
                 val slides = deck
                 Column(Modifier.padding(padding).fillMaxSize().background(colors.background)) {
                     Row(Modifier.padding(horizontal = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Open") }
+                        if (library.isNotEmpty()) TextButton(onClick={showLibrary=true}) { Text("Library") }
                         Text(filename, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall)
                         TextButton(onClick = { page = prefs.getInt("reader.page.$currentUri",page).coerceIn(0,pages-1); continuous = false }) { Text("File options") }
@@ -309,7 +312,7 @@ class Pocket:ComponentActivity(){
                         style = MaterialTheme.typography.labelSmall)
                     if (status.isNotEmpty()) Text(status, Modifier.padding(horizontal = 16.dp))
                     ContinuousPdf(currentUri.toString(), prefs, pages, page,
-                        renderPage = { index -> slides?.render(index, 1100) ?: render(currentUri, index, 1100).first },
+                        renderPage = { index -> slides?.render(index, 1440) ?: render(currentUri, index, 1440).first },
                         openPage = { index -> if (index != page) bitmap = null; page = index; pure = true },
                         rememberPage = { prefs.edit().putInt("reader.page.$currentUri", it).apply() },
                         modifier = Modifier.fillMaxWidth().weight(1f))
@@ -379,16 +382,20 @@ class Pocket:ComponentActivity(){
                         if (library.isNotEmpty()) {
                             Text("Paired library",style=MaterialTheme.typography.titleMedium)
                             OutlinedTextField(search,{search=it},label={Text("Find a synced file")})
-                            library.filter { it.name.contains(search,true) }.take(50).forEach { file ->
+                            var limit by remember(search) { mutableIntStateOf(24) }
+                            val matches = library.filter { it.relativeTo(wireless.library).path.contains(search,true) }
+                            matches.take(limit).forEach { file ->
                                 TextButton(onClick={
                                     val next=Uri.fromFile(file)
+                                    continuous=true
                                     if (uri==next && pages>0) {
                                         page=prefs.getInt("reader.page.$next",page).coerceIn(0,pages-1)
                                         pure=true
                                     }
-                                    uri=next
+                                    showLibrary=false;uri=next
                                 }) { Text(file.relativeTo(wireless.library).path,maxLines=2,overflow=TextOverflow.Ellipsis) }
                             }
+                            if (matches.size>limit) TextButton(onClick={limit+=24}) { Text("Show more") }
                         }
                         OutlinedButton(onClick={pick.launch(arrayOf("*/*"))}){Text("Choose file")}
                         val u=uri

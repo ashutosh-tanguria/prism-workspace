@@ -38,4 +38,8 @@ Local evaluation builds from dc8c819. Checked rows describe observed behavior. O
 
 ## Delivery
 - [x] Downloads contains prism_0.1.0-daily-driver_amd64.deb, PRISM-Pocket-daily-driver.apk and PRISM-daily-driver.sha256. The active user-local executable matches the DEB. The desktop shortcut and application entries point to the updated local binaries. The older root-owned system package remains installed because privilege escalation is disabled.
-- [x] No Excel, advanced authoring, Creative Studio, other ports or unrelated roadmap work resumed. Stop here.
+- [x] No Excel, advanced authoring, Creative Studio, other ports or unrelated roadmap work resumed.
+
+## Continuation from 36eb287
+
+New implementation pending consolidated checks. See PROGRESS.md for the change list. The checked baseline above applies to dc8c819. The current wireless workflow and provisioning instructions are in docs/CONNECT_PROTOCOL.md.

@@ -96,6 +96,12 @@ fn worker(a: &[String]) -> Result<()> {
     match op {
         "format-json" | "csv-json" | "json-csv" => prism::data(op, &file, &staged)?,
         "bundle" => bundle::pack(&a[2..], &staged)?,
+        "annotated-pdf" => {
+            let original = a.get(3).map_or(a[2].as_str(), String::as_str);
+            if native(&[op.into(), out.into(), src.into(), original.into()], false) != 0 {
+                return Err("Could not render annotated PDF".into());
+            }
+        }
         "crop" => pdf_crop::export(src, &staged, arg)?,
         "merge" | "pages" | "rotate" | "compress" => {
             let mut c = Command::new("qpdf");
@@ -265,7 +271,7 @@ fn worker(a: &[String]) -> Result<()> {
                 a.get(4)
                     .and_then(|n| n.parse::<u32>().ok())
                     .unwrap_or(1200)
-                    .clamp(190, 2400)
+                    .clamp(190, 4096)
                     .to_string()
             } else if matches!(op, "mini" | "space-mini") {
                 "190".into()

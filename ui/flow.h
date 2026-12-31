@@ -230,7 +230,7 @@ static void leaf_decode_thread(GTask *task, gpointer source, gpointer data, GCan
     cairo_surface_t *image = NULL;
     if (pix) {
         int w = gdk_pixbuf_get_width(pix), h = gdk_pixbuf_get_height(pix);
-        if (w > 0 && h > 0 && w <= 2400 && h <= 2400) {
+        if (w > 0 && h > 0 && w <= 4096 && h <= 4096) {
             image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
             if (cairo_surface_status(image) != CAIRO_STATUS_SUCCESS) {
                 cairo_surface_destroy(image); image = NULL;
@@ -437,12 +437,13 @@ static void flow_zoom_at(Flow *f, double zoom, double x, double y) {
     flow_stop_scroll(f);
     if (!f->offsets || !f->rows) return;
     int row = prism_row_at(f->offsets, f->rows, f->y + y);
-    double local = f->y + y - f->offsets[row] - 6.;
+    int page = row * f->columns + 1;
+    double local = (y - flow_top(f,page)) / flow_height(f,page);
     double old = f->d->zoom;
     f->d->zoom = CLAMP(zoom, .35, 5.);
     flow_layout(f, f->width, f->height);
     double pan = (f->pan - (x - f->width / 2.)) * f->d->zoom / old + x - f->width / 2.;
-    flow_move(f, f->offsets[row] + 6. + local * f->d->zoom / old - y, pan);
+    flow_move(f, f->y + flow_top(f,page) + local * flow_height(f,page) - y, pan);
 }
 static void flow_tap(GtkGestureClick *g, int n, double x, double y, Flow *f) {
     if (n == 2 && !gtk_widget_get_visible(((Ink *)f->d->ink)->palette)) flow_zoom_at(f, f->d->zoom > 1.05 ? 1. : 2., x, y);
@@ -575,6 +576,10 @@ static void flow_resize(GtkDrawingArea *area, int width, int height, Flow *f) {
 }
 static void flow_previous(W *w, Flow *f) { flow_jump(f,f->d->number-1); }
 static void flow_next(W *w, Flow *f) { flow_jump(f,f->d->number+1); }
+static void flow_zoom_button(W *button, Flow *f) {
+    double factor = EQ(gtk_widget_get_tooltip_text(button),"Zoom in") ? 1.2 : 1./1.2;
+    flow_zoom_at(f,f->d->zoom*factor,f->width/2.,f->height/2.);
+}
 static void flow_fit(W *w, Flow *f) { flow_zoom_at(f,1.,f->width/2.,f->height/2.); }
 static void flow_pointer(GtkEventControllerMotion *ctrl, double x, double y, Flow *f) {
     gtk_revealer_set_reveal_child(GTK_REVEALER(f->dock), !f->presenting && y > f->height - 90);
@@ -602,7 +607,9 @@ static void flow_attach(Doc *d, W *row, W *single) {
     f->counter = label("");
     APP(tools,f->counter);
     btn(tools,"go-down-symbolic","Next page",flow_next,f);
+    btn(tools,"zoom-out-symbolic","Zoom out",flow_zoom_button,f);
     btn(tools,"zoom-fit-best-symbolic","Reset zoom",flow_fit,f);
+    btn(tools,"zoom-in-symbolic","Zoom in",flow_zoom_button,f);
     btn(tools,"document-edit-symbolic","Annotate current page",palette_toggle,d->ink);
     gtk_revealer_set_child(GTK_REVEALER(f->dock),tools);
     gtk_overlay_add_overlay(GTK_OVERLAY(f->frame),f->dock);
@@ -616,7 +623,7 @@ static void flow_attach(Doc *d, W *row, W *single) {
     GtkEventController *ctrl = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
     ON(ctrl, "scroll", flow_wheel, f); gtk_widget_add_controller(a, ctrl);
     f->scroll = gtk_adjustment_new(0,0,1,48,1,1);
-    f->rail = gtk_scrollbar_new(GTK_ORIENTATION_VERTICAL,f->scroll);
+    f->rail = cl(gtk_scrollbar_new(GTK_ORIENTATION_VERTICAL,f->scroll),"reader-rail");
     APP(row,f->rail); gtk_widget_hide(f->rail);
     g_signal_connect_object(f->scroll,"value-changed",G_CALLBACK(flow_scroll_changed_proxy),a,0);
     GtkGesture *g = gtk_gesture_click_new();

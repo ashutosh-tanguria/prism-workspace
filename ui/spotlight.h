@@ -44,7 +44,7 @@ static gboolean search_refresh(void *x) {
     gtk_widget_set_visible(z->index, mode == 2);
     gtk_label_set_text(GTK_LABEL(z->hint),
                        mode == 2
-                           ? "Manual index • first 512 KiB, PDF pages 1–80 • scanned pages need OCR"
+                           ? "Local index • visible subfolders included • scanned pages need OCR"
                        : mode == 1 ? s->folder
                                    : "Filter with ext:pdf, type:md or name:lecture");
     g_auto(GStrv) words = g_strsplit(text, " ", -1);
@@ -318,14 +318,14 @@ static void index_done(GtkNativeDialog *n, int response, Shell *s) {
         g_autoptr(GFile) f = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(n));
         S(p) = g_file_get_path(f);
         if (p)
-            job(s, NULL, "index", "Local search index", (char *[]){p, NULL}, NULL);
+            job(s, NULL, "index", "Local search index", (char *[]){p, "tree", NULL}, NULL);
     }
     g_object_unref(n);
 }
 static void index_choose(W *w, Spot *z) {
     Shell *s = z->s;
     GtkFileChooserNative *n =
-        gtk_file_chooser_native_new("Index up to 400 new or changed files in one folder", GTK_WINDOW(s->win),
+        gtk_file_chooser_native_new("Index visible files and subfolders locally", GTK_WINDOW(s->win),
                                     GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "Index locally", "Cancel");
     ON(n, "response", index_done, s);
     dismiss(w);
@@ -347,7 +347,7 @@ static void palette(Shell *s) {
     APP(r, z->scope);
     z->hint = cl(label(""), "mini");
     APP(b, z->hint);
-    z->index = btn(b, NULL, "Index a folder…", index_choose, z);
+    z->index = btn(b, NULL, "Index folder and subfolders…", index_choose, z);
     z->list = box(1, 2);
     APP(b, scroll(z->list));
     ON(z->scope, "notify::selected", scope_change, z);

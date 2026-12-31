@@ -167,3 +167,23 @@ window.sheet {background-image:radial-gradient(ellipse at 12% 0%,alpha(@glow,.32
 .prism .bar menubutton>button {background:none;border-color:transparent;min-width:21px;}
 .prism .bar menubutton>button:hover,.prism .bar menubutton>button:checked {background:alpha(@accent,.16);}
 .prism .reader-dock {border-radius:22px;padding:4px 9px;box-shadow:inset 0 1px alpha(white,.1),0 5px 15px alpha(black,.2);}
+/* Keep the drag target stable as the thumb changes contrast. */
+.prism scrollbar.reader-rail {background:transparent;min-width:13px;margin:0;padding:0;}
+.prism scrollbar.reader-rail trough {background:alpha(@mist,.04);border-radius:9px;}
+.prism scrollbar.reader-rail slider {min-height:36px;min-width:7px;margin:2px;background:alpha(@accent,.48);}
+.prism scrollbar.reader-rail slider:hover,.prism scrollbar.reader-rail slider:active {background:@accent;}
+.prism .reader-dock,.prism .float {
+  background:linear-gradient(155deg,alpha(@tint,.98),alpha(@base,.95));
+  border:1px solid alpha(@mist,.21);
+  box-shadow:inset 0 1px alpha(white,.085),0 5px 16px alpha(black,.22);
+}
+.prism .reader-dock button.flat:hover,.prism .float button.flat:hover {background:alpha(@accent,.18);color:@accent;}
+.prism .reader-dock label {font-feature-settings:"tnum";color:@ink;padding:0 8px;}
+.prism .float menubutton>button {background:none;min-width:24px;padding:2px 5px;border:1px solid transparent;}
+.prism .float menubutton>button:checked {background:alpha(@accent,.17);}
+.sheet entry:focus-within,.sheet searchentry:focus-within {background:alpha(@accent,.08);border-color:alpha(@accent,.52);}
+.sheet list,.sheet listview,.sheet viewport,.sheet scrolledwindow {background:transparent;color:@ink;}
+.sheet row {border-radius:10px;padding:3px 6px;}
+.sheet row:hover {background:alpha(@mist,.075);}
+.sheet separator {background:alpha(@mist,.13);min-height:1px;}
+.sheet .section,.prism popover .section {color:@accent;font-weight:650;}
