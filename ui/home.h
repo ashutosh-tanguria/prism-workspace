@@ -74,6 +74,7 @@ static void home_thumbnail(Shell *s, W *b, const char *p, const char *a, const c
     W *frame = cl(box(0, 0), "thumb");
     gtk_widget_set_overflow(frame, GTK_OVERFLOW_HIDDEN);
     gtk_widget_set_size_request(frame, -1, 113);
+    gtk_widget_set_vexpand(frame, FALSE);
     APP(v, frame);
     W *text = box(0, 7);
     APP(v, pad(text, 4));
@@ -87,8 +88,11 @@ static void home_thumbnail(Shell *s, W *b, const char *p, const char *a, const c
         d->serial = ++sequence;
         d->root = frame;
         d->pic = gtk_picture_new();
-        gtk_picture_set_content_fit(GTK_PICTURE(d->pic), GTK_CONTENT_FIT_COVER);
-        APP(frame, wide(grow(d->pic)));
+        gtk_picture_set_content_fit(GTK_PICTURE(d->pic), pdf ? GTK_CONTENT_FIT_CONTAIN : GTK_CONTENT_FIT_COVER);
+        // An overlay keeps the source image's natural size out of row measurement.
+        W *viewport = gtk_overlay_new();
+        gtk_overlay_add_overlay(GTK_OVERLAY(viewport), d->pic);
+        APP(frame, wide(viewport));
         g_object_set_data_full(G_OBJECT(frame), "doc", d, free_doc);
         S(out) = scratch("png");
         job(s, d, pdf ? "mini" : "thumbnail", out, (char *[]){(char *)p, NULL}, thumbnail_done);
@@ -109,16 +113,11 @@ static void home_thumbnail(Shell *s, W *b, const char *p, const char *a, const c
         APP(frame, pad(wide(preview), 12));
     }
 }
+#include "workspace_banner.h"
 static void home_page(Shell *s, gboolean spaces) {
     W *b = s->home;
     clear(b);
-    W *r = box(0, 10);
-    APP(b, r);
-    APP(r, brand_mark(48));
-    APP(r, wide(title(spaces ? "Spaces" : "PRISM", "headline")));
-    if (!spaces && gtk_notebook_get_n_pages(GTK_NOTEBOOK(s->tabs)))
-        line_button(r, s, "go-next-symbolic", "Open tabs", "Tabs", "glass");
-    line_button(r, s, "list-add-symbolic", "Create", "Create", "primary");
+    APP(b, workspace_banner(s, spaces));
     W *actions = box(0, 10);
     APP(b, actions);
     gtk_box_set_homogeneous(GTK_BOX(actions), TRUE);
@@ -211,6 +210,12 @@ static void home_page(Shell *s, gboolean spaces) {
     }
 }
 #include "motion_math.h"
+static int shell_motion_duration(void) {
+    gboolean enabled = TRUE;
+    g_object_get(gtk_settings_get_default(), "gtk-enable-animations", &enabled, NULL);
+    return enabled && pref("motion", 1) ? CLAMP(pref("speed", 160), 0, 300) * 2 : 0;
+}
+#include "tab_motion.h"
 // A frame-clock-driven indicator, not a continuously running animation.
 // GTK buttons retain their own semantics, focus and hit regions.
 typedef struct {
@@ -247,7 +252,7 @@ static void nav_paint(GtkDrawingArea *area, cairo_t *c, int width, int height, g
     if (!nav_bounds(m,&r)) { m->valid=FALSE; return; }
     if (!m->tick) { m->top=r.origin.y; m->bottom=m->top+r.size.height; }
     m->valid=TRUE;
-    GdkRGBA color; if (!gdk_rgba_parse(&color,active.accent)) return;
+    GdkRGBA color; gtk_widget_get_color(GTK_WIDGET(area), &color);
     double x=r.origin.x+2,y=m->top+2,w=r.size.width-4,h=m->bottom-m->top-4;
     if (w<=0 || h<=0) return;
     double radius=MIN(10.,MIN(w,h)/2.);
@@ -257,7 +262,10 @@ static void nav_paint(GtkDrawingArea *area, cairo_t *c, int width, int height, g
     cairo_arc(c,x+radius,y+h-radius,radius,G_PI_2,G_PI);
     cairo_arc(c,x+radius,y+radius,radius,G_PI,3*G_PI_2);
     cairo_close_path(c);
-    cairo_set_source_rgba(c,color.red,color.green,color.blue,.105); cairo_fill_preserve(c);
+    cairo_pattern_t *glass = cairo_pattern_create_linear(x,y,x+w,y+h);
+    cairo_pattern_add_color_stop_rgba(glass,0,color.red,color.green,color.blue,.30);
+    cairo_pattern_add_color_stop_rgba(glass,1,color.red,color.green,color.blue,.075);
+    cairo_set_source(c,glass); cairo_fill_preserve(c); cairo_pattern_destroy(glass);
     cairo_set_source_rgba(c,color.red,color.green,color.blue,.35); cairo_set_line_width(c,1); cairo_stroke(c);
     // A compact leading rail emphasizes selection without competing with the label.
     cairo_set_source_rgba(c,color.red,color.green,color.blue,.95);
@@ -266,9 +274,9 @@ static void nav_paint(GtkDrawingArea *area, cairo_t *c, int width, int height, g
 }
 static W *nav_container(Shell *s) {
     W *overlay=gtk_overlay_new();
-    s->nav=box(1,2); cl(s->nav,"fluid-nav");
+    s->nav=box(1,3); cl(s->nav,"fluid-nav");
     gtk_overlay_set_child(GTK_OVERLAY(overlay),s->nav);
-    W *paint=gtk_drawing_area_new();
+    W *paint=cl(gtk_drawing_area_new(),"nav-light");
     gtk_widget_set_can_target(paint,FALSE);
     gtk_widget_set_halign(paint,GTK_ALIGN_FILL); gtk_widget_set_valign(paint,GTK_ALIGN_FILL);
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay),paint);
@@ -290,7 +298,7 @@ static void nav_select(Shell *s,const char *id,gboolean animate) {
         if (selected) { cl(w,"chosen"); found=TRUE; }
         else gtk_widget_remove_css_class(w,"chosen");
     }
-    m->duration=CLAMP(pref("speed",160),0,300);
+    m->duration=shell_motion_duration();
     if (found && changed && animate && m->valid && pref("motion",1) && m->duration>0 &&
         gtk_widget_get_mapped(m->paint)) {
         m->from_top=m->top; m->from_bottom=m->bottom; m->start=0;
@@ -315,14 +323,15 @@ static void page_view(Shell *s, const char *id) {
 static void sidebar(Shell *s) {
     gboolean rail = s->mode == 1;
     clear(s->nav);
-    const char *names[] = {"Home", "Files", "Spaces", "Tools", "Connect", NULL};
+    const char *names[] = {"Home", "Files", "Spaces", "Tabs", "Tools", "Connect", NULL};
     const char *icons[] = {"go-home-symbolic", "folder-symbolic", "view-grid-symbolic",
-                           "applications-engineering-symbolic", "network-transmit-receive-symbolic"};
+                           "view-paged-symbolic", "applications-engineering-symbolic", "network-transmit-receive-symbolic"};
     for (int i = 0; names[i]; i++) {
-        W *w = line_button(s->nav, s, icons[i], rail ? "" : names[i], names[i], "nav");
+        const char *text = EQ(names[i], "Tabs") ? "Open tabs" : names[i];
+        W *w = line_button(s->nav, s, icons[i], rail ? "" : text, names[i], "nav");
         if (rail)
             cl(w, "railbutton");
-        gtk_widget_set_tooltip_text(w, names[i]);
+        gtk_widget_set_tooltip_text(w, text);
     }
     NavMotion *motion=g_object_get_data(G_OBJECT(s->nav),"nav-motion");
     const char *selected=motion&&motion->selected?motion->selected:gtk_stack_get_visible_child_name(GTK_STACK(s->stack));

@@ -493,8 +493,10 @@ static Shell *window(void) {
     gtk_button_set_child(GTK_BUTTON(brand), lockup);
     left(brand);
     left(cmd(NULL, s, "sidebar-show-symbolic", "Cycle sidebar   F6", "Sidebar"));
-    left(cmd(NULL, s, "go-previous-symbolic", "Previous folder", "Back"));
-    left(cmd(NULL, s, "go-next-symbolic", "Next folder", "Forward"));
+    W *history = cl(box(0, 0), "button-group");
+    cmd(history, s, "go-previous-symbolic", "Previous folder", "Back");
+    cmd(history, s, "go-next-symbolic", "Next folder", "Forward");
+    left(history);
     W *spot = cmd(NULL, s, NULL, "Spotlight   Ctrl+K", "Commands");
     gtk_widget_remove_css_class(spot, "flat");
     cl(spot, "searchpill");
@@ -504,10 +506,12 @@ static Shell *window(void) {
     APP(q, title("Ctrl K", "keycap"));
     gtk_widget_set_hexpand(spot, FALSE);
     gtk_button_set_child(GTK_BUTTON(spot), q);
-    gtk_widget_set_size_request(spot, 204, -1);
+    gtk_widget_set_size_request(spot, 255, -1);
     gtk_header_bar_set_title_widget(GTK_HEADER_BAR(h), spot);
-    right(cmd(NULL, s, "view-reveal-symbolic", "PRISM Pure • F9", "Pure"));
-    right(cmd(NULL, s, "view-paged-symbolic", "Focus mode", "Focus"));
+    W *views = cl(box(0, 0), "button-group");
+    cmd(views, s, "view-paged-symbolic", "Focus mode", "Focus");
+    cmd(views, s, "view-reveal-symbolic", "PRISM Pure • F9", "Pure");
+    right(views);
     right(cmd(NULL, s, "emblem-system-symbolic", "Settings", "Settings"));
     right(cmd(NULL, s, "display-brightness-symbolic", "Toggle light and dark", "Light / dark"));
     s->link = gtk_menu_button_new();
@@ -530,7 +534,9 @@ static Shell *window(void) {
     gtk_paned_set_shrink_start_child(GTK_PANED(split), FALSE);
     APP(side, nav_container(s));
     W *sections = s->sections = box(1, 5);
-    APP(side, sections);
+    W *library = scroll(sections);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(library), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    APP(side, library);
     APP(sections, cl(gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), "spacer"));
     W *fav = gtk_expander_new("Favorites");
     gtk_expander_set_expanded(GTK_EXPANDER(fav), TRUE);
@@ -555,25 +561,25 @@ static Shell *window(void) {
                                      "folder-pictures-symbolic"}[i],
                     n, a, "nav");
     }
-    APP(side, grow(box(0, 0)));
+
     s->foot = box(1, 2);
     APP(side, s->foot);
-    line_button(s->foot, s, "document-open-recent-symbolic", "Open tabs", "Tabs", "nav");
+    line_button(s->foot, s, "list-add-symbolic", "Create", "Create", "banner-action");
     line_button(s->foot, s, "folder-download-symbolic", "Shelf", "Shelf", "nav");
     W *r = box(0, 2);
     gtk_paned_set_end_child(GTK_PANED(split), r);
     s->stack = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(s->stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     gtk_stack_set_transition_duration(GTK_STACK(s->stack), pref("motion", 1) ? CLAMP(pref("speed", 160), 0, 300) : 0);
-    APP(r, wide(pad(s->stack, 9)));
+    APP(r, wide(pad(s->stack, 4)));
     gtk_stack_set_hhomogeneous(GTK_STACK(s->stack), FALSE);
     gtk_stack_set_vhomogeneous(GTK_STACK(s->stack), FALSE);
-    s->home = pad(box(1, 20), 26);
+    s->home = pad(box(1, 16), 21);
     W *home = scroll(s->home);
     gtk_stack_add_named(GTK_STACK(s->stack), home, "Home");
-    s->tabs = gtk_notebook_new();
+    s->tabs = cl(gtk_notebook_new(), "workspace-tabs");
     gtk_notebook_set_scrollable(GTK_NOTEBOOK(s->tabs), TRUE);
-    gtk_stack_add_named(GTK_STACK(s->stack), s->tabs, "Tabs");
+    gtk_stack_add_named(GTK_STACK(s->stack), tab_surface(s->tabs), "Tabs");
     W *t = s->tools = box(1, 8);
     gtk_stack_add_named(GTK_STACK(s->stack), t, "Files");
     W *row = cl(box(0, 4), "bar");

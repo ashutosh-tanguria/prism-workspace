@@ -9,6 +9,9 @@ int main(void){
     prism_motion_edges(10,40,100,130,.2,&t,&b); assert(b-t>30);
     prism_motion_edges(10,40,100,130,1,&t,&b); assert(near(t,100)&&near(b,130));
     prism_motion_edges(100,130,10,40,.2,&t,&b); assert(b-t>30);
+    prism_motion_edges(10,40,100,130,.36,&t,&b); assert(b>130 && t<100);
+    double start=t,end=b;
+    prism_motion_edges(start,end,10,40,0,&t,&b); assert(near(t,start)&&near(b,end));
     prism_motion_edges(100,130,10,40,1,&t,&b); assert(near(t,10)&&near(b,40));
     for(int i=0;i<=100;i++){
         prism_motion_edges(40,65,8,30,i/100.,&t,&b); assert(isfinite(t)&&isfinite(b)&&b>=t);

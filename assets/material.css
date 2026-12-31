@@ -118,3 +118,42 @@ popover.network button.primary {background:linear-gradient(115deg,alpha(@accent,
 }
 .prism .fluid-nav button.flat:hover image {color:@accent;}
 .prism notebook>header>tabs {min-height:0; margin:0; padding:0;}
+
+/* Workspace chrome shares edge lighting, tint and accent across themes. */
+.prism headerbar {padding:2px 8px;background:linear-gradient(180deg,alpha(@mist,.045),transparent);border-bottom:1px solid alpha(@mist,.065);}
+.prism .button-group {background:alpha(@mist,.055);border:1px solid alpha(@mist,.11);border-radius:12px;padding:1px;margin:4px 0;box-shadow:inset 0 1px alpha(white,.035);}
+.prism .button-group button.flat {min-width:22px;min-height:20px;padding:1px 4px;}
+.prism .searchpill {padding:2px 5px 2px 11px;border-radius:16px;box-shadow:inset 0 1px alpha(white,.07),0 2px 6px alpha(black,.07);}
+.prism .searchpill:hover {border-color:alpha(@accent,.56);}
+.prism .side {padding:9px 7px;margin:6px 0 6px 6px;border-radius:18px;border-color:alpha(@mist,.15);background-image:linear-gradient(158deg,alpha(@mist,.085),alpha(@base,.12) 52%,alpha(@tint,.34));box-shadow:inset 0 1px alpha(white,.07),0 2px 4px alpha(black,.06);}
+.prism .side.rail {padding:7px 4px;margin-left:4px;}
+.prism .side.rail button.railbutton {padding:3px 7px;}
+.prism .side .fluid-nav button.nav {padding:4px 11px;color:alpha(@ink,.86);font-weight:500;}
+.prism .side .fluid-nav button.chosen {color:@ink;font-weight:650;}
+.prism .side .fluid-nav button:hover {background-color:alpha(@mist,.055);}
+.prism .side expander title {font-size:.88em;font-weight:600;letter-spacing:.2px;margin-bottom:4px;}
+.prism .side .spacer {margin:4px 7px;}
+.prism .nav-light,.prism .tab-light,.prism .facets {color:@accent;}
+.prism notebook.workspace-tabs>header {padding:0 2px 3px;}
+.prism notebook.workspace-tabs>header tab {padding:2px 9px 4px;margin:0 2px;border-radius:10px;}
+.prism notebook.workspace-tabs>header tab:checked {border-color:alpha(@mist,.18);box-shadow:inset 0 1px alpha(white,.075);background-image:linear-gradient(110deg,alpha(@accent,.105),transparent);}
+.prism notebook.workspace-tabs>header tab:checked image {color:@accent;}
+.prism notebook.workspace-tabs>header tab button {opacity:.56;}
+.prism notebook.workspace-tabs>header tab button:hover {opacity:1;background:alpha(@mist,.13);}
+.prism .workspace-banner {border:1px solid alpha(@mist,.19);border-radius:20px;background:linear-gradient(128deg,alpha(@tint,.74),alpha(@mist,.055) 50%,alpha(@accent,.13));box-shadow:inset 0 1px alpha(white,.10),0 5px 12px alpha(black,.09);}
+.prism .workspace-banner .headline {font-family:"Ubuntu Sans",sans-serif;font-size:2.04em;letter-spacing:-.8px;font-weight:670;}
+.prism .today {font-size:.95em;font-weight:500;color:alpha(@ink,.80);}
+.prism button.flat.banner-action,.prism button.flat.banner-link {padding:4px 12px;font-weight:600;}
+.prism button.flat.banner-action {background:linear-gradient(110deg,alpha(@accent,.29),alpha(@accent,.14));border-color:alpha(@accent,.48);}
+.prism button.flat.banner-action:hover {background:alpha(@accent,.34);}
+.prism button.flat.banner-action image {color:@accent;}
+.prism button.flat.banner-link {background:alpha(@mist,.07);border-color:alpha(@mist,.16);}
+.prism button.flat.banner-link:hover {background:alpha(@mist,.14);}
+.prism .bar {margin:0 1px 3px;padding:1px 5px;box-shadow:inset 0 1px alpha(white,.035);}
+.prism .status {padding:1px 12px 3px;}
+.prism headerbar .button-group {margin:1px 0;}
+.prism headerbar button.flat {min-height:21px;padding:1px 5px;}
+.prism headerbar {min-height:35px;padding:0 8px;}
+.prism notebook.workspace-tabs>header tab button.flat {padding:0;min-height:17px;min-width:17px;}
+.prism notebook.workspace-tabs>header tab {min-height:21px;padding:2px 7px 4px;}
+.prism notebook.workspace-tabs>header tab button.flat image {padding:1px;}
