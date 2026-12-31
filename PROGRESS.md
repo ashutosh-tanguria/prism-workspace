@@ -11,7 +11,9 @@ STOP revoked. Resumed from checkpoint `671c035` (implementation `4c44392`). Phas
 - Equation authoring: `ui/create/equation.h` inserts linear-notation equations with presets into Documents (body paragraph) and Slides (centered text object marked `equation`), preserved through native PPTX metadata.
 - Compilation: `cargo check --locked` passed; `scripts/native` compiled `ui/main.c` with the updated headers. No UI run, device check, PPTX fixture round trip or installer build was done this pass. Earlier runtime evidence stands.
 
-**Next continuation** — verify the new template and equation dialogs and grouped transform limits in GTK, and run a PPTX round trip with styles, groups and an equation. Remaining Phase I work still includes the open rows for independent PDF editing, Office fidelity, Docs/Sheets coverage, boards, file recovery, Pocket sync parity, network traversal and native platform hosts.
+- Smart alignment guides: `ui/create/studio.h` (`snap_axis`) and `ui/create/render.h` snap dragged object edges and centres to page and other-object edges/centres within 6 points and draw pink guides during the drag.
+
+**Next continuation** — verify the new template and equation dialogs, grouped transform limits and smart guides in GTK, and run a PPTX round trip with styles, groups and an equation. Remaining Phase I work still includes the open rows for independent PDF editing, Office fidelity, Docs/Sheets coverage, boards, file recovery, Pocket sync parity, network traversal and native platform hosts.
 
 ## STOPPED by user · Phase I only · 31 December 2026
 
