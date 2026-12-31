@@ -1,5 +1,25 @@
 #include "file_actions.h"
 #include "quick_look.h"
+static void engine_diagnostics_ready(Doc *d, const char *path) {
+    (void)d;
+    S(raw) = NULL;
+    if (!g_file_get_contents(path, &raw, NULL, NULL)) return;
+    g_unlink(path);
+    Shell *s = g_object_get_data(G_OBJECT(app), "diag-shell");
+    if (!s) return;
+    W *b = dialog(s, "Engine health & diagnostics", 480, 320);
+    W *view = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(view)), raw, -1);
+    APP(b, grow(scroll(view)));
+}
+static void show_engine_diagnostics(W *w, Shell *s) {
+    (void)w;
+    g_object_set_data(G_OBJECT(app), "diag-shell", s);
+    S(out) = scratch("txt");
+    job(s, NULL, "engine-diagnostics", out, (char *[]){"/dev/null", NULL}, engine_diagnostics_ready);
+}
 static void activate_file(W *b, guint index, Shell *s) {
     (void)b;
     gtk_selection_model_select_item(s->selection, index, TRUE);
@@ -209,6 +229,8 @@ static void make_browser(Shell *s) {
     cmd(actions, s, "edit-cut-symbolic", "Cut   Ctrl+X", "Cut");
     cmd(actions, s, "edit-paste-symbolic", "Paste   Ctrl+V", "Paste");
     cmd(actions, s, "document-edit-symbolic", "Rename", "Rename");
+    btn(actions, "view-list-symbolic", "Batch rename…", batch_rename_dialog, s);
+    btn(actions, "dialog-information-symbolic", "Engine diagnostics", show_engine_diagnostics, s);
     btn(actions, "document-open-symbolic", "Open with…", browser_open_with, s);
     btn(actions, "document-properties-symbolic", "Properties", file_properties, s);
     cmd(actions, s, "user-trash-symbolic", "Move to Trash", "Trash selected");

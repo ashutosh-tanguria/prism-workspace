@@ -58,6 +58,13 @@ impl AtomicFilesystem for Host {
         Ok(())
     }
 }
+pub fn open_source(path: &Path) -> Result<fs::File> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err("Select a regular file (symlinks rejected)".into());
+    }
+    Ok(fs::File::open(path)?)
+}
 pub fn projects() -> Result<PathBuf> {
     let data = Host.app_data_dir()?;
     let dir = data.join("Projects");

@@ -1,6 +1,8 @@
 //! Portable host for native conversions. No GTK, external converters or network.
 #[path = "platform/portable.rs"]
 mod platform;
+#[path = "space_bundle.rs"]
+mod space_bundle;
 use platform::Host;
 use prism::{
     Result, convert,
@@ -21,12 +23,35 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
-    if args[0] == "--capabilities" {
+    if args[0] == "--capabilities" || args[0] == "diagnostics" {
+        let caps = PlatformCapabilities::current_portable();
         println!(
-            "{:?}\n{}",
-            PlatformCapabilities::current_portable().platform,
+            "platform: {:?}\narch: {}\noperations: {}\nspace_bundle: true\noffice_native: docx,pptx,xlsx,odt,odp,ods\nimage_pdf: png,jpeg",
+            caps.platform,
+            std::env::consts::ARCH,
             convert::OPERATIONS.join(" ")
         );
+        return Ok(());
+    }
+    if args[0] == "space-pack" && args.len() == 3 {
+        let snapshot = Path::new(&args[1]);
+        let dest = Path::new(&args[2]);
+        if dest.try_exists()? {
+            return Err("Destination exists".into());
+        }
+        return space_bundle::pack(snapshot, dest);
+    }
+    if args[0] == "space-unpack" && args.len() == 3 {
+        let source = Path::new(&args[1]);
+        let dest = Path::new(&args[2]);
+        if dest.try_exists()? {
+            return Err("Destination exists".into());
+        }
+        let parent = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let stage = tempfile::Builder::new().prefix("prism-space-").tempdir_in(parent)?;
+        let out = stage.path().join("space");
+        space_bundle::unpack(source, &out, dest)?;
+        std::fs::rename(out, dest)?;
         return Ok(());
     }
     if args[0] == "projects" && args.len() == 1 {

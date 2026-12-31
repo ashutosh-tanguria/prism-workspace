@@ -92,7 +92,9 @@ internal data class DocParagraph(
     var alignment: String = "left",
     var list: Boolean = false,
     var bold: Boolean = false,
-    var italic: Boolean = false
+    var italic: Boolean = false,
+    var underline: Boolean = false,
+    var strike: Boolean = false
 )
 
 internal data class DocxModel(
@@ -111,7 +113,7 @@ internal object DocxEngine {
         var tables = 0; var images = 0; var drawings = 0; var hyperlinks = 0
         val paragraphs = ArrayList<DocParagraph>()
         var current: DocParagraph? = null
-        var runBold = false; var runItalic = false
+        var runBold = false; var runItalic = false; var runUnderline = false; var runStrike = false
         var inRunProps = false; var inParaProps = false
         var inTable = 0
         val parser = OfficePackage.parser(document)
@@ -123,7 +125,7 @@ internal object DocxEngine {
                         "tbl" -> { tables++; inTable++ }
                         "p" -> {
                             current = DocParagraph(if (inTable > 0) "Table row: " else "")
-                            runBold = false; runItalic = false
+                            runBold = false; runItalic = false; runUnderline = false; runStrike = false
                         }
                         "pPr" -> inParaProps = true
                         "rPr" -> inRunProps = true
@@ -141,12 +143,24 @@ internal object DocxEngine {
                             val italic = v == null || v != "0" && v != "false"
                             if (inRunProps) runItalic = italic else if (current != null) current?.italic = italic
                         }
+                        "u" -> {
+                            val v = OfficePackage.attr(parser, "val")
+                            val under = v == null || (v != "none" && v != "0" && v != "false")
+                            if (inRunProps) runUnderline = under else if (current != null) current?.underline = under
+                        }
+                        "strike" -> {
+                            val v = OfficePackage.attr(parser, "val")
+                            val struck = v == null || (v != "0" && v != "false")
+                            if (inRunProps) runStrike = struck else if (current != null) current?.strike = struck
+                        }
                         "t" -> {
                             val text = parser.nextText()
                             current?.text = (current?.text ?: "") + text
                             if (current != null) {
                                 if (runBold && !current!!.bold) current!!.bold = true
                                 if (runItalic && !current!!.italic) current!!.italic = true
+                                if (runUnderline && !current!!.underline) current!!.underline = true
+                                if (runStrike && !current!!.strike) current!!.strike = true
                             }
                         }
                         "tab" -> current?.text = (current?.text ?: "") + "\t"
@@ -160,7 +174,7 @@ internal object DocxEngine {
                     when (OfficePackage.local(parser)) {
                         "tbl" -> if (inTable > 0) inTable--
                         "pPr" -> inParaProps = false
-                        "rPr" -> { inRunProps = false; runBold = false; runItalic = false }
+                        "rPr" -> { inRunProps = false; runBold = false; runItalic = false; runUnderline = false; runStrike = false }
                         "p" -> {
                             current?.let { p ->
                                 if (p.text.isNotBlank() || paragraphs.isEmpty()) paragraphs.add(p)
@@ -200,18 +214,22 @@ internal object DocxEngine {
             if (p.style != "Normal" && p.style.isNotBlank()) body.append("<w:pStyle w:val=\"${OfficePackage.xmlEscape(p.style)}\"/>")
             if (p.alignment != "left" && p.alignment.isNotBlank()) body.append("<w:jc w:val=\"${OfficePackage.xmlEscape(p.alignment)}\"/>")
             if (p.list) body.append("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>")
-            if (p.bold || p.italic) {
+            if (p.bold || p.italic || p.underline || p.strike) {
                 body.append("<w:rPr>")
                 if (p.bold) body.append("<w:b/>")
                 if (p.italic) body.append("<w:i/>")
+                if (p.underline) body.append("<w:u w:val=\"single\"/>")
+                if (p.strike) body.append("<w:strike/>")
                 body.append("</w:rPr>")
             }
             body.append("</w:pPr>")
             body.append("<w:r>")
-            if (p.bold || p.italic || p.style == "Heading1" || p.style == "Heading2") {
+            if (p.bold || p.italic || p.underline || p.strike || p.style == "Heading1" || p.style == "Heading2") {
                 body.append("<w:rPr>")
                 if (p.bold || p.style.startsWith("Heading")) body.append("<w:b/>")
                 if (p.italic) body.append("<w:i/>")
+                if (p.underline) body.append("<w:u w:val=\"single\"/>")
+                if (p.strike) body.append("<w:strike/>")
                 if (p.style == "Heading1") body.append("<w:sz w:val=\"36\"/>")
                 else if (p.style == "Heading2") body.append("<w:sz w:val=\"30\"/>")
                 body.append("</w:rPr>")

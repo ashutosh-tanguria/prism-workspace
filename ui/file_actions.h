@@ -174,11 +174,104 @@ static void confirm_trash(Shell *s) {
     W *w = cl(btn(b, NULL, "Move to Trash", trash_confirmed, s), "destructive-action");
     g_object_set_data_full(G_OBJECT(w), "paths", g_steal_pointer(&files), (GDestroyNotify)g_ptr_array_unref);
 }
+static guint64 folder_total_size(const char *root, guint *items_out, guint depth) {
+    if (depth > 8 || *items_out > 20000) return 0;
+    GDir *dir = g_dir_open(root, 0, NULL);
+    if (!dir) return 0;
+    guint64 total = 0;
+    const char *name;
+    while ((name = g_dir_read_name(dir)) != NULL && *items_out <= 20000) {
+        S(child) = g_build_filename(root, name, NULL);
+        GStatBuf st;
+        if (g_lstat(child, &st)) continue;
+        (*items_out)++;
+        if (S_ISLNK(st.st_mode)) continue;
+        if (S_ISDIR(st.st_mode)) total += folder_total_size(child, items_out, depth + 1);
+        else if (S_ISREG(st.st_mode)) total += st.st_size;
+    }
+    g_dir_close(dir);
+    return total;
+}
+static char *file_sha256(const char *path, gint64 size) {
+    if (size < 0 || size > (64 << 20)) return g_strdup("Skipped (> 64 MiB)");
+    FILE *fp = g_fopen(path, "rb");
+    if (!fp) return g_strdup("Unreadable");
+    GChecksum *sum = g_checksum_new(G_CHECKSUM_SHA256);
+    guchar buf[32768];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, fp)) > 0)
+        g_checksum_update(sum, buf, n);
+    fclose(fp);
+    char *hex = g_strdup(g_checksum_get_string(sum));
+    g_checksum_free(sum);
+    return hex;
+}
+static void batch_rename_apply(W *w, Shell *s) {
+    W *b = gtk_widget_get_parent(w);
+    GPtrArray *files = g_object_get_data(G_OBJECT(b), "paths");
+    const char *prefix = TXT(g_object_get_data(G_OBJECT(b), "prefix"));
+    const char *suffix = TXT(g_object_get_data(G_OBJECT(b), "suffix"));
+    const char *find = TXT(g_object_get_data(G_OBJECT(b), "find"));
+    const char *rep = TXT(g_object_get_data(G_OBJECT(b), "replace"));
+    gboolean number = gtk_check_button_get_active(GTK_CHECK_BUTTON(g_object_get_data(G_OBJECT(b), "number")));
+    if (!files || !files->len) { dismiss(b); return; }
+    guint done = 0;
+    for (guint i = 0; i < files->len; i++) {
+        const char *path = files->pdata[i];
+        S(dir) = g_path_get_dirname(path);
+        S(base) = g_path_get_basename(path);
+        const char *dot = strrchr(base, '.');
+        gboolean has_ext = dot && dot != base;
+        S(stem) = has_ext ? g_strndup(base, dot - base) : g_strdup(base);
+        const char *ext = has_ext ? dot : "";
+        if (*find) {
+            g_autoptr(GString) gs = g_string_new(stem);
+            g_string_replace(gs, find, rep, 0);
+            g_free(stem);
+            stem = g_strdup(gs->str);
+        }
+        S(next_name) = number
+            ? F("%s%s%s_%03u%s", prefix, stem, suffix, i + 1, ext)
+            : F("%s%s%s%s", prefix, stem, suffix, ext);
+        if (strchr(next_name, '/') || !*next_name || EQ(next_name, ".") || EQ(next_name, "..") || EQ(next_name, base))
+            continue;
+        S(target) = g_build_filename(dir, next_name, NULL);
+        if (g_file_test(target, G_FILE_TEST_EXISTS)) continue;
+        g_autoptr(GFile) src = g_file_new_for_path(path);
+        g_autoptr(GFile) dst = g_file_new_for_path(target);
+        if (g_file_move(src, dst, G_FILE_COPY_NOFOLLOW_SYMLINKS | G_FILE_COPY_NO_FALLBACK_FOR_MOVE,
+                        NULL, NULL, NULL, NULL))
+            done++;
+    }
+    S(note) = F("Renamed %u of %u items", done, files->len);
+    msg(s, note);
+    dismiss(b);
+}
+static void batch_rename_dialog(W *w, Shell *s) {
+    (void)w;
+    g_autoptr(GPtrArray) files = file_snapshot(s);
+    if (!files->len) { msg(s, "Select files to rename"); return; }
+    S(title) = F("Batch rename %u item%s", files->len, files->len == 1 ? "" : "s");
+    W *b = dialog(s, title, 420, 260);
+    W *prefix = entry("Prefix (optional)");
+    W *suffix = entry("Suffix before extension (optional)");
+    W *find = entry("Find text in filename");
+    W *rep = entry("Replace with");
+    W *number = gtk_check_button_new_with_label("Append sequence number (_001, _002, …)");
+    APP(b, prefix); APP(b, suffix); APP(b, find); APP(b, rep); APP(b, number);
+    g_object_set_data_full(G_OBJECT(b), "paths", g_steal_pointer(&files), (GDestroyNotify)g_ptr_array_unref);
+    g_object_set_data(G_OBJECT(b), "prefix", prefix);
+    g_object_set_data(G_OBJECT(b), "suffix", suffix);
+    g_object_set_data(G_OBJECT(b), "find", find);
+    g_object_set_data(G_OBJECT(b), "replace", rep);
+    g_object_set_data(G_OBJECT(b), "number", number);
+    cl(btn(b, NULL, "Rename items", batch_rename_apply, s), "suggested-action");
+}
 static void file_properties(W *w, Shell *s) {
     g_autoptr(GPtrArray) files = file_snapshot(s);
     if (!files->len)
         return;
-    W *b = dialog(s, "File properties", 420, 200);
+    W *b = dialog(s, "File properties", 480, 320);
     S(summary) = F("%u selected", files->len);
     APP(b, cl(label(summary), "section"));
     for (guint i = 0; i < MIN(files->len, 8u); i++) {
@@ -191,11 +284,26 @@ static void file_properties(W *w, Shell *s) {
         gtk_label_set_selectable(GTK_LABEL(text), TRUE);
         gtk_widget_set_tooltip_text(text, name);
         APP(b, text);
-        S(size) = g_format_size(st.st_size);
         g_autoptr(GDateTime) date = g_date_time_new_from_unix_local(st.st_mtime);
         S(when) = date ? g_date_time_format(date, "%d %b %Y %H:%M") : g_strdup("");
-        S(line) = F("%s  •  %03o  •  %s", S_ISDIR(st.st_mode) ? "Folder" : size, st.st_mode & 0777, when);
-        APP(b, cl(label(line), "mini"));
+        if (S_ISDIR(st.st_mode)) {
+            guint items = 0;
+            guint64 bytes = folder_total_size(path, &items, 0);
+            S(size) = g_format_size(bytes);
+            S(line) = F("Folder · %u items · %s  •  %03o  •  %s", items, size, st.st_mode & 0777, when);
+            APP(b, cl(label(line), "mini"));
+        } else {
+            S(size) = g_format_size(st.st_size);
+            S(line) = F("%s  •  %03o  •  %s", size, st.st_mode & 0777, when);
+            APP(b, cl(label(line), "mini"));
+            if (S_ISREG(st.st_mode) && files->len == 1) {
+                S(sha) = file_sha256(path, st.st_size);
+                S(sline) = F("SHA-256: %s", sha);
+                W *sl = cl(label(sline), "mini");
+                gtk_label_set_selectable(GTK_LABEL(sl), TRUE);
+                APP(b, sl);
+            }
+        }
     }
     if (files->len > 8)
         APP(b, label("Showing the first eight items"));

@@ -162,6 +162,35 @@ fn worker(a: &[String]) -> Result<()> {
         "pdf-link" => pdf_crop::link(src, &staged, arg, a.get(4).ok_or("Missing target")?)?,
         "pdf-forms" => pdf_tools::list_forms(src, &staged)?,
         "pdf-fill" => pdf_tools::fill_forms(src, &staged, arg)?,
+        "engine-diagnostics" => {
+            let has = |cmd: &str| {
+                Command::new("which")
+                    .arg(cmd)
+                    .output()
+                    .map(|o| o.status.success())
+                    .unwrap_or(false)
+            };
+            let office_ok = platform::prism_office_available() != 0;
+            let report = format!(
+                "PRISM Engine Diagnostics\n\
+                 Platform: {} ({})\n\
+                 Native Office engines: DOCX, PPTX (col/bar/line/pie charts, tables, equations), XLSX (typed sparse + formulas), ODT, ODP, ODS\n\
+                 Native PDF overlays: text, image/signature, watermark, page numbers, background colour\n\
+                 qpdf (forms, links, split, merge, crop, AES-256): {}\n\
+                 pdftotext: {}\n\
+                 pdfsig (CAdES certificate store): {}\n\
+                 ffmpeg (video thumbnails): {}\n\
+                 Sandboxed LibreOffice fallback: {}\n",
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                if has("qpdf") { "available" } else { "missing" },
+                if has("pdftotext") { "available" } else { "missing" },
+                if has("pdfsig") { "available" } else { "missing" },
+                if has("ffmpeg") { "available" } else { "missing" },
+                if office_ok { "available" } else { "unavailable" },
+            );
+            fs::write(&staged, report)?;
+        }
         "crop" => pdf_crop::export(src, &staged, arg)?,
         "stamp-text" => {
             let av = |i: usize| a.get(i).map(String::as_str).ok_or("Missing argument");
