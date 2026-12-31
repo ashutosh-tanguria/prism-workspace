@@ -131,6 +131,14 @@ internal class Wireless(private val context: Context) {
     val scheduled get() = scheduler.getPendingJob(39471)!=null
     fun files() = library.walkTopDown().filter { it.isFile && !it.name.startsWith('.') }.sortedBy { it.path }.toList()
 
+    fun queueCopy(file: File, name: String = file.name): File = synchronized(lock) {
+        check(code.isNotEmpty()) { "Pair a desktop in Connect first" }
+        val target = File(library, "Phone")
+        val copy = file.inputStream().use { LocalFiles.copy(target, name, it) }
+        ensureScheduled()
+        copy
+    }
+
     fun ensureScheduled() {
         if (code.isEmpty() || scheduled) return
         runCatching {

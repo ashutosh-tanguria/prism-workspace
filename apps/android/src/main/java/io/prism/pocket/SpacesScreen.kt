@@ -1,0 +1,312 @@
+package io.prism.pocket
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.max
+
+@Composable
+internal fun SpacesScreen(
+    initialCard: String? = null,
+    onBack: () -> Unit,
+    onOpenUri: (Uri, Int) -> Unit,
+    onOpenScan: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val store = remember { SpacesStore(context) }
+    var boards by remember { mutableStateOf(store.boards()) }
+    var boardId by remember { mutableStateOf(boards.first().id) }
+    val board = boards.firstOrNull { it.id == boardId } ?: boards.first()
+    var message by remember { mutableStateOf("") }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    var showNewNote by remember { mutableStateOf(false) }
+    var noteTitle by remember { mutableStateOf("") }
+    var noteBody by remember { mutableStateOf("") }
+    var showBoards by remember { mutableStateOf(false) }
+    var newBoardName by remember { mutableStateOf("") }
+    var focus by remember { mutableStateOf<SpaceCard?>(null) }
+    val viewport = remember { Viewport() }
+    var editing by remember { mutableStateOf<SpaceCard?>(null) }
+    var relink by remember { mutableStateOf<SpaceCard?>(null) }
+    var pageCard by remember { mutableStateOf<SpaceCard?>(null) }
+    var pageText by remember { mutableStateOf("") }
+    var snap by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf<SpaceCard?>(null) }
+
+    LaunchedEffect(initialCard) {
+        if (initialCard != null) {
+            val owner = boards.find { b -> b.cards.any { it.id == initialCard } }
+            if (owner != null) {
+                boardId = owner.id
+                selectedId = initialCard
+                focus = owner.cards.first { it.id == initialCard }
+            } else message = "This card is no longer available"
+        }
+    }
+
+    fun reload() {
+        boards = store.boards()
+        if (boards.none { it.id == boardId }) boardId = boards.first().id
+    }
+
+    val pickFile = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri != null) {
+            val name = runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                    null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull() ?: "File"
+            val old = relink
+            relink = null
+            val retained = runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.isSuccess
+            if (old == null) store.addFile(boardId, uri, name)
+            else store.updateCard(boardId, old.copy(reference = uri.toString(), title = name))
+            reload()
+            message = if (retained) "Linked $name" else "Temporary link. Reconnect if permission expires."
+        }
+    }
+
+    BackHandler { onBack() }
+
+    ToolScreen("Spaces", "${board.name} · ${board.cards.size} cards", onBack, actions = {
+        TextButton(onClick = { showBoards = !showBoards }) { Text("Boards") }
+        TextButton(onClick = { editing = null; noteTitle = ""; noteBody = ""; showNewNote = true }) { Text("+ Note") }
+        TextButton(onClick = { relink = null; pickFile.launch(arrayOf("*/*")) }) { Text("+ File") }
+    }) {
+        MessageBanner(message) { message = "" }
+        if (showBoards) {
+            GlassCard(Modifier.fillMaxWidth().padding(12.dp)) {
+                Text("Spaces", style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    boards.forEach { b ->
+                        SmallChip(b.name, b.id == boardId) { boardId = b.id; showBoards = false; selectedId = null }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(newBoardName, { newBoardName = it.take(80) },
+                        Modifier.weight(1f), label = { Text("New space name") }, singleLine = true)
+                    TextButton(enabled = newBoardName.isNotBlank(), onClick = {
+                        val created = store.createBoard(newBoardName)
+                        newBoardName = ""
+                        boardId = created.id
+                        showBoards = false
+                        reload()
+                    }) { Text("Create") }
+                }
+            }
+        }
+        val colors = MaterialTheme.colorScheme
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            Canvas(Modifier.fillMaxSize().pointerInput(boardId) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val next = (viewport.scale * zoom).coerceIn(.25f, 4f)
+                    viewport.offset = centroid - (centroid - viewport.offset) * (next / viewport.scale) + pan
+                    viewport.scale = next
+                }
+            }) {
+                drawRect(colors.background)
+                val grid = 35f * viewport.scale
+                var x = (viewport.offset.x % grid + grid) % grid
+                while (x < size.width) {
+                    var y = (viewport.offset.y % grid + grid) % grid
+                    while (y < size.height) {
+                        drawCircle(colors.primary.copy(alpha = .18f), 1.5f, Offset(x, y))
+                        y += grid
+                    }
+                    x += grid
+                }
+            }
+            for (stored in board.cards) key(stored.id) {
+                val card = dragging?.takeIf { it.id == stored.id } ?: stored
+                val cardColor = Color(card.color)
+                val width = with(androidx.compose.ui.platform.LocalDensity.current) { (card.width * 140 * viewport.scale).toDp() }
+                val height = with(androidx.compose.ui.platform.LocalDensity.current) { (card.height * 110 * viewport.scale).toDp() }
+                val x = with(androidx.compose.ui.platform.LocalDensity.current) { (card.x * 140 * viewport.scale + viewport.offset.x).toDp() }
+                val y = with(androidx.compose.ui.platform.LocalDensity.current) { (card.y * 110 * viewport.scale + viewport.offset.y).toDp() }
+                val selected = card.id == selectedId
+                Column(Modifier.offset(x, y).size(width.coerceAtLeast(86.dp), height.coerceAtLeast(60.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF1B1B20).copy(alpha = .92f))
+                    .border(if (selected) 2.dp else 1.dp,
+                        if (selected) colors.primary else cardColor.copy(alpha = .55f), RoundedCornerShape(18.dp))
+                    .pointerInput(stored, boardId, snap) {
+                        detectDragGestures(
+                            onDragStart = { selectedId = stored.id; dragging = stored },
+                            onDragCancel = { dragging = null },
+                            onDragEnd = {
+                                val moved = dragging
+                                dragging = null
+                                if (moved != null && !moved.locked) {
+                                    val final = if (!snap) moved else moved.copy(
+                                        x = kotlin.math.round(moved.x * 4) / 4,
+                                        y = kotlin.math.round(moved.y * 110 / 35) * 35 / 110)
+                                    store.updateCard(boardId, final)
+                                    reload()
+                                }
+                            }
+                        ) { change, delta ->
+                            change.consume()
+                            val previous = dragging ?: stored
+                            if (!previous.locked) dragging = previous.copy(
+                                x = previous.x + delta.x / (140f * viewport.scale),
+                                y = previous.y + delta.y / (110f * viewport.scale))
+                        }
+                    }
+                    .clickable {
+                        if (selectedId == card.id) focus = card else selectedId = card.id
+                    }.padding(10.dp)) {
+                    Text(when (card.kind) {
+                        SpaceCardKind.NOTE -> "Note"
+                        SpaceCardKind.FILE -> "File"
+                        SpaceCardKind.SCAN -> "Scan"
+                        SpaceCardKind.IMAGE -> "Image"
+                        SpaceCardKind.FOLDER -> "Folder"
+                        SpaceCardKind.SPACE -> "Space"
+                        SpaceCardKind.LINK -> "Link"
+                    }, color = cardColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(card.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (card.subtitle.isNotBlank()) Text(card.subtitle, color = Color.White.copy(alpha = .72f),
+                        fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (card.locked) Text("Locked", color = Color.White.copy(alpha = .55f), fontSize = 8.sp)
+                }
+            }
+        }
+        val chosen = board.cards.firstOrNull { it.id == selectedId }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SmallChip("Snap", snap) { snap = !snap }
+            ActionButton("Home") { viewport.scale = 1f; viewport.offset = Offset.Zero }
+            if (chosen != null) {
+                if (chosen.kind == SpaceCardKind.FILE || chosen.kind == SpaceCardKind.IMAGE) {
+                    ActionButton("Relink") { relink = chosen; pickFile.launch(arrayOf("*/*")) }
+                    ActionButton("Page / slide") { pageText = (chosen.page + 1).toString(); pageCard = chosen }
+                }
+                ActionButton("Open") { focus = chosen }
+                ActionButton(if (chosen.locked) "Unlock" else "Lock") {
+                    store.updateCard(boardId, chosen.copy(locked = !chosen.locked)); reload()
+                }
+                ActionButton("Smaller") {
+                    store.updateCard(boardId, chosen.copy(width = max(.6f, chosen.width - .3f), height = max(.5f, chosen.height - .2f)))
+                    reload()
+                }
+                ActionButton("Larger") {
+                    store.updateCard(boardId, chosen.copy(width = (chosen.width + .3f).coerceAtMost(6f), height = (chosen.height + .2f).coerceAtMost(4f)))
+                    reload()
+                }
+                ActionButton("Nested space") {
+                    val created = store.createBoard("${chosen.title} space", boardId)
+                    store.addCard(boardId, SpaceCard(java.util.UUID.randomUUID().toString(),
+                        SpaceCardKind.SPACE, created.name, "Nested", created.id, color = 0xFF9C6B4A.toInt()))
+                    reload()
+                    message = "Created nested space"
+                }
+                ActionButton("Delete") {
+                    store.removeCard(boardId, chosen.id); selectedId = null; reload()
+                }
+            } else {
+                Text("Pinch to zoom · drag cards · tap twice to open", style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant)
+            }
+        }
+        pageCard?.let { card ->
+            val number = pageText.toIntOrNull()
+            AlertDialog(onDismissRequest = { pageCard = null }, title = { Text("Page or slide") },
+                text = { OutlinedTextField(pageText, { pageText = it.filter(Char::isDigit).take(6) }, singleLine = true) },
+                confirmButton = {
+                    TextButton(enabled = number != null && number > 0, onClick = {
+                        store.updateCard(boardId, card.copy(page = requireNotNull(number) - 1, subtitle = "Page $number"))
+                        pageCard = null
+                        reload()
+                    }) { Text("Save") }
+                })
+        }
+        if (showNewNote) {
+            AlertDialog(onDismissRequest = { showNewNote = false },
+                title = { Text(if (editing == null) "New space note" else "Edit space note") },
+                text = {
+                    Column {
+                        OutlinedTextField(noteTitle, { noteTitle = it.take(120) }, label = { Text("Title") }, singleLine = true)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(noteBody, { noteBody = it.take(4000) }, label = { Text("Text") }, maxLines = 8)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = noteTitle.isNotBlank() || noteBody.isNotBlank(), onClick = {
+                        val title = noteTitle.ifBlank { noteBody.take(24) }
+                        val old = editing
+                        if (old == null) store.addNote(boardId, title, noteBody)
+                        else store.updateCard(boardId, old.copy(title = title, reference = noteBody, subtitle = noteBody.take(280)))
+                        editing = null
+                        noteTitle = ""; noteBody = ""; showNewNote = false; reload()
+                    }) { Text(if (editing == null) "Add" else "Save") }
+                },
+                dismissButton = { TextButton(onClick = { showNewNote = false }) { Text("Cancel") } })
+        }
+        focus?.let { card ->
+            AlertDialog(onDismissRequest = { focus = null },
+                title = { Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                text = {
+                    Column {
+                        Text("${card.kind.name.lowercase().replaceFirstChar { it.uppercase() }} · ${card.subtitle}",
+                            style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.height(8.dp))
+                        if (card.kind == SpaceCardKind.NOTE) Text(card.reference.ifBlank { "Empty note" })
+                        else if (card.kind == SpaceCardKind.SCAN) Text("Offline scan session · ${card.subtitle}")
+                        else Text(card.reference, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        focus = null
+                        when (card.kind) {
+                            SpaceCardKind.NOTE -> {
+                                editing = card; noteTitle = card.title; noteBody = card.reference; showNewNote = true
+                            }
+                            SpaceCardKind.SCAN -> onOpenScan(card.reference)
+                            SpaceCardKind.SPACE -> { boardId = card.reference; showBoards = false; selectedId = null }
+                            SpaceCardKind.FILE, SpaceCardKind.IMAGE -> runCatching {
+                                onOpenUri(Uri.parse(card.reference), card.page)
+                            }
+                            else -> Unit
+                        }
+                    }) { Text("Open") }
+                },
+                dismissButton = { TextButton(onClick = { focus = null }) { Text("Close") } })
+        }
+    }
+}
+
+private class Viewport {
+    var offset by mutableStateOf(Offset.Zero)
+    var scale by mutableStateOf(1f)
+}

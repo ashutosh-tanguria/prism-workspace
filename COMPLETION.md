@@ -20,18 +20,18 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
 | F. PRISM Sheets | 18 | 11.11% | 11.11% | 2 | 0 | 13 | 0 | 3 |
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 3 |
-| H. PDF Studio Pro | 19 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 8 |
+| H. PDF Studio Pro | 19 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 4 |
 | I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 19 | 0 | 7 |
 | J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 6 |
 | K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
 | L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 13 | 0 | 4 |
-| M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 25 | 1 | 1 |
+| M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 26 | 1 | 0 |
 | N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 17 | 0 | 8 |
 | O. Cross-platform architecture | 14 | 0.00% | 0.00% | 0 | 0 | 12 | 0 | 2 |
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **3.86%** | **3.51%** | 15 | 4 | 273 | 3 | 71 |
+| **Weighted overall** | **366** | **3.86%** | **3.51%** | 15 | 4 | 278 | 3 | 66 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -208,11 +208,11 @@ Replace, rotate and crop. | In progress | qpdf page rotation and selective CropB
 Resize and compression. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Text and image overlays. | In progress | —
 Watermarks and backgrounds. | In progress | —
-Page numbering. | Not implemented | —
-Metadata and bookmarks. | Not implemented | —
+Page numbering. | In progress | Desktop position and prefix export, unverified.
+Metadata and bookmarks. | In progress | Desktop Info and Pocket metadata and bookmark editing, unverified.
 Links. | Not implemented | —
-Password protection. | Not implemented | —
-Forms and form filling. | Not implemented | —
+Password protection. | In progress | Desktop qpdf and Pocket PDFBox AES-256. Interoperability and security review outstanding.
+Forms and form filling. | In progress | Pocket AcroForm text, choices and buttons. XFA excluded. Unverified.
 Offline OCR where supported. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Print. | Not implemented | —
 Visual signatures. | In progress | —
@@ -353,11 +353,11 @@ Annotations. | In progress | PROGRESS.md · reader baseline only. Verify across 
 Image viewing and editing. | In progress | —
 Media playback. | In progress | —
 Supported Office viewing. | In progress | Physical PPTX swipe and ink passed. Simplified rendering. Binary PPT opens in a bounded text-only view; device check pending.
-Document scanning. | Not implemented | —
+Document scanning. | In progress | Camera2, automatic/manual capture, gallery, page editing, bundled OCR, searchable PDF, sharing and queued sync integrated. Physical operation unverified.
 PDF creation and utilities. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Notes and drawing. | In progress | Notebook.kt and tests/NotebookChecks.kt · history, recovery and bounded UTF-8 import. Signed device UI observed. Recovery interaction and drawing still pending.
-Spaces. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
-Practical native authoring. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending
+Spaces. | In progress | SpacesScreen.kt · cards, nested boards, note editing, page targets and relinking integrated. Bundles and device qualification open.
+Practical native authoring. | In progress | OfficeScreens.kt · DOCX, XLSX and CSV subset. Rich round-trip fidelity open.
 Device pairing. | In progress | —
 File transfers. | In progress | —
 Offline functionality. | In progress | Notebook.kt · installed archive and restore passed. Search, export and persistence tests pending

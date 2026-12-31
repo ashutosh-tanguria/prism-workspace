@@ -58,6 +58,18 @@ internal fun motionAllowed(): Boolean {
     }
 }
 
+private sealed interface PocketRoute {
+    data class Scanner(val sessionId: String? = null) : PocketRoute
+    data class PdfStudio(val bytes: ByteArray? = null, val name: String = "Document.pdf") : PocketRoute
+    data class Spaces(val card: String? = null) : PocketRoute
+    data object Files : PocketRoute
+    data object Search : PocketRoute
+    data class ImageEditor(val uri: Uri? = null) : PocketRoute
+    data class Media(val uri: Uri? = null) : PocketRoute
+    data class Docx(val uri: Uri? = null) : PocketRoute
+    data class Sheets(val uri: Uri? = null) : PocketRoute
+}
+
 class Pocket:ComponentActivity(){
     private val prefs by lazy { getSharedPreferences("local",0) }
     private val incoming by lazy { File(filesDir,"Incoming") }
@@ -122,11 +134,14 @@ class Pocket:ComponentActivity(){
         var bitmap by remember(uri){mutableStateOf<Bitmap?>(null)}
         var deck by remember(uri) { mutableStateOf<Deck?>(null) }
         var pure by remember(uri) { mutableStateOf(false) }
-        var autoOpen by remember(uri) { mutableStateOf(true) }
-        var page by remember(uri) { mutableIntStateOf(prefs.getInt("reader.page.$uri", 0).coerceAtLeast(0)) }
+        var targetReader by remember { mutableStateOf<Pair<Uri, Int>?>(null) }
+        val requested = targetReader?.takeIf { it.first == uri }
+        var autoOpen by remember(uri) { mutableStateOf(requested == null) }
+        var page by remember(uri) { mutableIntStateOf(requested?.second ?: prefs.getInt("reader.page.$uri", 0).coerceAtLeast(0)) }
         var pages by remember(uri){mutableIntStateOf(0)}
         var edit by remember{mutableStateOf(false)}
         var continuous by remember(uri){mutableStateOf(true)}
+        var route by remember { mutableStateOf<PocketRoute?>(null) }
         fun work(task:suspend ()->Unit){
             scope.launch{
                 try{withContext(Dispatchers.IO){task()}}
@@ -225,6 +240,7 @@ class Pocket:ComponentActivity(){
         }
         LaunchedEffect(uri,page){
             val u=uri?:return@LaunchedEffect
+            targetReader = null
             val requestedPage=page
             body="";bitmap=null;edit=false;mime="";status=""
             data class Preview(val name:String,val type:String,val image:Bitmap?=null,
@@ -298,6 +314,72 @@ class Pocket:ComponentActivity(){
         val tabScroll = remember(tab) { ScrollState(0) }
         var menu by remember{mutableStateOf(false)}
         var search by remember{mutableStateOf("")}
+        val activeRoute = route
+        if (activeRoute != null) {
+            fun openTarget(target: Uri, targetPage: Int) {
+                targetReader = target to targetPage.coerceAtLeast(0)
+                if (uri == target) page = targetPage.coerceAtLeast(0)
+                uri = target
+                continuous = true
+                autoOpen = false
+                showLibrary = false
+                tab = 1
+                route = null
+            }
+            when (activeRoute) {
+                is PocketRoute.Scanner -> ScannerScreen(
+                    initialSessionId = activeRoute.sessionId,
+                    onBack = { route = null },
+                    onOpenPdf = { bytes, name -> route = PocketRoute.PdfStudio(bytes, name) }
+                )
+                is PocketRoute.PdfStudio -> PdfStudioScreen(
+                    initialBytes = activeRoute.bytes,
+                    initialName = activeRoute.name,
+                    onBack = { route = null }
+                )
+                is PocketRoute.Spaces -> SpacesScreen(
+                    initialCard = activeRoute.card,
+                    onBack = { route = null },
+                    onOpenUri = ::openTarget,
+                    onOpenScan = { id -> route = PocketRoute.Scanner(id) }
+                )
+                PocketRoute.Files -> FileManagerScreen(
+                    onCard = { route = PocketRoute.Spaces(it) },
+                    onScan = { route = PocketRoute.Scanner(it) },
+                    onBack = { route = null },
+                    onOpenUri = ::openTarget,
+                    onSearch = { route = PocketRoute.Search }
+                )
+                PocketRoute.Search -> UniversalSearchScreen(
+                    onNote = { id ->
+                        prefs.edit().putString("notebook.active", id).apply()
+                        tab = 2
+                        route = null
+                    },
+                    onCard = { route = PocketRoute.Spaces(it) },
+                    onBack = { route = null },
+                    onOpenUri = ::openTarget,
+                    onOpenScan = { id -> route = PocketRoute.Scanner(id) }
+                )
+                is PocketRoute.ImageEditor -> ImageEditorScreen(
+                    initialUri = activeRoute.uri,
+                    onBack = { route = null }
+                )
+                is PocketRoute.Media -> MediaScreen(
+                    initialUri = activeRoute.uri,
+                    onBack = { route = null }
+                )
+                is PocketRoute.Docx -> DocxScreen(
+                    onBack = { route = null },
+                    initialUri = activeRoute.uri
+                )
+                is PocketRoute.Sheets -> SheetsScreen(
+                    onBack = { route = null },
+                    initialUri = activeRoute.uri
+                )
+            }
+            return
+        }
         if (pure) {
             DisposableEffect(Unit) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -415,6 +497,46 @@ class Pocket:ComponentActivity(){
                                 }
                             }
                         }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Scanner() }, padding = 14) {
+                                Text("Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Camera · OCR · PDF", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.PdfStudio() }, padding = 14) {
+                                Text("PDF Studio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Edit · sign · protect", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Files }, padding = 14) {
+                                Text("Files", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Offline library", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Search }, padding = 14) {
+                                Text("Search", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Files · OCR · notes", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Docx() }, padding = 14) {
+                                Text("Docs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("DOCX editor", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Sheets() }, padding = 14) {
+                                Text("Sheets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("XLSX · formulas", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Spaces() }, padding = 14) {
+                                Text("Spaces 2.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Visual canvas", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.ImageEditor() }, padding = 14) {
+                                Text("Images", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Crop · ink · export", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                             Text("Appearance", Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
                             Box {
@@ -452,10 +574,38 @@ class Pocket:ComponentActivity(){
                             }
                             if (matches.size>limit) TextButton(onClick={limit+=24}) { Text("Show more") }
                         }
-                        OutlinedButton(onClick={pick.launch(arrayOf("*/*"))}){Text("Choose file")}
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={pick.launch(arrayOf("*/*"))}, modifier = Modifier.weight(1f)){Text("Choose file")}
+                            OutlinedButton(onClick={route = PocketRoute.Files}, modifier = Modifier.weight(1f)){Text("File manager")}
+                            IconButton(onClick={route = PocketRoute.Search}){Text("Find", fontSize = 11.sp, color = colors.primary)}
+                        }
                         val u=uri
                         if(u!=null){
+                            val ext = filename.substringAfterLast('.', "").lowercase()
                             Text(filename,style=MaterialTheme.typography.titleMedium)
+                            ChipRow {
+                                if (ext == "pdf" || mime == "application/pdf") {
+                                    ActionButton("Edit in PDF Studio", primary = true) {
+                                        work {
+                                            val bytes = cr.openInputStream(u)?.use { DocumentImaging.readBounded(it) }
+                                                ?: error("File is unavailable")
+                                            withContext(Dispatchers.Main) { route = PocketRoute.PdfStudio(bytes, filename) }
+                                        }
+                                    }
+                                }
+                                if (mime.startsWith("image/")) {
+                                    ActionButton("Edit image", primary = true) { route = PocketRoute.ImageEditor(u) }
+                                }
+                                if (mime.startsWith("audio/") || mime.startsWith("video/")) {
+                                    ActionButton("Open player", primary = true) { route = PocketRoute.Media(u) }
+                                }
+                                if (ext == "docx") {
+                                    ActionButton("Edit in Docs", primary = true) { route = PocketRoute.Docx(u) }
+                                }
+                                if (ext == "xlsx" || ext == "csv") {
+                                    ActionButton("Edit in Sheets", primary = true) { route = PocketRoute.Sheets(u) }
+                                }
+                            }
                             if(pages>0) Row(verticalAlignment=Alignment.CenterVertically) {
                                 Text(if(continuous) "Continuous reading" else "Single page", Modifier.weight(1f), style=MaterialTheme.typography.labelLarge)
                                 TextButton(onClick={continuous=!continuous}) { Text(if(continuous) "Single page" else "Continuous") }
@@ -474,8 +624,57 @@ class Pocket:ComponentActivity(){
                             }){Text("Share")}
                         }
                     }
-                    2->{Notebook(prefs);Sketch(prefs)}
-                    3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text(if (images.size == 1) "Export 1 page" else "Export ${images.size} pages")}}
+                    2->{
+                        GlassCard(Modifier.fillMaxWidth(), onClick = { route = PocketRoute.Spaces() }, padding = 14) {
+                            Text("Open Spaces 2.0 Canvas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Infinite visual boards for PDFs, scans, notes and files.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        Notebook(prefs);Sketch(prefs)
+                    }
+                    3->{
+                        GlassCard(Modifier.fillMaxWidth(), onClick = { route = PocketRoute.Scanner() }, padding = 14) {
+                            Text("Document Scanner", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Camera2 capture, perspective warp, filters, offline OCR and searchable PDF.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        GlassCard(Modifier.fillMaxWidth(), onClick = { route = PocketRoute.PdfStudio() }, padding = 14) {
+                            Text("PDF Studio Pro", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Reorder, rotate, crop, merge, watermark, annotate, sign, redact and encrypt.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.ImageEditor() }, padding = 14) {
+                                Text("Image Editor", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("Crop · filters · ink", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Media() }, padding = 14) {
+                                Text("Media Player", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("Audio · video queue", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Docx() }, padding = 14) {
+                                Text("PRISM Docs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("Native DOCX", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Sheets() }, padding = 14) {
+                                Text("PRISM Sheets", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("XLSX · formulas", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Files }, padding = 14) {
+                                Text("File Manager", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("Library & incoming", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                            GlassCard(Modifier.weight(1f), onClick = { route = PocketRoute.Search }, padding = 14) {
+                                Text("Universal Search", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("Files · OCR · Spaces", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        HorizontalDivider(color=colors.outline.copy(alpha=.22f))
+                        Text("Images to PDF", style = MaterialTheme.typography.titleMedium)
+                        Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")}
+                        if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text(if (images.size == 1) "Export 1 page" else "Export ${images.size} pages")}
+                    }
                     4->{
                         Surface(shape=RoundedCornerShape(22.dp),color=colors.primary.copy(alpha=.09f),contentColor=colors.onSurface) {
                             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
