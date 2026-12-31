@@ -1,3 +1,5 @@
+mod bundle;
+mod resume;
 mod connect;
 mod pdf_crop;
 #[cfg(target_os = "linux")]
@@ -63,7 +65,7 @@ fn worker(a: &[String]) -> Result<()> {
         return Err("Destination already exists".into());
     }
     let file = fs::canonicalize(&a[2])?;
-    if !file.is_file() {
+    if !file.is_file() && !(op == "bundle" && file.is_dir()) {
         return Err("Select a regular file".into());
     }
     let src = file.to_str().ok_or("Invalid path")?;
@@ -93,6 +95,7 @@ fn worker(a: &[String]) -> Result<()> {
     let arg = a.get(3).map(String::as_str).unwrap_or("1");
     match op {
         "format-json" | "csv-json" | "json-csv" => prism::data(op, &file, &staged)?,
+        "bundle" => bundle::pack(&a[2..], &staged)?,
         "crop" => pdf_crop::export(src, &staged, arg)?,
         "merge" | "pages" | "rotate" | "compress" => {
             let mut c = Command::new("qpdf");

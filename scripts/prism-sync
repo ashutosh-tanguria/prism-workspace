@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Foreground, additive sync over the explicitly authorized Android Debug Bridge."""
+import hashlib
+import os
+from pathlib import Path, PurePosixPath
+import shlex
+import subprocess
+import sys
+import tempfile
+import uuid
+
+ADB = ['adb']
+BASE = '/sdcard/Download/PRISM Sync'
+
+
+def run(*args):
+    return subprocess.check_output(args, stderr=subprocess.PIPE, timeout=600)
+
+
+def shell(*args):
+    return run(*ADB, 'shell', '-T', shlex.join(args))
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def phone_hash(path):
+    value = shell('sha256sum', path).split()[0].decode()
+    if len(value) != 64:
+        raise ValueError('Cannot check phone file')
+    return value
+
+
+def visible(name):
+    return all(part not in ('', '.', '..') and not part.startswith('.') and
+               not any(ord(c) < 32 or c in '\\:*?"<>|' for c in part)
+               for part in name.split('/'))
+
+
+def sync(source):
+    if source.is_symlink() or not source.exists() or not visible(source.name):
+        raise ValueError('Choose a visible document or folder')
+    source = source.resolve()
+    single = source.is_file()
+    if not single and not source.is_dir():
+        raise ValueError('Select a file or directory')
+    root = source.parent if single else source
+    remote = BASE + '/' + ('Selected files' if single else source.name)
+    shell('mkdir', '-p', remote)
+    local = {}
+    for path in [source] if single else root.rglob('*'):
+        name = path.relative_to(root).as_posix()
+        if visible(name) and not path.is_symlink() and path.is_file():
+            local[name] = digest(path)
+    phone = {}
+    for raw in shell('find', remote, '-type', 'f', '-print0').split(b'\0'):
+        if not raw:
+            continue
+        path = raw.decode()
+        name = PurePosixPath(path).relative_to(remote).as_posix()
+        if visible(name) and (not single or name == source.name):
+            phone[name] = phone_hash(path)
+    if len(local)+len(phone)>8192:
+        raise ValueError('Choose a smaller folder')
+    sent = received = conflicts = 0
+
+    def upload(src, name, expected):
+        nonlocal sent
+        if phone.get(name)==expected:
+            return
+        dest = remote+'/'+name
+        temp = remote+'/.prism-'+uuid.uuid4().hex
+        shell('mkdir', '-p', str(PurePosixPath(dest).parent))
+        try:
+            run(*ADB, 'push', str(src), temp)
+            if phone_hash(temp)!=expected:
+                raise ValueError('Source changed while uploading')
+            shell('mv','-n',temp,dest)
+            if phone_hash(dest)!=expected:
+                raise ValueError('Destination changed. Both originals kept.')
+            sent += 1
+        finally:
+            shell('rm','-f',temp)
+
+    def download(name, dest, expected):
+        nonlocal received
+        if not dest.resolve().is_relative_to(root) or dest.is_symlink():
+            raise ValueError('Unsafe local path')
+        if dest.exists() and dest.is_file() and digest(dest)==expected:
+            return
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+            tmp = Path(folder)/'download'
+            run(*ADB,'pull',remote+'/'+name,str(tmp))
+            if not tmp.is_file() or tmp.is_symlink() or digest(tmp)!=expected:
+                raise ValueError('Source changed while downloading')
+            os.link(tmp,dest)
+        received += 1
+
+    for name in sorted(local.keys()|phone.keys()):
+        path = root/name
+        if name not in local:
+            download(name,path,phone[name])
+        elif name not in phone:
+            upload(path,name,local[name])
+        elif phone[name]!=local[name]:
+            # Keep both originals in place. Deterministic sibling names make reruns idempotent.
+            for side, sha in [('phone',phone[name]),('desktop',local[name])]:
+                copy = path.with_name(f'{path.stem} ({side} {sha[:12]}){path.suffix}')
+                rel = copy.relative_to(root).as_posix()
+                if side=='phone':
+                    download(name,copy,sha)
+                else:
+                    upload(path,rel,sha)
+            conflicts += 1
+    return f'{sent} sent, {received} received, {conflicts} differences preserved.\n{remote}'
+
+
+def main():
+    devices = [line.split()[0].decode() for line in run('adb','devices').splitlines()[1:]
+               if line.split()[1:2] == [b'device']]
+    if len(devices)!=1:
+        raise ValueError('Connect exactly one authorized Android device')
+    ADB.extend(['-s',devices[0]])
+    if len(sys.argv)>1:
+        sources = sys.argv[1:]
+    else:
+        kind = run('zenity','--list','--title=PRISM Sync','--column=Choose what to sync',
+                   'Folder','Files').strip()
+        sources = run('zenity','--file-selection','--title=Sync with Android Downloads',
+                      *(['--directory'] if kind==b'Folder' else ['--multiple','--separator=\n'])).decode().rstrip('\n').split('\n')
+        run('zenity','--question','--no-markup','--text=Sync visible files with '+devices[0]+
+            ' in Downloads/PRISM Sync?\nBoth versions of differing files are kept. No deletions.\n'+'\n'.join(sources))
+    return '\n'.join(sync(Path(item)) for item in sources)
+
+
+if __name__=='__main__':
+    try:
+        message=main()
+    except Exception as exc:
+        if isinstance(exc,subprocess.CalledProcessError) and exc.cmd[0]=='zenity':
+            sys.exit(0)
+        message = exc.stderr.decode(errors='replace')[:300] if isinstance(exc,subprocess.CalledProcessError) else str(exc)
+        if len(sys.argv)==1:
+            subprocess.run(['zenity','--error','--no-markup','--text='+message])
+        sys.exit(message)
+    if len(sys.argv)==1:
+        run('zenity','--info','--no-markup','--text='+message)
+    print(message)

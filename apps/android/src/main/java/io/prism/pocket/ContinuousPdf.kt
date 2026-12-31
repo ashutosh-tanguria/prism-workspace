@@ -32,6 +32,11 @@ internal fun ContinuousPdf(
     key(source, pages) {
         val state = rememberLazyListState(initialFirstVisibleItemIndex = initialPage.coerceIn(0, pages - 1))
         val decoder = remember { Mutex() }
+        val cache = remember {
+            object : android.util.LruCache<Int, Bitmap>(24 * 1024 * 1024) {
+                override fun sizeOf(key: Int, value: Bitmap) = value.allocationByteCount
+            }
+        }
         val scope = rememberCoroutineScope()
         val current by remember {
             derivedStateOf {
@@ -61,13 +66,15 @@ internal fun ContinuousPdf(
                 contentPadding = PaddingValues(bottom = 12.dp)) {
                 // Count overload avoids building a giant list of page numbers in memory.
                 items(pages, key = { it }) { page ->
-                    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+                    var bitmap by remember { mutableStateOf(cache.get(page)) }
                     var failed by remember { mutableStateOf(false) }
                     var retry by remember { mutableIntStateOf(0) }
                     LaunchedEffect(page, retry) {
                         failed = false
                         try {
-                            bitmap = decoder.withLock { withContext(Dispatchers.IO) { renderPage(page) } }
+                            bitmap = cache.get(page) ?: decoder.withLock {
+                                withContext(Dispatchers.IO) { renderPage(page).also { cache.put(page, it) } }
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -83,10 +90,7 @@ internal fun ContinuousPdf(
                                 if (failed) TextButton(onClick = { retry++ }) { Text("Retry page ${page + 1}") }
                                 else Text("Loading page ${page + 1}…", style = MaterialTheme.typography.labelMedium)
                             }
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Page ${page + 1}", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
-                                TextButton(onClick = { openPage(page) }) { Text("Open") }
-                            }
+
                         }
                     }
                 }

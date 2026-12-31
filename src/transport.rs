@@ -22,6 +22,7 @@ pub enum Role<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protocol {
     SingleFileV1,
+    ResumableV2,
 }
 
 pub trait Transport {

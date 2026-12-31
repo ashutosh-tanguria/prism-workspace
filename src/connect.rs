@@ -16,11 +16,11 @@ use std::{
     net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     time::{Duration, Instant},
 };
-fn hex(x: &[u8]) -> String {
+pub(super) fn hex(x: &[u8]) -> String {
     x.iter().map(|b| format!("{b:02x}")).collect()
 }
 fn local(addr: IpAddr) -> bool {
-    matches!(addr,IpAddr::V4(i) if i.is_private()||i.is_loopback())
+    matches!(addr,IpAddr::V4(i) if i.is_private()||i.is_loopback()||matches!(i.octets(), [100,64..=127,_,_]))
 }
 fn tls(server: bool) -> Result<(SslContext, String)> {
     let mut b = SslContext::builder(SslMethod::tls())?;
@@ -147,11 +147,11 @@ fn transfer(mut s: impl Read + Write, send: bool, path: &Path) -> Result<()> {
 }
 pub fn start(a: &[String]) -> Result<()> {
     let role = match a.first().map(String::as_str) {
-        Some("host") if matches!(a.len(), 4 | 5) => Role::Host {
+        Some("host" | "host2") if matches!(a.len(), 4 | 5) => Role::Host {
             bind: a[3].parse()?,
             qr: a.get(4).map(Path::new),
         },
-        Some("join") if a.len() == 3 => Role::Join,
+        Some("join" | "join2") if a.len() == 3 => Role::Join,
         _ => return Err("Invalid Connect role or arguments".into()),
     };
     let direction = match a[1].as_str() {
@@ -159,6 +159,10 @@ pub fn start(a: &[String]) -> Result<()> {
         "receive" => Direction::Receive,
         _ => return Err("Invalid transfer direction".into()),
     };
+    if a[0].ends_with('2') {
+        let channel = LanTls.approve(Protocol::ResumableV2, role, direction)?;
+        return super::resume::transfer(channel, direction == Direction::Send, Path::new(&a[2]));
+    }
     run(&LanTls, role, direction, Path::new(&a[2]))
 }
 
@@ -172,10 +176,15 @@ impl Transport for LanTls {
     type Channel = SslStream<TcpStream>;
     fn approve(
         &self,
-        Protocol::SingleFileV1: Protocol,
+        protocol: Protocol,
         role: Role<'_>,
         direction: Direction,
     ) -> Result<Self::Channel> {
+        let version = if protocol == Protocol::ResumableV2 {
+            "PR2"
+        } else {
+            "PR1"
+        };
         platform::deadline(120);
         let send = direction == Direction::Send;
         let (ctx, pin) = tls(matches!(role, Role::Host { .. }))?;
@@ -188,7 +197,7 @@ impl Transport for LanTls {
             rand_bytes(&mut random)?;
             let token = hex(&random);
             let code = format!(
-                "PR1|{}|{pin}|{token}|{}",
+                "{version}|{}|{pin}|{token}|{}",
                 l.local_addr()?,
                 if send { "S" } else { "R" }
             );
@@ -211,6 +220,19 @@ impl Transport for LanTls {
                 f.write_all(&data)?;
             }
             println!("Invite {code}");
+            // Only broadcast the service and public certificate hint, never the invitation.
+            if bind.is_ipv4() && !bind.is_loopback() {
+                let hint = format!("PRISM-NEARBY/1 {}", &pin[..12]);
+                std::thread::spawn(move || {
+                    if let Ok(udp) = std::net::UdpSocket::bind((bind, 0)) {
+                        let _ = udp.set_broadcast(true);
+                        for _ in 0..60 {
+                            let _ = udp.send_to(hint.as_bytes(), "255.255.255.255:48731");
+                            std::thread::sleep(Duration::from_secs(2));
+                        }
+                    }
+                });
+            }
             let mut peer = None;
             for _ in 0..6 {
                 let (t, addr) = l.accept()?;
@@ -242,7 +264,7 @@ impl Transport for LanTls {
             let code = line()?;
             let p: Vec<_> = code.split('|').collect();
             if p.len() != 5
-                || p[0] != "PR1"
+                || p[0] != version
                 || p[3].len() != 48
                 || p[4] != (if send { "R" } else { "S" })
             {

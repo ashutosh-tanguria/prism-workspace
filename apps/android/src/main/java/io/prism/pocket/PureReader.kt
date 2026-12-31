@@ -39,7 +39,7 @@ import kotlin.math.roundToInt
 private data class Mark(val highlight: Boolean, val points: List<Offset>)
 
 // Keep markup local. Scope each layer to the grant, page and a small preview fingerprint.
-private fun layerKey(source: String, page: Int, image: Bitmap): String {
+internal fun layerKey(source: String, page: Int, image: Bitmap): String {
     val digest = MessageDigest.getInstance("SHA-256")
     digest.update("$source/$page/${image.width}/${image.height}".toByteArray())
     if (image.config != Bitmap.Config.HARDWARE) {
@@ -106,6 +106,7 @@ internal fun PureReader(
     }
     val selected = page.toString() in bookmarks
     var draw by remember { mutableStateOf(false) }
+    var erase by remember { mutableStateOf(false) }
     var highlight by remember { mutableStateOf(false) }
     var transform by remember(source, page) { mutableStateOf(ReaderTransform()) }
     val full = marks.sumOf { it.points.size } >= 8192
@@ -192,8 +193,31 @@ internal fun PureReader(
                     translationY = transform.y
                 }.clipToBounds()) {
                     Image(bitmap.asImageBitmap(), name, Modifier.fillMaxSize())
-                    Canvas(Modifier.matchParentSize().pointerInput(key, draw, highlight, full) {
-                        if (!draw || full) return@pointerInput
+                    Canvas(Modifier.matchParentSize().pointerInput(key, draw, highlight, erase, full) {
+                        if (!draw) return@pointerInput
+                        if (erase) {
+                            detectTapGestures { tap ->
+                                val radius = 18.dp.toPx()
+                                val index = marks.indexOfLast { mark ->
+                                    mark.points.zipWithNext().any { (a, b) ->
+                                        val ax = a.x * size.width
+                                        val ay = a.y * size.height
+                                        val dx = (b.x - a.x) * size.width
+                                        val dy = (b.y - a.y) * size.height
+                                        val t = (((tap.x-ax)*dx + (tap.y-ay)*dy) /
+                                            (dx*dx + dy*dy).coerceAtLeast(.001f)).coerceIn(0f,1f)
+                                        (tap - Offset(ax+t*dx,ay+t*dy)).getDistance() <= radius
+                                    }
+                                }
+                                if (index >= 0) {
+                                    redo.clear()
+                                    redo.add(marks.removeAt(index))
+                                    saveMarks(store, key, marks)
+                                }
+                            }
+                            return@pointerInput
+                        }
+                        if (full) return@pointerInput
                         fun sample(p: Offset) {
                             if (draft.size < minOf(2048, 8192 - marks.sumOf { it.points.size })) draft.add(Offset(
                                 (p.x / size.width).coerceIn(0f, 1f),
@@ -261,11 +285,13 @@ internal fun PureReader(
                             valueRange = 0f..(pages - 1).toFloat())
                         if (target.roundToInt() != page) Text("Page ${target.roundToInt() + 1}")
                     }
-                    if (full && draw) Text("Page ink limit reached. Undo to continue.")
+                    if (erase && draw) Text("Tap a stroke to erase it. Redo restores it.")
+                    else if (full && draw) Text("Page ink limit reached. Undo to continue.")
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         if (draw && key != null) {
-                            Tool(if (highlight) "Use pen" else "Highlight") { highlight = !highlight }
+                            Tool(if (highlight) "Use pen" else "Highlight") { erase = false; highlight = !highlight }
+                            Tool(if (erase) "Draw" else "Erase") { erase = !erase }
                             Tool("Undo", marks.isNotEmpty()) {
                                 redo.add(marks.removeAt(marks.lastIndex))
                                 saveMarks(store, key, marks)

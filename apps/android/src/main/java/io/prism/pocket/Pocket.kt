@@ -118,7 +118,34 @@ class Pocket:ComponentActivity(){
                 catch(e:Exception){status=e.message?.take(110)?:"Cannot access this file"}
             }
         }
-        val pick=rememberLauncherForActivityResult(OpenDocument()){it?.let{uri=it;tab=1}}
+        var recent by remember { mutableStateOf(prefs.getString("recent.reader", null)) }
+        var bundleFiles by remember { mutableStateOf(emptyList<Uri>()) }
+        var bundleTree by remember { mutableStateOf<Uri?>(null) }
+        val chooseBatch = rememberLauncherForActivityResult(OpenMultipleDocuments()) {
+            if (it.isNotEmpty()) { bundleFiles = it; bundleTree = null }
+        }
+        val chooseTree = rememberLauncherForActivityResult(OpenDocumentTree()) {
+            if (it != null) { bundleTree = it; bundleFiles = emptyList() }
+        }
+        fun sendPrepared(prepare: () -> File) {
+            val code = invitation
+            val link = Direct()
+            active = link
+            status = "Preparing transfer…"
+            work {
+                try {
+                    val file = prepare()
+                    try {
+                        link.join(code,incoming,true,file.name,file.length(),{file.inputStream()}) { status=it }
+                        status = "Transfer verified"
+                    } finally { file.delete() }
+                } finally { active = null; invitation = "" }
+            }
+        }
+        val pick=rememberLauncherForActivityResult(OpenDocument()){it?.let{
+            runCatching { cr.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            uri=it;tab=1
+        }}
         val select=rememberLauncherForActivityResult(OpenMultipleDocuments()){images=it.take(24)}
         val pdf=rememberLauncherForActivityResult(CreateDocument("application/pdf")){out->if(out!=null)work{makePdf(out,images);status="PDF exported"}}
         val save=rememberLauncherForActivityResult(CreateDocument("text/plain")){out->if(out!=null)work{cr.openOutputStream(out)!!.bufferedWriter().use{it.write(body)};status="Copy saved"}}
@@ -170,6 +197,10 @@ class Pocket:ComponentActivity(){
                 if (pages > 0) {
                     page = requestedPage.coerceIn(0, pages - 1)
                     prefs.edit().putInt("reader.page.$u", page).apply()
+                    if (u.scheme == "file" || cr.persistedUriPermissions.any { it.uri == u && it.isReadPermission }) {
+                        recent = u.toString()
+                        prefs.edit().putString("recent.reader", recent).putString("recent.name", preview.name).apply()
+                    }
                     if (autoOpen) {
                         pure = true
                         autoOpen = false
@@ -251,7 +282,7 @@ class Pocket:ComponentActivity(){
                         TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Open") }
                         Text(filename, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall)
-                        TextButton(onClick = { continuous = false }) { Text("File options") }
+                        TextButton(onClick = { page = prefs.getInt("reader.page.$currentUri",page).coerceIn(0,pages-1); continuous = false }) { Text("File options") }
                     }
                     if (slides != null) Text("PPTX preview · simplified layouts", Modifier.padding(horizontal = 16.dp),
                         style = MaterialTheme.typography.labelSmall)
@@ -285,10 +316,24 @@ class Pocket:ComponentActivity(){
                                 .padding(22.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 Text("Open a file",style=MaterialTheme.typography.headlineMedium,
                                     fontWeight=FontWeight.SemiBold)
-                                Text("Read a PDF, view an image or edit a text copy.",
+                                Text("Read a PDF, review slides or annotate a page.",
                                     style=MaterialTheme.typography.bodyMedium, color=colors.onSurfaceVariant)
                                 Button(onClick={pick.launch(arrayOf("*/*"))},
                                     modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Browse files") }
+                                recent?.let { last ->
+                                    OutlinedButton(onClick = {
+                                        val target = Uri.parse(last)
+                                        if (uri == target && pages > 0) {
+                                            page = prefs.getInt("reader.page.$target", page).coerceIn(0, pages-1)
+                                            pure = true
+                                        }
+                                        uri = target
+                                        tab = 1
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Continue · ${prefs.getString("recent.name","Document")} · ${prefs.getInt("reader.page.$last",0)+1}",
+                                            maxLines=1, overflow=TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
                         }
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -335,11 +380,89 @@ class Pocket:ComponentActivity(){
                     2->{Notebook(prefs);Sketch(prefs)}
                     3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text(if (images.size == 1) "Export 1 page" else "Export ${images.size} pages")}}
                     4->{
-                        Text("One transfer over your local network. Compare the six digits before approving on desktop.")
+                        var nearby by remember { mutableStateOf("") }
+                        LaunchedEffect(Unit) {
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    java.net.DatagramSocket(48731).use { socket ->
+                                        socket.soTimeout=1500
+                                        var last=0L
+                                        while(isActive) {
+                                            val packet=java.net.DatagramPacket(ByteArray(80),80)
+                                            try {
+                                                socket.receive(packet)
+                                                val hint=String(packet.data,0,packet.length)
+                                                if (packet.address.isSiteLocalAddress && hint.matches(Regex("PRISM-NEARBY/1 [a-f0-9]{12}"))) {
+                                                    nearby="Nearby · ${packet.address.hostAddress} · scan its private QR"
+                                                    last=System.nanoTime()
+                                                }
+                                            } catch (_:java.net.SocketTimeoutException) {
+                                                if(System.nanoTime()-last>6000000000L) nearby=""
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if(nearby.isNotEmpty()) Text(nearby,color=colors.primary)
+                        Text("LAN or private VPN · Compare the six digits before approving on desktop.")
                         OutlinedTextField(invitation,{invitation=it.take(300)},label={Text("Desktop invitation")},
                             modifier=Modifier.fillMaxWidth(),singleLine=true,
                             visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
                         OutlinedButton(onClick={runCatching{scan.launch(null)}.onFailure{status="Camera unavailable"}}){Text("Scan QR with camera")}
+                        if (active==null) {
+                            val doc = uri
+                            val slides = deck
+                            val count = pages
+                            if (doc!=null && count>0) {
+                                fun frame(n:Int) = slides?.render(n,1700) ?: render(doc,n).first
+                                Row {
+                                    TextButton(onClick={
+                                        val pos = prefs.getInt("reader.page.$doc", page).coerceIn(0,count-1)
+                                        sendPrepared {
+                                            val hash=cr.identity(doc)
+                                            val packet=readingPacket(prefs,doc,hash,pos,frame(pos))
+                                            File(cacheDir,"PRISM-$hash-${System.currentTimeMillis()}.prismread").apply { writeBytes(packet) }
+                                        }
+                                    }) { Text("Send page & ink") }
+                                    TextButton(onClick={
+                                        work {
+                                            val restored=restorePacket(prefs,doc,cr.identity(doc),incoming,count,::frame)
+                                            withContext(Dispatchers.Main) {
+                                                if (uri==doc) {
+                                                    page=restored.first
+                                                    tab=1
+                                                    pure=true
+                                                    if (restored.second) Toast.makeText(this@Pocket,"Local ink kept. Other copy in Incoming.",Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        }
+                                    }) { Text("Continue") }
+                                }
+                            }
+                            Row {
+                                TextButton(onClick={chooseBatch.launch(arrayOf("*/*"))}) { Text("Pick files") }
+                                TextButton(onClick={chooseTree.launch(null)}) { Text("Pick folder") }
+                                TextButton(onClick={
+                                    val text=getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
+                                    val bytes=text?.toByteArray()
+                                    if (bytes==null || bytes.size !in 1..65536) status="Copy up to 64 KiB of plain text first"
+                                    else sendPrepared { File(cacheDir,"Clipboard-${System.currentTimeMillis()}.txt").apply { writeBytes(bytes) } }
+                                }) { Text("Send clipboard") }
+                            }
+                            if (bundleTree!=null || bundleFiles.isNotEmpty()) {
+                                Text("ZIP · skips hidden entries · 2 GiB maximum")
+                                Button(onClick={
+                                    val files=bundleFiles
+                                    val tree=bundleTree
+                                    sendPrepared {
+                                        val zip=File(cacheDir,"PRISM-${System.currentTimeMillis()}.zip")
+                                        try { cr.bundle(zip,files,tree); zip }
+                                        catch(e:Exception) { zip.delete(); throw e }
+                                    }
+                                }) { Text(if (bundleTree!=null) "Send selected folder" else "Send ${bundleFiles.size} files") }
+                            }
+                        }
                         if(active!=null)Button(onClick={active?.cancel()}){Text("Cancel")}
                         else for(send in listOf(false,true)){
                             val u=uri

@@ -27,12 +27,15 @@ class Direct {
     }
     fun join(code:String,folder:File,sending:Boolean,name:String,size:Long,source:()->InputStream,report:(String)->Unit):File? {
         val fields=code.trim().split('|')
-        require(fields.size==5 && fields[0]=="PR1" && fields[3].matches(Regex("[a-f0-9]{48}")))
+        require(fields.size==5 && fields[0] in listOf("PR1","PR2") && fields[3].matches(Regex("[a-f0-9]{48}")))
+        val resume=fields[0]=="PR2"
         require(fields[4]==if(sending) "R" else "S"){"Choose the matching direction"}
         val (ip,port)=fields[1].split(':')
         require(ip.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")))
         val addr=InetAddress.getByName(ip)
-        require(addr.isSiteLocalAddress || addr.isLoopbackAddress)
+        val octets = addr.address.map { it.toInt() and 255 }
+        require(addr.isSiteLocalAddress || addr.isLoopbackAddress ||
+            (octets.size == 4 && octets[0] == 100 && octets[1] in 64..127))
         val ctx=SSLContext.getInstance("TLSv1.3")
         ctx.init(null,arrayOf(Invitation(fields[2])),null)
         val tcp=Socket()
@@ -51,14 +54,14 @@ class Direct {
             require(input.readByte().toInt()==89)
             tls.soTimeout=30000
             val hash=MessageDigest.getInstance("SHA-256")
-            fun pump(from:InputStream,to:OutputStream,total:Long){
+            fun pump(from:InputStream,to:OutputStream?,total:Long,prefix:MessageDigest?=null){
                 val buf=ByteArray(65536)
                 var left=total
                 var last=0L
                 while(left>0){
                     val n=from.read(buf,0,minOf(left,buf.size.toLong()).toInt())
                     if(n<=0)throw EOFException()
-                    hash.update(buf,0,n);to.write(buf,0,n);left-=n
+                    hash.update(buf,0,n);prefix?.update(buf,0,n);to?.write(buf,0,n);left-=n
                     if(System.nanoTime()-last>250000000){report("Direct LAN • ${100*(total-left)/total}%");last=System.nanoTime()}
                 }
             }
@@ -66,7 +69,21 @@ class Direct {
                 val bytes=name.toByteArray()
                 require(bytes.size in 1..255 && size>=0){"File length unavailable"}
                 output.writeLong(size);output.writeByte(bytes.size);output.write(bytes)
-                source().use { pump(it,output,size) }
+                output.flush()
+                if (resume) {
+                    val offset=input.readLong()
+                    require(offset in 0..size)
+                    val prefix=MessageDigest.getInstance("SHA-256")
+                    source().use {
+                        pump(it,null,offset,prefix)
+                        output.write(prefix.digest());output.flush()
+                        when(input.read()) {
+                            1 -> pump(it,output,size-offset)
+                            0 -> { hash.reset(); source().use { fresh -> pump(fresh,output,size) } }
+                            else -> throw EOFException()
+                        }
+                    }
+                } else source().use { pump(it,output,size) }
                 output.write(hash.digest());output.flush()
                 require(input.read()==75)
                 return null
@@ -76,10 +93,32 @@ class Direct {
             val filename=String(ByteArray(input.readUnsignedByte()).also{input.readFully(it)},Charsets.UTF_8)
             require(filename.isNotEmpty() && !filename.startsWith('.') && filename.none{it=='/'||it=='\\'||it.isISOControl()})
             folder.mkdirs()
-            val tmp=File.createTempFile("prism", ".part",folder)
             val dest=File(folder,filename)
+            if(dest.exists()) throw java.nio.file.FileAlreadyExistsException(filename)
+            val id=MessageDigest.getInstance("SHA-256").digest("$total:$filename".toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val tmp=if(resume) File(folder,".prism-$id.part") else File.createTempFile("prism", ".part",folder)
             try{
-                tmp.outputStream().use { pump(input,it,total);it.fd.sync() }
+                RandomAccessFile(tmp,"rw").use { file ->
+                    file.channel.tryLock()?.use {
+                        var offset=file.length()
+                        require(offset in 0..total)
+                        if(resume) {
+                            output.writeLong(offset);output.flush()
+                            val prefix=MessageDigest.getInstance("SHA-256")
+                            tmp.inputStream().use { pump(it,null,offset,prefix) }
+                            val proof=ByteArray(32);input.readFully(proof)
+                            if(prefix.digest().contentEquals(proof)) output.writeByte(1)
+                            else {
+                                offset=0L;file.setLength(0);hash.reset();output.writeByte(0)
+                            }
+                            output.flush()
+                        }
+                        file.seek(offset)
+                        pump(input,java.nio.channels.Channels.newOutputStream(file.channel),total-offset)
+                        file.fd.sync()
+                    } ?: error("Another transfer is using this file")
+                }
                 val expected=ByteArray(32);input.readFully(expected)
                 require(hash.digest().contentEquals(expected))
                 // Android can reject hard links in app storage. Only this process writes
@@ -91,7 +130,7 @@ class Direct {
                 }
                 output.writeByte(75);output.flush()
                 return dest
-            }finally{tmp.delete()}
+            }finally{if(!resume)tmp.delete()}
         }
     }
 }

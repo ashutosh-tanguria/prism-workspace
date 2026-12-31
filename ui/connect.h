@@ -6,7 +6,9 @@ typedef struct {
     GWeakRef owner;
     W *directory, *stop, *result, *code, *qr, *approve, *ip, *send, *start, *join;
     char *file, *image;
-    gboolean done;
+    Shell *shell;
+    W *resume, *options;
+    gboolean done, temporary;
 } Link;
 static void link_free(void *ptr) {
     Link *l = ptr;
@@ -17,6 +19,7 @@ static void link_free(void *ptr) {
     g_clear_object(&l->lines);
     g_clear_object(&l->p);
     g_weak_ref_clear(&l->owner);
+    if (l->temporary) g_unlink(l->file);
     g_free(l->file);
     g_free(l->image);
     g_free(l);
@@ -72,13 +75,13 @@ static void start_peer(W *w, Link *l) {
     }
     if (!send)
         put("receive-dir", dir);
-    if (!host && (!g_str_has_prefix(TXT(l->code), "PR1|") || strlen(TXT(l->code)) > 300)) {
+    if (!host && ((!g_str_has_prefix(TXT(l->code), "PR1|") && !g_str_has_prefix(TXT(l->code), "PR2|")) || strlen(TXT(l->code)) > 300)) {
         gtk_label_set_text(GTK_LABEL(l->result), "Paste a valid PRISM invitation");
         return;
     }
     l->image = scratch("pgm");
     l->p = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE, NULL, exe,
-                            "connect", host ? "host" : "join", send ? "send" : "receive",
+                            "connect", host ? "host2" : g_str_has_prefix(TXT(l->code),"PR2|") ? "join2" : "join", send ? "send" : "receive",
                             send ? l->file : dir, host ? TXT(l->ip) : NULL, l->image, NULL);
     if (!l->p)
         return;
@@ -86,6 +89,12 @@ static void start_peer(W *w, Link *l) {
         S(t) = F("%s\n", TXT(l->code));
         g_output_stream_write_all(g_subprocess_get_stdin_pipe(l->p), t, strlen(t), NULL, NULL, NULL);
     }
+    // Collapse setup controls while the QR is visible, including on short displays.
+    g_autoptr(GObject) panel=g_weak_ref_get(&l->owner);
+    if (panel) for (W *child=NEXT(CHILD(GTK_WIDGET(panel))); child && child!=l->stop; child=NEXT(child))
+        gtk_widget_hide(child);
+    gtk_widget_hide(l->options);
+    gtk_widget_hide(l->start); gtk_widget_hide(l->join);
     gtk_widget_set_sensitive(l->start, FALSE);
     gtk_widget_set_sensitive(l->join, FALSE);
     gtk_widget_set_sensitive(l->directory, FALSE);
@@ -113,8 +122,57 @@ static void stop_peer(W *w, Link *l) {
     gtk_widget_hide(l->approve);
     gtk_label_set_text(GTK_LABEL(l->result), "Stopped • close to start another transfer");
 }
+static void link_payload(Link *l,const char *path,const char *title) {
+    if (l->temporary) g_unlink(l->file);
+    g_free(l->file); l->file=g_strdup(path); l->temporary=TRUE;
+    gtk_check_button_set_label(GTK_CHECK_BUTTON(l->send),title);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(l->send),TRUE);
+    gtk_widget_show(l->send);
+    gtk_label_set_text(GTK_LABEL(l->result),"Ready • create or join an invitation");
+}
+static void bundle_ready(GObject *source,GAsyncResult *res,gpointer data) {
+    g_autoptr(GObject) panel=data;
+    Link *l=g_object_get_data(panel,"link");
+    const char *path=g_object_get_data(source,"output");
+    gboolean ok=g_subprocess_wait_check_finish(G_SUBPROCESS(source),res,NULL);
+    if (!l || l->p || !ok) {
+        g_unlink(path);
+        if (l && !l->p) gtk_label_set_text(GTK_LABEL(l->result),"Check sizes, links and read permissions");
+        return;
+    }
+    link_payload(l,path,"Send selected files as ZIP");
+}
+static void link_bundle(W *w,Link *l) {
+    g_autoptr(GPtrArray) files=file_snapshot(l->shell);
+    if (!files->len || files->len>4096 || l->p) return;
+    S(path)=F("%s/PRISM-%ld.zip",temp,(long)g_get_real_time());
+    g_autoptr(GPtrArray) args=g_ptr_array_new();
+    g_ptr_array_add(args,exe); g_ptr_array_add(args,"convert"); g_ptr_array_add(args,"bundle");
+    g_ptr_array_add(args,path);
+    for(guint i=0;i<files->len;i++) g_ptr_array_add(args,files->pdata[i]);
+    g_ptr_array_add(args,NULL);
+    g_autoptr(GSubprocess) p=g_subprocess_newv((const char *const *)args->pdata,G_SUBPROCESS_FLAGS_NONE,NULL);
+    if(!p) return;
+    gtk_label_set_text(GTK_LABEL(l->result),"Preparing ZIP • excludes hidden entries");
+    g_object_set_data_full(G_OBJECT(p),"output",g_strdup(path),g_free);
+    g_subprocess_wait_check_async(p,NULL,bundle_ready,g_weak_ref_get(&l->owner));
+}
+#include "handoff.h"
+static void link_clipboard(GObject *source,GAsyncResult *result,gpointer data) {
+    g_autoptr(GObject) panel=data;
+    Link *l=g_object_get_data(panel,"link");
+    S(text)=gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source),result,NULL);
+    if (!l || l->p) return;
+    S(path)=F("%s/Clipboard-%ld.txt",temp,(long)g_get_real_time());
+    if (text && *text && strlen(text)<=65536 && g_file_set_contents(path,text,-1,NULL))
+        link_payload(l,path,"Send clipboard text");
+    else gtk_label_set_text(GTK_LABEL(l->result),"Choose plain text up to 64 KiB");
+}
+static void link_copy(W *w, Link *l) {
+    if (!l->p) gdk_clipboard_read_text_async(gtk_widget_get_clipboard(w),NULL,link_clipboard,g_weak_ref_get(&l->owner));
+}
 static void connect_panel(Shell *s) {
-    W *b = pad(box(1, 12), 12);
+    W *b = pad(box(1, 6), 9);
     GtkPopover *pop = GTK_POPOVER(s->pop);
     gtk_popover_set_child(pop, b);
     gtk_widget_set_size_request(b, 345, -1);
@@ -125,7 +183,8 @@ static void connect_panel(Shell *s) {
     APP(b, header);
     APP(header, cl(icon("network-transmit-receive-symbolic"), "filemark"));
     APP(header, wide(title("Connect", "title")));
-    APP(header, title("Direct LAN", "chip"));
+    APP(header, title("LAN / VPN", "chip"));
+    l->shell=s;
     l->ip = entry("Private IPv4 address");
     struct ifaddrs *list = NULL;
     if (!getifaddrs(&list)) {
@@ -147,7 +206,8 @@ static void connect_panel(Shell *s) {
     Doc *d = current(s);
     l->file = d ? g_strdup(d->path) : NULL;
     S(name) = l->file ? g_path_get_basename(l->file) : NULL;
-    S(t) = F("Send %s", name ? name : "");
+    S(shortname)=name ? g_utf8_substring(name,0,MIN(35,g_utf8_strlen(name,-1))) : NULL;
+    S(t) = F("Send %s%s", shortname ?: "", name && !EQ(name,shortname) ? "…" : "");
     l->send = gtk_check_button_new_with_label(t);
     if (l->file && g_file_test(l->file, G_FILE_TEST_IS_REGULAR))
         APP(b, l->send);
@@ -161,6 +221,17 @@ static void connect_panel(Shell *s) {
     APP(b, title("Receive directory", "muted"));
     APP(b, l->directory = entry("Full directory path"));
     gtk_editable_set_text(GTK_EDITABLE(l->directory), directory);
+    l->options=box(0,4);
+    APP(b,l->options);
+    btn(l->options,NULL,"Clipboard text",link_copy,l);
+    if (d && d->pdf) {
+        btn(l->options,NULL,"Send page",reading_prepare,l);
+        l->resume=btn(l->options,NULL,"Continue",reading_prepare,l);
+    }
+    if (first_file(s)!=GTK_INVALID_LIST_POSITION) {
+        W *batch=btn(b,NULL,"Bundle Files selection • up to 500 MiB",link_bundle,l);
+        gtk_widget_set_tooltip_text(batch,"Includes visible subfolders. Hidden entries skipped, symbolic links rejected.");
+    }
     l->stop = btn(b, NULL, "Cancel transfer", stop_peer, l);
     gtk_widget_hide(l->stop);
     l->start = btn(b, NULL, "Create private invitation", start_peer, l);
@@ -172,6 +243,7 @@ static void connect_panel(Shell *s) {
     APP(r, wide(l->code));
     l->join = btn(r, NULL, "Join", start_peer, l);
     l->qr = gtk_picture_new();
+    gtk_picture_set_can_shrink(GTK_PICTURE(l->qr),TRUE);
     APP(b, l->qr);
     gtk_widget_set_size_request(l->qr, 240, 240);
     gtk_widget_hide(l->qr);
