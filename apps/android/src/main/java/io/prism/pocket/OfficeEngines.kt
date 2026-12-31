@@ -260,6 +260,27 @@ internal data class SheetData(
 }
 
 internal class SheetWorkbook(var sheets: MutableList<SheetData>) {
+
+    fun rename(index: Int, title: String) {
+        val previous = sheets[index].name
+        val replacement = "'" + title.replace("'", "''") + "'!"
+        // String constants are captured as a whole and never rewritten.
+        val token = Regex(""""(?:""|[^"])*"|'(?:''|[^'])*'!|[\p{L}\p{N}_.]+!""")
+        val changes = mutableListOf<Pair<SheetCell,String>>()
+        for (sheet in sheets) for (cell in sheet.cells.values) {
+            if (!cell.input.startsWith("=") || '!' !in cell.input) continue
+            val updated = token.replace(cell.input) { match ->
+                val value = match.value
+                if (value.endsWith('!') && value.dropLast(1).removeSurrounding("'")
+                        .replace("''", "'").equals(previous,true)) replacement else value
+            }
+            require(updated.length <= 8192) { "Renaming would make a formula too long" }
+            if (updated != cell.input) changes.add(cell to updated)
+        }
+        changes.forEach { (cell, input) -> cell.input = input }
+        sheets[index].name = title
+        invalidate()
+    }
     internal val cache = HashMap<String, EvalValue>()
     fun invalidate() = cache.clear()
     fun sheet(name: String): SheetData? = sheets.firstOrNull { it.name.equals(name, true) }
@@ -309,6 +330,7 @@ internal object SheetRefs {
         val b = parse(to) ?: return emptyList()
         val c0 = minOf(a.first, b.first); val c1 = maxOf(a.first, b.first)
         val r0 = minOf(a.second, b.second); val r1 = maxOf(a.second, b.second)
+        require((r1-r0+1).toLong() * (c1-c0+1) <= max) { "Range exceeds supported size" }
         val out = ArrayList<String>()
         for (r in r0..r1) for (c in c0..c1) {
             out.add(colName(c) + r)
@@ -329,7 +351,9 @@ internal class FormulaEvaluator(private val workbook: SheetWorkbook) {
         workbook.cache[key]?.let { return it }
         val cell = sheet.cells[ref] ?: return EvalValue.Empty
         val input = cell.input
+        if (input.startsWith("'")) return EvalValue.Text(input.drop(1))
         if (!input.startsWith("=")) return literal(input)
+        if (active.size >= 64 || input.length > 8192) return EvalValue.Err("#LIMIT!")
         if (!active.add(key)) return EvalValue.Err("#CYCLE!")
         // Mark cycle participation in the global cache so later lookups stay bounded.
         val result = try {
@@ -458,7 +482,8 @@ internal class FormulaEvaluator(private val workbook: SheetWorkbook) {
             if (c == '"') {
                 pos++
                 val sb = StringBuilder()
-                while (pos < src.length && src[pos] != '"') {
+                while (pos < src.length) {
+                    if (src[pos] == '"' && src.getOrNull(pos + 1) != '"') break
                     if (src[pos] == '"' && src.getOrNull(pos + 1) == '"') { sb.append('"'); pos += 2 }
                     else sb.append(src[pos++])
                 }
@@ -479,6 +504,19 @@ internal class FormulaEvaluator(private val workbook: SheetWorkbook) {
                 val raw = src.substring(start, pos)
                 val d = raw.toDoubleOrNull()
                 return if (d != null && d.isFinite()) EvalValue.Num(d) else EvalValue.Err("#VALUE!")
+            }
+            if (c == '\'') {
+                pos++
+                val title = StringBuilder()
+                while (true) {
+                    val ch = src.getOrNull(pos++) ?: throw FormulaError("#REF!")
+                    if (ch != '\'') title.append(ch)
+                    else if (src.getOrNull(pos) == '\'') { title.append(ch); pos++ }
+                    else break
+                }
+                if (!consume('!')) throw FormulaError("#REF!")
+                val ref = readRefToken()?.let(SheetRefs::normalize) ?: throw FormulaError("#REF!")
+                return reference(title.toString(), ref)
             }
             if (c.isLetter() || c == '_' || c == '$') {
                 val start = pos
@@ -501,15 +539,17 @@ internal class FormulaEvaluator(private val workbook: SheetWorkbook) {
                 val sheetName = if (bang > 0) name.substring(0, bang).trim('\'') else sheet.name
                 val ref = (if (bang > 0) name.substring(bang + 1) else name).replace("$", "").uppercase(Locale.US)
                 val normalized = SheetRefs.normalize(ref) ?: throw FormulaError("#NAME?")
-                if (consume(':')) {
-                    val endRef = readRefToken() ?: throw FormulaError("#ERROR!")
-                    val cells = SheetRefs.rangeCells(normalized, endRef)
-                    return EvalValue.Text("__RANGE__:" + sheetName + "{" + cells.joinToString(",") + "}")
-                }
-                val target = workbook.sheet(sheetName) ?: throw FormulaError("#REF!")
-                return evaluate(target, normalized)
+                return reference(sheetName,normalized)
             }
             throw FormulaError("#ERROR!")
+        }
+
+        private fun reference(name: String, ref: String): EvalValue {
+            val target = workbook.sheet(name) ?: throw FormulaError("#REF!")
+            if (!consume(':')) return evaluate(target, ref)
+            val end = readRefToken()?.let(SheetRefs::normalize) ?: throw FormulaError("#REF!")
+            val cells = SheetRefs.rangeCells(ref,end)
+            return EvalValue.Text("__RANGE__:" + name + "{" + cells.joinToString(",") + "}")
         }
 
         private fun readRefToken(): String? {
@@ -538,7 +578,7 @@ internal class FormulaEvaluator(private val workbook: SheetWorkbook) {
                 for (a in args) {
                     if (a is EvalValue.Text && a.value.startsWith("__RANGE__:")) {
                         val body = a.value.removePrefix("__RANGE__:")
-                        val brace = body.indexOf('{')
+                        val brace = body.lastIndexOf('{')
                         if (brace > 0 && body.endsWith("}")) {
                             val target = workbook.sheet(body.substring(0, brace))
                             if (target != null) {
@@ -555,6 +595,7 @@ internal class FormulaEvaluator(private val workbook: SheetWorkbook) {
                     is EvalValue.Num -> v.value
                     is EvalValue.Bool -> if (v.value) 1.0 else 0.0
                     is EvalValue.Text -> v.value.toDoubleOrNull()
+                    is EvalValue.Err -> throw FormulaError(v.code)
                     else -> null
                 }
             }
@@ -728,7 +769,8 @@ internal object SheetEngine {
                                     else -> value ?: ""
                                 }
                                 if (input.isNotEmpty()) {
-                                    sheet.cells[ref] = SheetCell(input, styles.getOrNull(styleIdx) ?: CellStyle())
+                                    val stored = if (formula == null && type in setOf("inlineStr","str","s")) "'$input" else input
+                                    sheet.cells[ref] = SheetCell(stored, styles.getOrNull(styleIdx) ?: CellStyle())
                                 }
                             }
                             cellRef = null; formula = null; value = null
@@ -827,7 +869,7 @@ internal object SheetEngine {
                         if (numeric) {
                             sb.append("<c r=\"$ref\"$sAttr><v>${cell.input.trim()}</v></c>")
                         } else {
-                            sb.append("<c r=\"$ref\" t=\"inlineStr\"$sAttr><is><t xml:space=\"preserve\">${OfficePackage.xmlEscape(cell.input)}</t></is></c>")
+                            sb.append("<c r=\"$ref\" t=\"inlineStr\"$sAttr><is><t xml:space=\"preserve\">${OfficePackage.xmlEscape(cell.input.removePrefix("'"))}</t></is></c>")
                         }
                     }
                 }
@@ -939,7 +981,7 @@ internal object SheetEngine {
             if (r >= 1_048_576) return@forEachIndexed
             values.forEachIndexed { c, value ->
                 if (c < 16384 && value.isNotEmpty()) {
-                    sheet.cells[SheetRefs.colName(c + 1) + (r + 1)] = SheetCell(value)
+                    sheet.cells[SheetRefs.colName(c + 1) + (r + 1)] = SheetCell(if (value.startsWith("=") || value.startsWith("'")) "'$value" else value)
                 }
             }
         }
@@ -950,8 +992,9 @@ internal object SheetEngine {
         val evaluator = FormulaEvaluator(workbook)
         val parsed = sheet.cells.keys.mapNotNull { ref -> SheetRefs.parse(ref)?.let { Triple(ref, it.first, it.second) } }
         if (parsed.isEmpty()) return ByteArray(0)
-        val maxRow = parsed.maxOf { it.third }.coerceAtMost(100_000)
-        val maxCol = parsed.maxOf { it.second }.coerceAtMost(1024)
+        val maxRow = parsed.maxOf { it.third }
+        val maxCol = parsed.maxOf { it.second }
+        require(maxRow.toLong()*maxCol <= 2_000_000) { "CSV rectangle too large. Export XLSX instead." }
         val sb = StringBuilder()
         for (r in 1..maxRow) {
             for (c in 1..maxCol) {

@@ -64,6 +64,7 @@ private sealed interface PocketRoute {
     data class Spaces(val card: String? = null) : PocketRoute
     data object Files : PocketRoute
     data object Search : PocketRoute
+    data object Transfers : PocketRoute
     data class ImageEditor(val uri: Uri? = null) : PocketRoute
     data class Media(val uri: Uri? = null) : PocketRoute
     data class Docx(val uri: Uri? = null) : PocketRoute
@@ -349,6 +350,10 @@ class Pocket:ComponentActivity(){
                     onBack = { route = null },
                     onOpenUri = ::openTarget,
                     onSearch = { route = PocketRoute.Search }
+                )
+                PocketRoute.Transfers -> TransferHistoryScreen(
+                    onBack = { route = null },
+                    onOpen = { openTarget(Uri.fromFile(it), 0) }
                 )
                 PocketRoute.Search -> UniversalSearchScreen(
                     onNote = { id ->
@@ -679,6 +684,7 @@ class Pocket:ComponentActivity(){
                         Surface(shape=RoundedCornerShape(22.dp),color=colors.primary.copy(alpha=.09f),contentColor=colors.onSurface) {
                             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Text("Wireless library",style=MaterialTheme.typography.titleLarge)
+                                TextButton(onClick = { route = PocketRoute.Transfers }) { Text("Transfer history and previous versions") }
                                 if (paired) {
                                     Text(if (syncing) "Syncing…" else wireless.status)
                                     if (!wireless.scheduled) Text("Automatic sync unavailable. Use Sync now.",color=colors.error)

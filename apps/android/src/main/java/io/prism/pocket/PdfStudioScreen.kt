@@ -146,11 +146,36 @@ internal fun PdfStudioScreen(
     val signatureStrokes = remember { mutableStateListOf<List<Offset>>() }
     val inkStrokes = remember { mutableStateListOf<List<Offset>>() }
 
+    var placement by remember { mutableStateOf(PdfMarkBounds()) }
+    var savedRevision by remember { mutableIntStateOf(0) }
+    data class Edit(val snapshot: PdfEditor, val index: Int, val original: Boolean)
+    val undo = remember { mutableStateListOf<Edit>() }
+    val redo = remember { mutableStateListOf<Edit>() }
     var input by remember { mutableStateOf<PdfInput?>(null) }
     var originalRevision by remember { mutableIntStateOf(0) }
     var insertAfter by remember { mutableStateOf(false) }
     val formValues = remember { mutableStateMapOf<String, String>() }
     val locked = input?.protected == true
+
+    fun checkpoint() {
+        val current = editor ?: return
+        undo.add(Edit(current.clone(),page,revision == originalRevision))
+        while (undo.size > 24 || (undo.size > 1 && undo.sumOf { it.snapshot.pageCount } > 16000)) undo.removeAt(0)
+        redo.clear()
+    }
+
+    fun history(from: MutableList<Edit>, to: MutableList<Edit>) {
+        val current = editor ?: return
+        if (from.isEmpty() || busy) return
+        val previous = from.removeAt(from.lastIndex)
+        to.add(Edit(current,page,revision == originalRevision))
+        editor = previous.snapshot
+        page = previous.index
+        revision++
+        if (previous.original) originalRevision = revision
+        preview = null
+        showCrop = false
+    }
 
     suspend fun loadBytes(bytes: ByteArray, name: String, password: String? = null) {
         try {
@@ -158,6 +183,7 @@ internal fun PdfStudioScreen(
                 val data = PdfExchange.read(context, bytes, password)
                 data to PdfEditor.open(data.plain)
             }
+            undo.clear(); redo.clear(); savedRevision = revision + 1
             input = data
             userPassword = ""
             ownerPassword = ""
@@ -210,11 +236,12 @@ internal fun PdfStudioScreen(
                 val bmp = withContext(Dispatchers.IO) { DocumentImaging.decode(context.contentResolver, uri, 1600) }
                 try {
                     val jpeg = DocumentImaging.jpeg(bmp, 90)
+                    checkpoint()
                     if (imageAsPage) {
                         val sheet = PdfImagePage(595f, 595f * bmp.height / bmp.width, jpeg, bmp.width, bmp.height)
                         ed.insert(PdfEditor.open(PdfWriter.build(listOf(sheet))), page + 1)
                         page++
-                    } else ed.addImageOverlay(page, jpeg, bmp.width, bmp.height, .15f, .15f, .7f, .35f)
+                    } else ed.addImageOverlay(page, jpeg, bmp.width, bmp.height, placement.left, placement.top, placement.width, placement.height)
                 } finally { bmp.recycle() }
                 revision++; dialog = ""; message = if (imageAsPage) "Inserted image page" else "Image overlay added to page ${page + 1}"
             } catch (e: Exception) { message = e.message?.take(120) ?: "Could not add image" }
@@ -234,6 +261,7 @@ internal fun PdfStudioScreen(
                     }
                     PdfEditor.open(other.plain)
                 }
+                checkpoint()
                 ed.insert(other, if (insertAfter) page + 1 else ed.pages.size)
                 revision++
                 message = "Merged ${other.pageCount} pages · total ${ed.pageCount}"
@@ -283,7 +311,8 @@ internal fun PdfStudioScreen(
                 when (mode) {
                     "save", "protect", "unlock" -> {
                         withContext(Dispatchers.IO) { DocumentImaging.savePdf(context, out, name) }
-                        message = "Saved $name to Downloads/PRISM"
+                        savedRevision = revision
+                        message = "Saved $name to ${destinationLabel()}"
                     }
                     "share" -> {
                         val uri = shareBytes(context, out, name, "application/pdf")
@@ -303,7 +332,7 @@ internal fun PdfStudioScreen(
                                 }
                             } finally { tmp.delete() }
                         }
-                        message = "Exported ${ed.pageCount} page image${if (ed.pageCount == 1) "" else "s"} to Pictures/PRISM"
+                        message = "Exported ${ed.pageCount} page image${if (ed.pageCount == 1) "" else "s"} to ${destinationLabel(true)}"
                     }
                 }
                 dialog = ""
@@ -357,14 +386,15 @@ internal fun PdfStudioScreen(
         }
     }
 
+    val guard = rememberEditGuard(savedRevision != revision, busy)
     BackHandler {
-        if (showCrop) showCrop = false else onBack()
+        if (showCrop) showCrop = false else guard(onBack)
     }
 
     ToolScreen("PDF Studio", if (editor == null) "Native PDF toolkit" else "$documentName · ${editor!!.pageCount} pages",
-        onBack, actions = {
+        { guard(onBack) }, actions = {
             if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-            TextButton(enabled = !busy, onClick = { openPdf.launch(arrayOf("application/pdf", "*/*")) }) { Text("Open") }
+            TextButton(enabled = !busy, onClick = { guard { openPdf.launch(arrayOf("application/pdf", "*/*")) } }) { Text("Open") }
             TextButton(enabled = editor != null && !busy, onClick = { dialog = if (locked) "password" else "export" }) { Text("Export") }
         }) {
         MessageBanner(message) { message = "" }
@@ -386,6 +416,8 @@ internal fun PdfStudioScreen(
         } else {
             ChipRow {
                 if (input?.hasForm != true) {
+                ActionButton("Undo",enabled = undo.isNotEmpty() && !busy) { history(undo,redo) }
+                ActionButton("Redo",enabled = redo.isNotEmpty() && !busy) { history(redo,undo) }
                 ActionButton("Merge PDF", enabled = !busy) { insertAfter = false; mergePicker.launch(arrayOf("application/pdf")) }
                 ActionButton("Insert after page", enabled = !busy) { insertAfter = true; mergePicker.launch(arrayOf("application/pdf")) }
                 ActionButton("Split / extract", enabled = !busy && !locked) { dialog = "split" }
@@ -430,21 +462,21 @@ internal fun PdfStudioScreen(
                     return@Column
                 }
                 ChipRow {
-                    ActionButton("Rotate") { ed.rotatePage(page, 90); revision++ }
+                    ActionButton("Rotate") { checkpoint(); ed.rotatePage(page, 90); revision++ }
                     ActionButton("Crop") {
                         cropL = 0f; cropT = 0f; cropR = 1f; cropB = 1f; showCrop = !showCrop
                     }
                     ActionButton("Delete", enabled = ed.pageCount > 1) {
-                        ed.removePage(page); page = page.coerceAtMost(ed.pageCount - 1); revision++
+                        checkpoint(); ed.removePage(page); page = page.coerceAtMost(ed.pageCount - 1); revision++
                     }
                     ActionButton("Duplicate", enabled = ed.pageCount < 20_000) {
-                        ed.duplicatePage(page); page++; revision++
+                        checkpoint(); ed.duplicatePage(page); page++; revision++
                     }
                     ActionButton("Move left", enabled = page > 0) {
-                        ed.reorder(page, page - 1); page--; revision++
+                        checkpoint(); ed.reorder(page, page - 1); page--; revision++
                     }
                     ActionButton("Move right", enabled = page + 1 < ed.pageCount) {
-                        ed.reorder(page, page + 1); page++; revision++
+                        checkpoint(); ed.reorder(page, page + 1); page++; revision++
                     }
                     ActionButton("Extract page", enabled = !locked) {
                         val out = PdfEditor.merge(listOf(ed.extract(listOf(page))))
@@ -454,7 +486,7 @@ internal fun PdfStudioScreen(
                                 val bytes = withContext(Dispatchers.IO) { out.save(compress = true, removeEncryption = true) }
                                 val name = "PRISM-page-${page + 1}.pdf"
                                 withContext(Dispatchers.IO) { DocumentImaging.savePdf(context, bytes, name) }
-                                message = "Extracted page ${page + 1} to Downloads/PRISM"
+                                message = "Extracted page ${page + 1} to ${destinationLabel()}"
                             } catch (e: Exception) { message = e.message?.take(120) ?: "Extract failed" }
                             finally { busy = false }
                         }
@@ -470,11 +502,11 @@ internal fun PdfStudioScreen(
                         LabeledSlider("Bottom", cropB, 0.55f..1f, { cropB = it.coerceAtLeast(cropT + .04f) }, "${(cropB * 100).roundToInt()}%")
                         Row {
                             ActionButton("Apply crop", primary = true) {
-                                runCatching { ed.cropPage(page, cropL, cropT, cropR, cropB) }
+                                runCatching { checkpoint(); ed.cropPage(page, cropL, cropT, cropR, cropB) }
                                     .onFailure { message = it.message?.take(120) ?: "Invalid crop" }
                                 revision++; showCrop = false
                             }
-                            ActionButton("Reset crop") { ed.resetCrop(page); revision++; showCrop = false }
+                            ActionButton("Reset crop") { checkpoint(); ed.resetCrop(page); revision++; showCrop = false }
                         }
                     }
                 }
@@ -523,7 +555,7 @@ internal fun PdfStudioScreen(
             title = { Text("Export PDF") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    ActionButton("Save to Downloads/PRISM", primary = true, enabled = !busy) { exportPdf("save") }
+                    ActionButton("Save to ${destinationLabel()}", primary = true, enabled = !busy) { exportPdf("save") }
                     ActionButton("Share PDF", enabled = !busy) { exportPdf("share") }
                     ActionButton("Export all pages as images", enabled = !busy) { exportPdf("images") }
                     Spacer(Modifier.height(10.dp))
@@ -549,16 +581,17 @@ internal fun PdfStudioScreen(
             title = { Text("Overlays · page ${page + 1}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PdfPlacement(preview,placement) { placement = it }
                     OutlinedTextField(textInput, { textInput = it.take(1000) }, label = { Text("Text") }, maxLines = 3)
                     LabeledSlider("Font size", textSize, 8f..96f, { textSize = it }, "${textSize.roundToInt()} pt")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionButton("Add text", primary = true) {
-                            ed.addTextOverlay(page, textInput, .1f, .1f, textSize)
+                            checkpoint(); ed.addTextOverlay(page, textInput, placement.left, placement.top, textSize)
                             textInput = ""; revision++; dialog = ""
                         }
                     }
                     ActionButton("Watermark all pages", enabled = textInput.isNotBlank()) {
-                        ed.addWatermark(textInput, fontSize = textSize.coerceAtLeast(28f))
+                        checkpoint(); ed.addWatermark(textInput, fontSize = textSize.coerceAtLeast(28f))
                         textInput = ""; revision++; dialog = ""
                     }
                     Spacer(Modifier.height(6.dp))
@@ -568,8 +601,8 @@ internal fun PdfStudioScreen(
                     StrokePad(signatureStrokes, Color(0xFF111827))
                     Row {
                         ActionButton("Clear") { signatureStrokes.clear() }
-                        ActionButton("Sign page ${page + 1}", primary = true, enabled = signatureStrokes.isNotEmpty()) {
-                            ed.addSignature(page, signatureStrokes.map { it.toList() })
+                        ActionButton("Sign page ${page + 1}", primary = true, enabled = signatureStrokes.isNotEmpty() && signatureStrokes.sumOf { it.size } <= 20000) {
+                            checkpoint(); ed.addSignature(page, placement.place(signatureStrokes))
                             signatureStrokes.clear(); revision++; dialog = ""
                         }
                     }
@@ -584,37 +617,38 @@ internal fun PdfStudioScreen(
             title = { Text("Annotations · page ${page + 1}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PdfPlacement(preview,placement) { placement = it }
                     OutlinedTextField(noteInput, { noteInput = it.take(4000) },
                         label = { Text("Note / comment text") }, maxLines = 3)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ActionButton("Sticky note", primary = true, enabled = noteInput.isNotBlank()) {
-                            ed.addStickyNote(page, .52f, .12f, noteInput, author = "PRISM")
+                            checkpoint(); ed.addStickyNote(page, placement.left, placement.top, noteInput, author = "PRISM")
                             noteInput = ""; revision++; dialog = ""
                         }
                         ActionButton("Free text", enabled = noteInput.isNotBlank()) {
-                            ed.addFreeText(page, .1f, .72f, .9f, .88f, noteInput, 13f)
+                            checkpoint(); ed.addFreeText(page, placement.left, placement.top, placement.right, placement.bottom, noteInput, 13f)
                             noteInput = ""; revision++; dialog = ""
                         }
                     }
-                    ActionButton("Highlight sample region") {
-                        ed.addHighlight(page, .12f, .2f, .82f, .27f, contents = noteInput)
+                    ActionButton("Highlight selection") {
+                        checkpoint(); ed.addHighlight(page, placement.left, placement.top, placement.right, placement.bottom, contents = noteInput)
                         revision++; dialog = ""
                     }
                     Text("Ink annotation", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                     StrokePad(inkStrokes, Color(0xFFED3346))
                     Row {
                         ActionButton("Clear") { inkStrokes.clear() }
-                        ActionButton("Add ink", primary = true, enabled = inkStrokes.isNotEmpty()) {
-                            ed.addInk(page, inkStrokes.map { it.toList() }, contents = noteInput)
+                        ActionButton("Add ink", primary = true, enabled = inkStrokes.isNotEmpty() && inkStrokes.sumOf { it.size } <= 20000) {
+                            checkpoint(); ed.addInk(page, placement.place(inkStrokes), contents = noteInput)
                             inkStrokes.clear(); noteInput = ""; revision++; dialog = ""
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionButton("Clear overlays") {
-                            ed.clearOverlays(page); revision++; dialog = ""
+                            checkpoint(); ed.clearOverlays(page); revision++; dialog = ""
                         }
                         ActionButton("Clear annotations") {
-                            ed.clearAnnotations(page); revision++; dialog = ""
+                            checkpoint(); ed.clearAnnotations(page); revision++; dialog = ""
                         }
                     }
                 }
@@ -634,12 +668,13 @@ internal fun PdfStudioScreen(
                     OutlinedTextField(bookmarkInput, { bookmarkInput = it.take(160) },
                         label = { Text("Bookmark title for page ${page + 1}") }, singleLine = true)
                     ActionButton("Add bookmark") {
-                        ed.addBookmark(bookmarkInput, page); revision++
+                        checkpoint(); ed.addBookmark(bookmarkInput, page); revision++
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
+                    checkpoint()
                     ed.metadata = ed.metadata.copy(title = metaTitle, author = metaAuthor,
                         subject = metaSubject, keywords = metaKeywords)
                     revision++; dialog = ""
@@ -718,7 +753,7 @@ internal fun PdfStudioScreen(
                         style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(splitRange, { splitRange = it.take(200) },
                         label = { Text("Pages") }, singleLine = true)
-                    ActionButton("Extract range to Downloads/PRISM", primary = true, enabled = !busy && splitRange.isNotBlank()) {
+                    ActionButton("Extract range to ${destinationLabel()}", primary = true, enabled = !busy && splitRange.isNotBlank()) {
                         val indices = parsePageRange(splitRange, ed.pageCount)
                         if (indices.isEmpty()) { message = "Enter pages such as 1-3,5" }
                         else scope.launch {

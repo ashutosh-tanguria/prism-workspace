@@ -160,3 +160,6 @@ Cross-sheet evaluation, quoted sheet ranges and cycle detection now feed grid, p
 
 ### Sheet charts
 Select two adjacent columns of labels and numeric values, up to 256 rows. The toolbar creates a live line or column chart, retained per sheet, refreshed with formulas, included on a separate PDF page and exchanged as linked DrawingML ranges. Compilation and a generated range-preservation check passed. No independent chart fidelity acceptance. Next address revision recovery and transfer visibility on paired libraries.
+
+### Continuity history and Pocket editing
+Desktop Wireless and Pocket now maintain local paired-transfer journals with previous versions. Recovery creates separate files after digest verification. A synthetic desktop restore preserved the active version. Kotlin compile passed after resolving a type collision with SlideDeck. Pocket now guards unsaved navigation, preserves applied sheet edits, updates quoted references on rename, distinguishes literal spreadsheet text, rejects oversized CSV rectangles, shifts bookmarks, supports bounded PDF undo/redo and user-selected annotation/overlay regions. Engine and interface behavior unverified. Next implement portable Space sharing.

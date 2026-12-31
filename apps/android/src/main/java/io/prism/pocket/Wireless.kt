@@ -465,7 +465,13 @@ internal class Wireless(private val context: Context) {
 
     private fun preserve(file: File, hash: String) {
         val copy = File(file.parentFile,"Pocket-$hash"+file.extension.take(12).let { if (it.isEmpty()) "" else ".$it" })
-        if (!copy.exists()) file.copyTo(copy)
+        if (!copy.exists()) {
+            val temp = File.createTempFile(".conflict-",null,file.parentFile)
+            try {
+                file.inputStream().use { input -> temp.outputStream().use { input.copyTo(it); it.fd.sync() } }
+                check(temp.sha()==hash && temp.renameTo(copy))
+            } finally { temp.delete() }
+        }
         check(copy.sha()==hash)
     }
 
@@ -559,35 +565,43 @@ internal class Wireless(private val context: Context) {
                 root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.filter(::validPath).forEach { names.add(it) }
                 require(names.size<=8192)
                 var changed = 0
-                for (name in names) {
-                    check(code==session && validPath(name))
-                    val file = File(root,name)
-                    val local = if (file.exists()) file.sha() else ""
-                    val other = remote.optString(name,"")
-                    require(other.isEmpty() || other.matches(Regex("[0-9a-f]{64}")))
-                    val base = config.getString("base:$name",null)
-                    val request = JSONObject().put("name",name).put("base",other)
-                    val hash = when {
-                        local==other -> local
-                        other.isEmpty() || (base==other && local.isNotEmpty()) -> {
-                            peer.upload(request,file,local)
-                            changed++
-                            local
+                TransferHistory(context).use { history ->
+                    for (name in names) {
+                        check(code==session && validPath(name))
+                        val file = File(root,name)
+                        val local = if (file.exists()) file.sha() else ""
+                        val other = remote.optString(name,"")
+                        require(other.isEmpty() || other.matches(Regex("[0-9a-f]{64}")))
+                        val base = config.getString("base:$name",null)
+                        val request = JSONObject().put("name",name).put("base",other)
+                        val hash = when {
+                            local==other -> local
+                            other.isEmpty() || (base==other && local.isNotEmpty()) -> {
+                                peer.upload(request,file,local)
+                                history.record("Sent",name,file.length(),local)
+                                changed++
+                                local
+                            }
+                            else -> {
+                                if (local.isNotEmpty()) {
+                                    history.preserve(name,file,local)
+                                    if (local!=base) preserve(file,local)
+                                }
+                                peer.download(request,file,other,local)
+                                history.record("Received",name,file.length(),other)
+                                changed++
+                                other
+                            }
                         }
-                        else -> {
-                            if (local.isNotEmpty() && local!=base) preserve(file,local)
-                            peer.download(request,file,other,local)
-                            changed++
-                            other
-                        }
+                        config.edit().putString("base:$name",hash).apply()
+                        if (file.extension.lowercase() in setOf("pdf","pptx"))
+                            reading(peer,request.put("base",hash),file,hash)
                     }
-                    config.edit().putString("base:$name",hash).apply()
-                    if (file.extension.lowercase() in setOf("pdf","pptx"))
-                        reading(peer,request.put("base",hash),file,hash)
                 }
+                var writeFailed = false
                 val (written, conflicts) = if (treeError) 0 to 0 else runCatching {
                     treeUri?.let { writeBack(it, root) } ?: (0 to 0)
-                }.getOrDefault(0 to 0)
+                }.onFailure { writeFailed = true }.getOrDefault(0 to 0)
                 peer.send(JSONObject().put("op","done"))
                 check(peer.line()=="true")
                 val route = when {
@@ -598,7 +612,7 @@ internal class Wireless(private val context: Context) {
                 "$route · $changed transferred · ${names.size} files" +
                     (if (written > 0) " · $written saved to phone folder" else "") +
                     (if (conflicts > 0) " · $conflicts kept as copies" else "") +
-                    (if (treeError) " · Check phone folder grant" else "")
+                    (if (treeError || writeFailed) " · Check phone folder grant or free space" else "")
             }.also { config.edit().putString("status",it).apply() }
         } catch (e: Exception) {
             config.edit().putString("status",e.message?.take(96) ?: "Disconnected · retry scheduled").apply()

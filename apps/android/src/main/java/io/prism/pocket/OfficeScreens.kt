@@ -102,19 +102,20 @@ internal fun DocxScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                     val mime = if (kind == "txt") "text/plain" else
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     withContext(Dispatchers.IO) { saveToDownloads(context, bytes, outName, mime) }
-                    dirty = false
-                    message = "Saved $outName to Downloads/PRISM"
+                    if (kind == "docx" && paragraphs == model.paragraphs) dirty = false
+                    message = "Saved $outName to ${destinationLabel()}"
                 }
             } catch (e: Exception) { message = e.message?.take(140) ?: "Save failed" }
             finally { busy = false }
         }
     }
-    BackHandler { onBack() }
-    ToolScreen("Docs", "$filename${if (dirty) " · edited" else ""}", onBack, actions = {
+    val guard = rememberEditGuard(dirty, busy)
+    BackHandler { guard(onBack) }
+    ToolScreen("Docs", "$filename${if (dirty) " · edited" else ""}", { guard(onBack) }, actions = {
         if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
         TextButton(onClick = { preview = !preview }) { Text(if (preview) "Edit" else "Preview") }
-        TextButton(onClick = { paragraphs = listOf(DocParagraph("")); filename = "Untitled.docx"; dirty = false; warnings = emptyList(); message = "" }) { Text("New") }
-        TextButton(onClick = { choose.launch(arrayOf("*/*")) }) { Text("Open") }
+        TextButton(onClick = { guard { paragraphs = listOf(DocParagraph("")); filename = "Untitled.docx"; dirty = false; warnings = emptyList(); message = "" } }) { Text("New") }
+        TextButton(onClick = { guard { choose.launch(arrayOf("*/*")) } }) { Text("Open") }
     }) {
         MessageBanner(message) { message = "" }
         warnings.forEach { warning ->
@@ -228,10 +229,22 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
     var colStart by remember { mutableIntStateOf(1) }
     var rowStart by remember { mutableIntStateOf(1) }
 
+    var savedRevision by remember { mutableIntStateOf(0) }
+    fun commitInput() {
+        val wb = workbook ?: return
+        val sheet = wb.sheets.getOrNull(sheetIndex) ?: return
+        val ref = SheetRefs.normalize(selected) ?: return
+        val original = sheet.cells[ref]
+        if (original?.input.orEmpty() == editValue) return
+        if (editValue.isEmpty()) sheet.cells.remove(ref)
+        else sheet.cells[ref] = (original ?: SheetCell("")).copy(input = editValue)
+        wb.invalidate()
+        revision++
+    }
     fun newWorkbook() {
         val wb = SheetWorkbook(mutableListOf(SheetData("Sheet1")))
         workbook = wb; sheetIndex = 0; selected = "A1"; editValue = ""; filename = "Untitled.xlsx"
-        warnings = emptyList(); revision++
+        warnings = emptyList(); revision++; savedRevision = revision; rowStart = 1; colStart = 1
     }
     fun loadXlsx(uri: Uri, csv: Boolean) {
         scope.launch {
@@ -246,7 +259,9 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                     else SheetEngine.parseXlsx(bytes)
                 }
                 workbook = wb; sheetIndex = 0; selected = "A1"; editValue = ""
-                filename = name; warnings = warn; revision++
+                editValue = wb.sheets.firstOrNull()?.cells?.get("A1")?.input.orEmpty()
+                filename = name; warnings = warn; revision++; savedRevision = revision
+                rowStart = 1; colStart = 1
                 message = "Opened ${wb.sheets.size} sheet${if (wb.sheets.size == 1) "" else "s"}"
             } catch (e: Exception) { message = e.message?.take(140) ?: "Could not open this spreadsheet" }
             finally { busy = false }
@@ -258,8 +273,10 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
         if (initialUri != null) loadXlsx(initialUri, initialUri.toString().contains(".csv", true))
     }
     fun save(kind: String) {
-        val wb = workbook ?: return
         if (busy) return
+        commitInput()
+        val wb = workbook?.let { SheetWorkbook(it.sheets.map { s -> s.copyOf() }.toMutableList()) } ?: return
+        val saving = revision
         scope.launch {
             busy = true
             try {
@@ -282,19 +299,21 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Share spreadsheet")
                 } else {
                     withContext(Dispatchers.IO) { saveToDownloads(context, bytes, outName, mime) }
-                    message = "Saved $outName to Downloads/PRISM"
-                    if (kind.startsWith("xlsx")) filename = outName
+                    message = "Saved $outName to ${destinationLabel()}"
+                    if (kind.startsWith("xlsx")) { filename = outName; savedRevision = saving }
                 }
             } catch (e: Exception) { message = e.message?.take(140) ?: "Save failed" }
             finally { busy = false }
         }
     }
 
-    BackHandler { onBack() }
-    ToolScreen("Sheets", "$filename${if (workbook == null) "" else " · ${workbook!!.sheets.size} sheet(s)"}", onBack, actions = {
+    val unapplied = editValue != workbook?.sheets?.getOrNull(sheetIndex)?.cells?.get(selected)?.input.orEmpty()
+    val guard = rememberEditGuard(unapplied || revision != savedRevision,busy)
+    BackHandler { guard(onBack) }
+    ToolScreen("Sheets", "$filename${if (workbook == null) "" else " · ${workbook!!.sheets.size} sheet(s)"}", { guard(onBack) }, actions = {
         if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-        TextButton(onClick = { newWorkbook() }) { Text("New") }
-        TextButton(onClick = { dialog = "open" }) { Text("Open") }
+        TextButton(onClick = { guard { newWorkbook() } }) { Text("New") }
+        TextButton(onClick = { guard { dialog = "open" } }) { Text("Open") }
         TextButton(enabled = workbook != null && !busy, onClick = { save("xlsx") }) { Text("Save") }
     }) {
         MessageBanner(message) { message = "" }
@@ -316,13 +335,13 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
         if (wb.sheets.isEmpty()) wb.sheets.add(SheetData("Sheet1"))
         sheetIndex = sheetIndex.coerceIn(0, wb.sheets.size - 1)
         val sheet = wb.sheets[sheetIndex]
-        val evaluator = remember(wb) { FormulaEvaluator(wb) }
+        val evaluator = remember(wb,revision) { FormulaEvaluator(wb) }
         val selectedCell = sheet.cells[selected]
         val computed = evaluator.display(sheet, selected)
         ChipRow {
             wb.sheets.forEachIndexed { i, s ->
                 SmallChip(s.name, i == sheetIndex) {
-                    sheetIndex = i; selected = "A1"; editValue = ""
+                    commitInput(); sheetIndex = i; selected = "A1"; editValue = s.cells["A1"]?.input.orEmpty(); rowStart = 1; colStart = 1
                 }
             }
             ActionButton("+ Sheet") { newSheetName = "Sheet${wb.sheets.size + 1}"; dialog = "sheet" }
@@ -333,11 +352,7 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
             OutlinedTextField(editValue, { editValue = it.take(8000) },
                 Modifier.weight(1f), singleLine = true, label = { Text("Value or =FORMULA") })
             TextButton(onClick = {
-                val ref = SheetRefs.normalize(selected) ?: return@TextButton
-                val clean = editValue
-                if (clean.isEmpty()) sheet.cells.remove(ref)
-                else sheet.cells[ref] = (sheet.cells[ref] ?: SheetCell("")).copy(input = clean)
-                wb.invalidate(); revision++
+                commitInput()
             }) { Text("Apply") }
         }
         Text("Computed: ${computed.ifBlank { "—" }}", Modifier.padding(horizontal = 12.dp),
@@ -396,6 +411,7 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                             .border(if (isSelected) 2.dp else .5.dp,
                                 if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = .35f))
                             .clickable {
+                                commitInput()
                                 selected = ref
                                 editValue = sheet.cells[ref]?.input.orEmpty()
                             }.padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
@@ -431,6 +447,13 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                 TextButton(enabled = newSheetName.isNotBlank() && wb != null, onClick = {
                     val target = wb ?: return@TextButton
                     val clean = newSheetName.trim().take(31).ifBlank { "Sheet" }
+                    if (clean.any { it in "[]:*?/\\" || it.isISOControl() } || clean.startsWith("'") || clean.endsWith("'") ||
+                        target.sheets.withIndex().any { (i,s) -> (dialog == "sheet" || i != sheetIndex) && clean.equals(s.name,true) }) {
+                        message = "Choose a valid, unique sheet name"
+                        dialog = ""
+                        return@TextButton
+                    }
+                    commitInput()
                     if (dialog == "sheet") {
                         if (target.sheets.size >= 64) { message = "Workbook sheet limit reached" }
                         else {
@@ -438,7 +461,12 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                             selected = "A1"; editValue = ""
                         }
                     } else {
-                        target.sheets.getOrNull(sheetIndex)?.name = clean
+                        try { target.rename(sheetIndex,clean) } catch (e: IllegalArgumentException) {
+                            message = e.message ?: "Could not rename sheet"
+                            dialog = ""
+                            return@TextButton
+                        }
+                        editValue = target.sheets[sheetIndex].cells[selected]?.input.orEmpty()
                     }
                     target.invalidate(); dialog = ""; revision++
                 }) { Text("Save") }

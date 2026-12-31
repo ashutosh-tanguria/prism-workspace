@@ -175,7 +175,7 @@ internal fun ScannerScreen(
                         val uri = withContext(Dispatchers.IO) {
                             DocumentImaging.savePdf(context, file.readBytes(), "PRISM-${safeFileName(session.title)}.pdf")
                         }
-                        message = "Saved PDF to Downloads/PRISM"
+                        message = "Saved PDF to ${destinationLabel()}"
                     }
                     "share" -> {
                         val uri = shareBytes(context, file.readBytes(), "PRISM-${safeFileName(session.title)}.pdf", "application/pdf")
@@ -206,7 +206,7 @@ internal fun ScannerScreen(
                                 finally { bmp.recycle() }
                             }
                         }
-                        message = "Saved ${images.size} image${if (images.size == 1) "" else "s"} to Pictures/PRISM"
+                        message = "Saved ${images.size} image${if (images.size == 1) "" else "s"} to ${destinationLabel(true)}"
                     }
                 }
                 showExport = false

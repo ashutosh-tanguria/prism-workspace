@@ -115,3 +115,5 @@ Desktop OpenDocument editing and export now support explicit content-only copies
 Desktop Sheets now supports references such as =SUM('Actual cost'!A1:A8), explicit Rename, and Freeze at the selected cell. Filters temporarily suspend frozen rows. UI verification is deferred.
 
 Sheet chart controls are on the scrollable formatting toolbar. A new selection replaces the current chart on that sheet. One adjacent label/value series is supported. Unverified.
+
+Wireless → Transfers and previous versions on desktop and Connect → Transfer history on Pocket show paired changes. Restored copies do not rewind the live folder. New Pocket PDF and editor interactions are source-only, without device acceptance.

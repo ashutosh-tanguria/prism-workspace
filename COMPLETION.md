@@ -26,12 +26,12 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
 | L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 13 | 0 | 4 |
 | M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 26 | 1 | 0 |
-| N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 17 | 0 | 8 |
+| N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 23 | 0 | 2 |
 | O. Cross-platform architecture | 14 | 0.00% | 0.00% | 0 | 0 | 12 | 0 | 2 |
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 280 | 3 | 60 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 286 | 3 | 54 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -371,8 +371,8 @@ Physical-device verification. | In progress | Signed replacement, APK byte match
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Authenticated QR pairing. | In progress | —
-Trusted-device management. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
-Device revocation. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
+Trusted-device management. | In progress | One pinned library peer supported, multi-device management open.
+Device revocation. | In progress | Forget pairing and key rotation on desktop. Multi-peer revocation open.
 Local network discovery. | In progress | Untrusted UDP hints during invitation. Discovery on Wi-Fi unverified.
 Manual connection fallback. | In progress | —
 Bidirectional transfers. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
@@ -383,13 +383,13 @@ Transfer cancellation. | In progress | —
 Resume after interruption. | In progress | PR2 matching and mismatched prefix checks passed. Physical retry still pending.
 Integrity verification. | In progress | PR1 and PR2 digest checks. See tests/connect_resume.py and DAILY_DRIVER.md.
 Safe receive destinations. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
-Transfer history. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
+Transfer history. | In progress | Desktop and Pocket paired transfer journals with revision recovery. Temporary transfer history open.
 Duplicate handling. | In progress | —
 Different-network connectivity. | In progress | Private VPN address support. No configured pair available for verification.
 Authenticated internet P2P. | Not implemented | —
-NAT traversal. | Not implemented | —
-Encrypted relay fallback where configured. | Not implemented | —
-Network-change recovery. | Not implemented | —
+NAT traversal. | In progress | STUN discovery and configured candidates. Automatic traversal and WAN acceptance open.
+Encrypted relay fallback where configured. | In progress | Authenticated relay v2 with inner pinned TLS. WAN qualification open.
+Network-change recovery. | In progress | Pocket network callback and scheduled retry. Device verification open.
 Direct-to-Space sharing. | Not implemented | —
 Explicit clipboard sharing. | In progress | Opt-in text payload up to 64 KiB. End-to-end pending.
 Reading-position handoff. | In progress | Matching document SHA-256 and explicit Continue. Physical PDF restore passed over USB tunnel.

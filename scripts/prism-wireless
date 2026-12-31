@@ -158,6 +158,83 @@ def reading(path, request):
         return result
 
 
+@contextlib.contextmanager
+def transfer_log():
+    with contextlib.closing(sqlite3.connect(STATE/'transfers.sqlite', timeout=5)) as db:
+        with db:
+            db.execute("""CREATE TABLE IF NOT EXISTS transfers(
+                id INTEGER PRIMARY KEY, root TEXT NOT NULL, name TEXT NOT NULL,
+                direction TEXT NOT NULL, size INTEGER NOT NULL, hash TEXT NOT NULL,
+                created INTEGER NOT NULL, backup TEXT, previous TEXT)""")
+            yield db
+
+
+def record_transfer(root, name, direction, size, sha, backup=None, previous=None):
+    with transfer_log() as db:
+        db.execute("""INSERT INTO transfers(root,name,direction,size,hash,created,backup,previous)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                   (str(root), name, direction, size, sha, int(time.time()), backup, previous))
+        # Keep all revision pointers. Bound ordinary event history independently.
+        db.execute("""DELETE FROM transfers WHERE backup IS NULL AND id <=
+                   (SELECT id FROM transfers WHERE backup IS NULL ORDER BY id DESC LIMIT 1 OFFSET 4096)""")
+
+
+def preserve_revision(root, name, p, previous):
+    backup = p.parent/'.prism-history'
+    check(not backup.is_symlink())
+    backup.mkdir(mode=0o700, exist_ok=True)
+    key = secrets.token_hex(16)
+    revision = backup/key
+    with p.open('rb') as src, revision.open('xb') as dst:
+        shutil.copyfileobj(src, dst, 1 << 20)
+        dst.flush()
+        os.fsync(dst.fileno())
+    check(digest(revision) == previous and digest(p) == previous)
+    record_transfer(root, name, 'Previous version', revision.stat().st_size, previous, key, previous)
+
+
+def restore_copy(root, name, key, previous, output):
+    check(root.is_dir() and root.resolve() == root)
+    backup = target(root,name).parent/'.prism-history'
+    check(not backup.is_symlink() and re.fullmatch('[a-f0-9]{32}', key))
+    source = backup/key
+    check(source.is_file() and not source.is_symlink())
+    # Publish only a new file. Never rewind the live library or overwrite an edited copy.
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix='.prism-restore-') as tmp:
+        staged = Path(tmp)/'copy'
+        with source.open('rb') as src, staged.open('xb') as dst:
+            shutil.copyfileobj(src, dst, 1 << 20)
+            dst.flush()
+            os.fsync(dst.fileno())
+        check(digest(staged) == previous)
+        os.link(staged,output)
+
+
+def show_transfers():
+    with transfer_log() as db:
+        rows = db.execute("""SELECT id,root,name,direction,size,created,backup,previous
+            FROM transfers ORDER BY id DESC LIMIT 150""").fetchall()
+    if not rows:
+        dialog('--info','--text=No paired transfers recorded yet.')
+        return
+    items = []
+    for ident,root,name,direction,size,created,key,previous in rows:
+        items.extend([str(ident), time.strftime('%Y-%m-%d %H:%M', time.localtime(created)),
+                      direction, './'+name[:160], str(size)])
+    selected = dialog('--list','--no-markup','--width=760','--height=520',
+                      '--text=Recent library transfers. Select a previous version to recover a separate copy.',
+                      '--column=ID','--column=Time','--column=Operation','--column=File','--column=Bytes',
+                      '--hide-column=1','--print-column=1', *items)
+    _,root,name,direction,size,created,key,previous = next(row for row in rows if str(row[0]) == selected)
+    if not key:
+        dialog('--info','--no-markup','--text='+direction+' · '+str(size)+' bytes\n'+str(Path(root)/name))
+        return
+    dest = Path(dialog('--file-selection','--save','--filename=Recovered-'+Path(name).name))
+    check(dest.is_absolute() and not dest.exists())
+    restore_copy(Path(root), name, key, previous, dest)
+    dialog('--info','--no-markup','--text=Recovered copy saved to '+str(dest))
+
+
 class Peer(socketserver.StreamRequestHandler):
     def send(self, data):
         self.wfile.write(json.dumps(data,separators=(',',':')).encode()+b'\n')
@@ -205,6 +282,7 @@ class Peer(socketserver.StreamRequestHandler):
                             check(chunk)
                             self.wfile.write(chunk)
                             left -= len(chunk)
+                    record_transfer(root, r["name"], "Sent", size, current)
                 elif r['op']=='read':
                     self.send(reading(p,r))
                 else:
@@ -231,15 +309,13 @@ class Peer(socketserver.StreamRequestHandler):
                     check(target(root,r['name'])==p)
                     if current:
                         check(digest(p)==current)
-                        backup = p.parent/'.prism-history'
-                        check(not backup.is_symlink())
-                        backup.mkdir(exist_ok=True)
-                        shutil.copyfile(p,backup/secrets.token_hex(16))
-                        check(digest(p)==current)
+                        preserve_revision(root,r['name'],p,current)
+                        check(target(root,r['name']) == p and digest(p) == current)
                         os.replace(part,p)
                     else:
                         os.link(part,p)
                         part.unlink()
+                    record_transfer(root,r['name'],'Received',size,r['hash'])
                     self.send(True)
 
 
@@ -550,11 +626,19 @@ def main():
         # An unattended process must never create an invitation or accept a new device.
         if not config.exists() or not trust.exists():
             return
+    elif (STATE/'transfers.sqlite').exists() and not config.exists():
+        choice = dialog('--list','--column=Wireless library','Pair a library','Transfers and previous versions')
+        if choice == 'Transfers and previous versions':
+            show_transfers()
+            return
     elif config.exists():
-        options = ['Start sync']
+        options = ['Start sync','Transfers and previous versions']
         if trust.exists() and shutil.which('systemctl'):
             options.extend(['Enable at login','Stop and disable background sync'])
         choice = dialog('--list','--width=390','--height=320','--column=Wireless library',*options,'Forget pairing')
+        if choice=='Transfers and previous versions':
+            show_transfers()
+            return
         if choice=='Enable at login':
             dialog('--question','--text=Keep this paired folder available on TCP 39471 whenever you are signed in?')
             enable_service()

@@ -146,6 +146,7 @@ internal class PdfEditor private constructor(
         if (index !in pages.indices) return
         require(pages.size < 20_000) { "Page limit reached" }
         pages.add(index + 1, pages[index].cloneEntry())
+        bookmarks.replaceAll { if (it.page > index) it.copy(page = it.page+1) else it }
     }
 
     fun rotateAll(delta: Int = 90) {
@@ -173,7 +174,7 @@ internal class PdfEditor private constructor(
             inheritedSecurity = other.inheritedSecurity
             inheritedId = other.inheritedId.copyOf()
         }
-        val shifted = bookmarks.map { it }.toMutableList()
+        val shifted = bookmarks.map { if (it.page >= offset) it.copy(page = it.page+copied.size) else it }.toMutableList()
         for ((oldIndex, entry) in other.pages.withIndex()) {
             other.bookmarks.filter { it.page == oldIndex }.forEach {
                 shifted.add(PdfBookmark(it.title, offset + oldIndex))

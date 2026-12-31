@@ -97,6 +97,7 @@ internal fun ImageEditorScreen(initialUri: Uri?, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var source by remember { mutableStateOf<Bitmap?>(null) }
     var name by remember { mutableStateOf("Image") }
+    var savedState by remember { mutableStateOf(ImageEditState()) }
     var state by remember { mutableStateOf(ImageEditState()) }
     var undo by remember { mutableStateOf(listOf<ImageEditState>()) }
     var redo by remember { mutableStateOf(listOf<ImageEditState>()) }
@@ -133,7 +134,7 @@ internal fun ImageEditorScreen(initialUri: Uri?, onBack: () -> Unit) {
                 }
                 source = bmp
                 name = label
-                state = ImageEditState()
+                state = ImageEditState(); savedState = state
                 undo = emptyList(); redo = emptyList()
                 message = "Loaded $label"
             } catch (e: Exception) {
@@ -150,11 +151,11 @@ internal fun ImageEditorScreen(initialUri: Uri?, onBack: () -> Unit) {
             runCatching { renderEdited(src, state, 1500, bakeInk = false) }.getOrNull()
         }
     }
-    fun outputBytes(): ByteArray {
+    fun outputBytes(png: Boolean): ByteArray {
         val src = source ?: error("Open an image first")
         val bmp = renderEdited(src, state, maxDim.roundToInt(), bakeInk = true)
         try {
-            return if (dialog == "save-png") DocumentImaging.png(bmp) else DocumentImaging.jpeg(bmp, quality.roundToInt())
+            return if (png) DocumentImaging.png(bmp) else DocumentImaging.jpeg(bmp, quality.roundToInt())
         } finally { bmp.recycle() }
     }
     fun export(png: Boolean, share: Boolean) {
@@ -162,7 +163,7 @@ internal fun ImageEditorScreen(initialUri: Uri?, onBack: () -> Unit) {
         scope.launch {
             busy = true
             try {
-                val bytes = withContext(Dispatchers.IO) { outputBytes() }
+                val bytes = withContext(Dispatchers.IO) { outputBytes(png) }
                 val ext = if (png) "png" else "jpg"
                 val mime = if (png) "image/png" else "image/jpeg"
                 val outName = safeFileName(name.substringBeforeLast('.') + "-edited.$ext")
@@ -171,17 +172,19 @@ internal fun ImageEditorScreen(initialUri: Uri?, onBack: () -> Unit) {
                     launchShare(context, uri, mime, "Share image")
                 } else {
                     withContext(Dispatchers.IO) { saveToDownloads(context, bytes, outName, mime) }
-                    message = "Saved $outName to Downloads/PRISM"
+                    savedState = state
+                    message = "Saved $outName to ${destinationLabel()}"
                 }
                 dialog = ""
             } catch (e: Exception) { message = e.message?.take(140) ?: "Export failed" }
             finally { busy = false }
         }
     }
-    BackHandler { onBack() }
-    ToolScreen("Image Editor", if (source == null) "Open an image" else name, onBack, actions = {
+    val guard = rememberEditGuard(savedState != state, busy)
+    BackHandler { guard(onBack) }
+    ToolScreen("Image Editor", if (source == null) "Open an image" else name, { guard(onBack) }, actions = {
         if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-        TextButton(onClick = { choose.launch(arrayOf("image/*")) }) { Text("Open") }
+        TextButton(onClick = { guard { choose.launch(arrayOf("image/*")) } }) { Text("Open") }
         TextButton(enabled = source != null && undo.isNotEmpty(), onClick = {
             redo = (redo + state).takeLast(24); state = undo.last(); undo = undo.dropLast(1)
         }) { Text("Undo") }

@@ -100,7 +100,8 @@ internal fun ToolHeader(title: String, subtitle: String = "", onBack: () -> Unit
                     if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                actions()
+                Row(Modifier.widthIn(max = 190.dp).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically, content = actions)
             }
             HorizontalDivider(color = colors.outline.copy(alpha = .22f))
         }
@@ -200,4 +201,23 @@ internal fun mimeForName(name: String): String {
 
 internal fun saveToDownloads(context: Context, bytes: ByteArray, displayName: String, mime: String): Uri {
     return DocumentImaging.saveBytes(context, bytes, displayName, mime, "Download/PRISM")
+}
+
+internal fun destinationLabel(images: Boolean = false): String = when {
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> "Files / Exports"
+    images -> "Pictures/PRISM"
+    else -> "Downloads/PRISM"
+}
+
+@Composable
+internal fun rememberEditGuard(dirty: Boolean, busy: Boolean): (() -> Unit) -> Unit {
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    pending?.let { proceed ->
+        AlertDialog(onDismissRequest = { pending = null },
+            title = { Text("Discard unsaved edits?") },
+            text = { Text("Save a copy before leaving to keep your changes.") },
+            confirmButton = { TextButton(enabled = !busy, onClick = { pending = null; proceed() }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Keep editing") } })
+    }
+    return { action -> if (!busy) { if (dirty) pending = action else action() } }
 }
