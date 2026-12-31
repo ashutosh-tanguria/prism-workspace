@@ -12,6 +12,7 @@ static const char *cell_kind(J *p, int x, int y) {
 }
 #include "formula.h"
 #include "sheet_styles.h"
+#include "sheet_chart.h"
 static void sheet_extent(J *p, int *cols, int *rows) {
     *cols = *rows = 1;
     json_object_object_foreach(field(p, "cells"), k, v) {
@@ -27,6 +28,11 @@ static int sheet_draw(cairo_t *c, J *pages, J *p, int w, int h, int paper, int p
     int cols, rows;
     sheet_extent(p, &cols, &rows);
     int across = (cols + 7) / 8, left = part % across * 8, top = part / across * 20;
+    int panels = across * ((rows + 19) / 20);
+    if (field(p,"chart") && part == panels) {
+        chart_paint(c,pages,p,w,h,paper);
+        return panels + 1;
+    }
     double cw = (w - 72.) / 8, ch = (h - 102.) / 21;
     color(c, inks[paper]);
     typeset(c, *str(p, "body") ? str(p, "body") : "Sheet", 0, 18, 36, 20, w - 72, TRUE);
@@ -50,7 +56,7 @@ static int sheet_draw(cairo_t *c, J *pages, J *p, int w, int h, int paper, int p
             cairo_restore(c);
         }
     }
-    return across * ((rows + 19) / 20);
+    return panels + (field(p,"chart") != NULL);
 }
 static gboolean sheet_csv_book(J *pages, J *p, const char *path) {
     g_auto(SheetBatch) batch = {.remaining = 1048576, .pages = pages};
@@ -126,6 +132,8 @@ static void sheet_refresh(Studio *s) {
     gtk_label_set_text(GTK_LABEL(v->type), kind);
     v->generation++;
     v->edited = FALSE;
+    gtk_widget_set_visible(s->chart,field(s->p,"chart") != NULL);
+    gtk_widget_queue_draw(s->chart);
     gtk_widget_queue_draw(s->grid);
     s->loading = loading;
 }
@@ -307,6 +315,25 @@ static void sheet_enter(W *w, Studio *s) {
     gtk_widget_grab_focus(s->grid);
 }
 #include "ranges.h"
+static void chart_select(W *w, Studio *s) {
+    SheetView *v = sheet_view(s);
+    int op = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"chart"));
+    int col = MIN(v->x,v->ax), row = MIN(v->y,v->ay), count = ABS(v->y-v->ay)+1;
+    if (op && (v->matches || ABS(v->x-v->ax) != 1 || count > 256)) {
+        msg(s->d->s,"Shift-select two columns and up to 256 rows of labels and numbers, without headers");
+        return;
+    }
+    remember_state(s);
+    if (!op) json_object_object_del(s->p,"chart");
+    else {
+        J *series = json_object_new_object();
+        setj(series,"col",json_object_new_int(col)); setj(series,"row",json_object_new_int(row));
+        setj(series,"count",json_object_new_int(count)); setj(series,"line",json_object_new_int(op==2));
+        setj(s->p,"chart",series);
+    }
+    sheet_refresh(s);
+    studio_schedule_save(s);
+}
 #include "sheet_ops.h"
 static gboolean sheet_key_press(GtkEventControllerKey *ctrl, guint key, guint code, GdkModifierType mod, Studio *s) {
     SheetView *v = sheet_view(s);
@@ -380,6 +407,10 @@ static W *sheet_ui(Studio *s) {
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(tools),GTK_POLICY_AUTOMATIC,GTK_POLICY_NEVER);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(tools),sheet_toolbar(s));
     APP(b, tools);
+    s->chart = gtk_drawing_area_new();
+    gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(s->chart),190);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(s->chart),chart_preview,s,NULL);
+    APP(b,s->chart);
     W *row = box(0, 2);
     APP(b, grow(row));
     APP(row, wide(g));

@@ -124,6 +124,7 @@ fn page(body: &str) -> Value {
     json!({"body":body,"notes":"","paper":0,"font":0,"layers":[],"cells":{}})
 }
 pub(crate) mod grid;
+mod chart;
 mod sheet_styles;
 pub fn import(input: &Path, output: &Path) -> Result<()> {
     let file = File::open(input)?;
@@ -260,6 +261,9 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
                         p["date1904"] = 1.into();
                     }
                     grid::read(&mut p, part.root_element(), &shared, &styles)?;
+                    if part.root_element().children().any(|n| named(n, "drawing")) {
+                        chart::read(&mut pkg, path, &mut p)?;
+                    }
                     p
                 };
                 budget = budget

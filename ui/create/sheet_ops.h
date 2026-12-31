@@ -186,6 +186,11 @@ static W *sheet_toolbar(Studio *s) {
         gtk_widget_set_tooltip_text(tool, tips[i]);
         g_object_set_data(G_OBJECT(tool), "action", GINT_TO_POINTER(actions[i]));
     }
+    const char *chart_actions[] = {"Remove chart","Column chart","Line chart"};
+    for (int i = 0; i < 3; i++) {
+        W *tool = btn(bar,NULL,chart_actions[i],chart_select,s);
+        g_object_set_data(G_OBJECT(tool),"chart",GINT_TO_POINTER(i));
+    }
     W *freeze = btn(bar,NULL,"Freeze",sheet_freeze,s);
     gtk_widget_set_tooltip_text(freeze,"Freeze rows above and columns left of the selected cell");
     W *clear = btn(bar,NULL,"Unfreeze",sheet_freeze,s);

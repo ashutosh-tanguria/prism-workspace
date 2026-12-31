@@ -7,6 +7,7 @@ typedef struct {
     W *header, *footer, *margin, *slide_layout, *slide_transition, *slide_entrance;
     W *object_effect, *object_delay, *object_duration;
     int kind, index, selected, part, parts;
+    W *chart;
     W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *sheet_name, *tools,
         *grid, *preview, *layers;
     gboolean loading, present, resizing, follow_cursor, selecting_text;

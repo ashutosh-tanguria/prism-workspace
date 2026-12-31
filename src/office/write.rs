@@ -3,8 +3,8 @@ use super::*;
 #[path = "inline.rs"]
 mod inline;
 use zip::{ZipWriter, write::SimpleFileOptions};
-const NS: &str = "http://schemas.openxmlformats.org";
-const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(super) const NS: &str = "http://schemas.openxmlformats.org";
+pub(super) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 pub(super) fn escape(s: &str) -> Result<String> {
     if s.chars().any(|c| {
         (c < ' ' && !matches!(c, '\t' | '\n' | '\r')) || matches!(c, '\u{fffe}' | '\u{ffff}')
@@ -17,12 +17,12 @@ pub(super) fn escape(s: &str) -> Result<String> {
         .replace('"', "&quot;")
         .replace('\r', "&#13;"))
 }
-struct PackageWriter {
+pub(super) struct PackageWriter {
     zip: ZipWriter<File>,
     types: String,
 }
 impl PackageWriter {
-    fn part(&mut self, path: &str, ty: &str, body: &str) -> Result<()> {
+    pub(super) fn part(&mut self, path: &str, ty: &str, body: &str) -> Result<()> {
         self.zip.start_file(path, SimpleFileOptions::default())?;
         self.zip.write_all(body.as_bytes())?;
         if !ty.is_empty() {
@@ -30,7 +30,7 @@ impl PackageWriter {
         }
         Ok(())
     }
-    fn links(&mut self, path: &str, links: &str) -> Result<()> {
+    pub(super) fn links(&mut self, path: &str, links: &str) -> Result<()> {
         self.part(
             path,
             "",
@@ -40,7 +40,7 @@ impl PackageWriter {
         )
     }
 }
-fn link(i: usize, ty: &str, path: &str) -> String {
+pub(super) fn link(i: usize, ty: &str, path: &str) -> String {
     format!(r#"<Relationship Id="rId{i}" Type="{REL}/{ty}" Target="{path}"/>"#)
 }
 fn sheet(p: &Value, names: &HashSet<String>) -> Result<String> {
@@ -71,8 +71,9 @@ fn sheet(p: &Value, names: &HashSet<String>) -> Result<String> {
             r#"<sheetViews><sheetView workbookViewId="0"><pane xSplit="{x}" ySplit="{y}" topLeftCell="{cell}" activePane="{active}" state="frozen"/><selection pane="{active}" activeCell="{cell}" sqref="{cell}"/></sheetView></sheetViews>"#
         );
     }
+    let drawing = if p.get("chart").is_some() { r#"<drawing r:id="rId1"/>"# } else { "" };
     Ok(format!(
-        r#"<worksheet xmlns="{NS}/spreadsheetml/2006/main">{views}<sheetData>{rows}</sheetData></worksheet>"#
+        r#"<worksheet xmlns:r="{REL}" xmlns="{NS}/spreadsheetml/2006/main">{views}<sheetData>{rows}</sheetData>{drawing}</worksheet>"#
     ))
 }
 fn notes(w: &mut PackageWriter, i: usize, raw: &str) -> Result<()> {
@@ -253,6 +254,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                 {
                     return Err("Use unique valid sheet titles up to 31 characters".into());
                 }
+                chart::write(&mut w,i,&name,p)?;
                 let path = format!("worksheets/sheet{i}.xml");
                 links += &link(i, "worksheet", &path);
                 body += &format!(

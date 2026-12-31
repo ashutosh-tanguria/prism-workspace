@@ -157,3 +157,6 @@ Implemented bounded native ODT paragraph and heading copies, ODP text and speake
 
 ### Workbook integration
 Cross-sheet evaluation, quoted sheet ranges and cycle detection now feed grid, print, CSV, copy and filter. Rename and structural shifts validate a workbook copy before committing. Referenced sheet deletion is refused. Freeze and unfreeze are available from the range toolbar and exchange with XLSX. A focused C model check covered insert, rename with apostrophe, rejected deletion, aggregate recalculation and a cycle. This exposed a previously broken export path for GTK numeric ordinals like 1.0. Both Office exporters now accept these safely. The generated XLSX reopened with the qualified formula and both frozen axes. Desktop compilation passed. UI and broader workbook fidelity remain unverified. Next add live range charts.
+
+### Sheet charts
+Select two adjacent columns of labels and numeric values, up to 256 rows. The toolbar creates a live line or column chart, retained per sheet, refreshed with formulas, included on a separate PDF page and exchanged as linked DrawingML ranges. Compilation and a generated range-preservation check passed. No independent chart fidelity acceptance. Next address revision recovery and transfer visibility on paired libraries.

@@ -24,6 +24,7 @@ static void studio_save(Studio *s) {
     if (s->timer) { g_source_remove(s->timer); s->timer = 0; }
     if (s->loading)
         return;
+    if (s->chart) gtk_widget_queue_draw(s->chart);
     if (s->kind == SLIDES && !s->present) slide_stop(s->area);
     gtk_widget_queue_draw(s->area);
     if (!valid_project(s->root)) {
@@ -48,6 +49,7 @@ static gboolean studio_deferred_save(gpointer p) {
     return G_SOURCE_REMOVE;
 }
 static void studio_schedule_save(Studio *s) {
+    if (s->chart) gtk_widget_queue_draw(s->chart);
     if (s->kind == SLIDES && !s->present) slide_stop(s->area);
     s->d->dirty = TRUE;
     cl(s->d->title, "dirty");

@@ -54,3 +54,5 @@ The redaction child compares the selection preview with a fresh render, overwrit
 OpenDocument dispatch checks the package mimetype and content.xml before probing OPC relationships. Native content copies retain editable headings, text, slide notes and supported typed sparse cells. Unsupported embedded objects and formulas fail closed. ODF export writes an uncompressed leading mimetype, manifest, content and styles through the existing staged publication path.
 
 Workbook evaluations identify cells by sheet index and sparse coordinates for each calculation pass. Qualified references resolve by name, with ambiguity reported as a reference error. Workbook mutations rewrite references on a copy and reject invalid addresses, oversized expressions and deletion of referenced endpoints. frozenRows and frozenCols are optional v1 fields. The Office bridge normalizes GTK decimal integer ordinals without truncating fractional geometry.
+
+Optional sheet chart data holds zero-based col, row, count and line mode. The numeric series occupies the adjacent column. Recalculation and export read the source cells. Unsupported drawing collections require compatibility preview.

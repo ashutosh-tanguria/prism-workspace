@@ -32,6 +32,10 @@ static gboolean sheet_valid(J *p, J *cells) {
     json_object_object_foreach(cells, k, v) {
         if (!sheet_address(k, &x, &y) || !bounded_text(cells, k, 1024)) return FALSE;
     }
+    J *chart = field(p,"chart");
+    if (chart && (!ordinal(chart,"col",SHEET_COLS-2) || !ordinal(chart,"row",SHEET_ROWS-1)
+        || !ordinal(chart,"count",256) || integer(chart,"count") < 1 || !ordinal(chart,"line",1)
+        || integer(chart,"row")+integer(chart,"count") > SHEET_ROWS)) return FALSE;
     if (field(p, "frozenRows") && !ordinal(p, "frozenRows", SHEET_ROWS-1)) return FALSE;
     if (field(p, "frozenCols") && !ordinal(p, "frozenCols", SHEET_COLS-1)) return FALSE;
     if (field(p, "date1904") && !ordinal(p, "date1904", 1)) return FALSE;

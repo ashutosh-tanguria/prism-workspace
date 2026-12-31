@@ -118,6 +118,18 @@ static gboolean sheet_change(Studio *s, SheetChange change) {
     if (change.rename) setj(selected,"body",js(change.rename));
     else {
         if (!sheet_shift(selected,change.row,change.position,change.delta)) goto fail;
+        J *chart = field(selected,"chart");
+        if (chart) {
+            const char *axis = change.row ? "row" : "col";
+            int start = integer(chart,axis);
+            int size = change.row ? integer(chart,"count") : 2;
+            if (change.position < start || (change.position == start && change.delta > 0))
+                setj(chart,axis,json_object_new_int(start+change.delta));
+            else if (change.position < start+size) {
+                if (!change.row) goto fail;
+                setj(chart,"count",json_object_new_int(size+change.delta));
+            }
+        }
         const char *key = change.row ? "frozenRows" : "frozenCols";
         int fixed = integer(selected,key);
         if (change.position < fixed) setj(selected,key,json_object_new_int(fixed+change.delta));

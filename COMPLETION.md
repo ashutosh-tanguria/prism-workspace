@@ -18,7 +18,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 1 |
 | D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
-| F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 13 | 0 | 1 |
+| F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 14 | 0 | 0 |
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 11 | 0 | 3 |
 | H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 16 | 0 | 1 |
 | I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 19 | 0 | 7 |
@@ -31,7 +31,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 279 | 3 | 61 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 280 | 3 | 60 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -171,7 +171,7 @@ Cycle detection. | Verified | tests/genesis.c and ui/create/formula.h · bounded
 Sorting and filtering. | In progress | ui/create/sheet_ops.h · selected-row sorting and filtering checkpointed. Formula movement intentionally restricted. Verify range integrity.
 Freeze panes. | Implemented but unverified | Desktop grid selection, scrolling, hit testing and XLSX pane exchange.
 Row and column operations. | Implemented but unverified | Insert and delete with transactional formula rewriting. Refuse removal of referenced endpoints or unsupported expressions.
-Charts. | Not implemented | —
+Charts. | In progress | Desktop linked label and value ranges, line and column charts, PDF and XLSX support. Multiple series and imported styling remain open.
 CSV interoperability. | In progress | tests/typed_sheets.py · sparse CSV and literal text. Large output rectangles capped.
 Supported XLSX interoperability. | In progress | tests/typed_sheets.py · sparse typed XLSX round trip with openpyxl. Local shared formula expansion verified with mixed references and sparse ranges. Built-in and common custom date formats reopened in both calendar systems. Custom style fidelity pending.
 Print and PDF export. | In progress | —
