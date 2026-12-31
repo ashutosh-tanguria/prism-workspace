@@ -251,14 +251,26 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
             )
         }
         _ => {
+            let epoch = |p: &Value| match p.get("date1904") {
+                None => Some(0),
+                Some(v) => v.as_u64().filter(|n| *n <= 1),
+            };
+            let date1904 = epoch(&pages[0]).ok_or("Invalid date system")?;
+            if pages.iter().any(|p| epoch(p) != Some(date1904)) {
+                return Err("Inconsistent workbook date systems".into());
+            }
             links += &link(pages.len() + 1, "styles", "styles.xml");
-            w.part("xl/styles.xml", "spreadsheetml.styles", &sheet_styles::write())?;
+            w.part(
+                "xl/styles.xml",
+                "spreadsheetml.styles",
+                &sheet_styles::write(),
+            )?;
             w.links("xl/_rels/workbook.xml.rels", &links)?;
             (
                 "xl/workbook.xml",
                 "spreadsheetml.sheet.main",
                 format!(
-                    r#"<workbook xmlns="{NS}/spreadsheetml/2006/main" xmlns:r="{REL}"><sheets>{body}</sheets></workbook>"#
+                    r#"<workbook xmlns="{NS}/spreadsheetml/2006/main" xmlns:r="{REL}"><workbookPr date1904="{date1904}"/><sheets>{body}</sheets></workbook>"#
                 ),
             )
         }

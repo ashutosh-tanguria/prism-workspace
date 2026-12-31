@@ -32,11 +32,12 @@ static gboolean sheet_valid(J *p, J *cells) {
     json_object_object_foreach(cells, k, v) {
         if (!sheet_address(k, &x, &y) || !bounded_text(cells, k, 1024)) return FALSE;
     }
+    if (field(p, "date1904") && !ordinal(p, "date1904", 1)) return FALSE;
     J *styles = field(p, "cellStyles");
     if (styles) {
         if (!json_object_is_type(styles, json_type_object)) return FALSE;
         json_object_object_foreach(styles, address, style) {
-            if (!field(cells, address) || !ordinal(styles, address, 11)) return FALSE;
+            if (!field(cells, address) || !ordinal(styles, address, 15)) return FALSE;
         }
     }
     J *types = field(p, "cellTypes");

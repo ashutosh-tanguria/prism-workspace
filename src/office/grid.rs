@@ -267,7 +267,7 @@ pub(super) fn rows(p: &Value) -> Result<String> {
     if let Some(styles) = p.get("cellStyles") {
         if !styles.as_object().is_some_and(|m| {
             m.iter()
-                .all(|(k, v)| cells.contains_key(k) && v.as_u64().is_some_and(|n| n < 12))
+                .all(|(k, v)| cells.contains_key(k) && v.as_u64().is_some_and(|n| n < 16))
         }) {
             return Err("Invalid sheet style".into());
         }

@@ -24,7 +24,13 @@ int main(void) {
     assert(valid_project(root));
     sheet_set(p, 0, 2, "");
     assert(valid_project(root) && !cell_style(p, 0, 2));
-    setj(field(p, "cellStyles"), "A1", jd(12));
+    S(feb) = sheet_date(59.5, FALSE), *leap = sheet_date(60, FALSE), *march = sheet_date(61, FALSE);
+    S(mac) = sheet_date(0, TRUE), *end = sheet_date(2957003, TRUE);
+    assert(EQ(feb, "1900-02-28") && EQ(leap, "1900-02-29") && EQ(march, "1900-03-01"));
+    assert(EQ(mac, "1904-01-01") && EQ(end, "9999-12-31"));
+    assert(sheet_format(p, &one, SHEET_DATE) && (cell_style(p, 0, 1) & 12) == SHEET_DATE);
+    assert(valid_project(root));
+    setj(field(p, "cellStyles"), "A1", jd(16));
     assert(!valid_project(root));
     json_object_put(root);
 }

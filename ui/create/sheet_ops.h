@@ -61,7 +61,7 @@ static gboolean sheet_format(J *p, SheetView *v, int action) {
             if (action == SHEET_BOLD || action == SHEET_FILL)
                 style = anchor & action ? style & ~action : style | action;
             else if (!action) style = 0;
-            else style = (style & 3) | ((anchor & action) ? 0 : action);
+            else style = (style & 3) | ((anchor & 12) == action ? 0 : action);
             if (style) setj(styles, key, json_object_new_int(style));
             else json_object_object_del(styles, key);
         }
@@ -127,11 +127,11 @@ static void sheet_operate(W *w, Studio *s) {
 static W *sheet_toolbar(Studio *s) {
     SheetView *v = sheet_view(s);
     W *bar = box(0, 4);
-    const char *labels[] = {"B", "Fill", "0.00", "%", "Reset", "A ↑", "Z ↓"};
-    const char *tips[] = {"Bold", "Highlight", "Two decimals", "Percent", "Clear formatting",
+    const char *labels[] = {"B", "Fill", "0.00", "%", "Date", "Reset", "A ↑", "Z ↓"};
+    const char *tips[] = {"Bold", "Highlight", "Two decimals", "Percent", "Calendar date", "Clear formatting",
                           "Sort selection by leftmost column · ascending",
                           "Sort selection by leftmost column · descending"};
-    int actions[] = {SHEET_BOLD, SHEET_FILL, SHEET_DECIMAL, SHEET_PERCENT, 0, -1, -2};
+    int actions[] = {SHEET_BOLD, SHEET_FILL, SHEET_DECIMAL, SHEET_PERCENT, SHEET_DATE, 0, -1, -2};
     for (size_t i = 0; i < G_N_ELEMENTS(actions); i++) {
         W *tool = btn(bar, NULL, labels[i], sheet_operate, s);
         gtk_widget_set_tooltip_text(tool, tips[i]);

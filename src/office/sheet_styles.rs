@@ -9,6 +9,17 @@ pub(super) fn read(data: &str) -> Result<Vec<u8>> {
             .into_iter()
             .flat_map(|n| n.children().filter(|c| c.is_element()))
     };
+    let date_ids: std::collections::HashSet<_> = section("numFmts")
+        .filter(|n| {
+            n.attribute("formatCode").is_some_and(|s| {
+                matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "yyyy-mm-dd" | "yyyy/mm/dd" | "mm/dd/yyyy" | "dd/mm/yyyy"
+                )
+            })
+        })
+        .filter_map(|n| n.attribute("numFmtId"))
+        .collect();
     let bold: Vec<bool> = section("fonts")
         .map(|n| {
             n.children()
@@ -33,6 +44,8 @@ pub(super) fn read(data: &str) -> Result<Vec<u8>> {
             let number = match x.attribute("numFmtId") {
                 Some("2") => 4,
                 Some("10") => 8,
+                Some("14" | "15" | "16" | "17") => 12,
+                Some(id) if date_ids.contains(id) => 12,
                 _ => 0,
             };
             Ok(number
@@ -43,10 +56,10 @@ pub(super) fn read(data: &str) -> Result<Vec<u8>> {
 }
 pub(super) fn write() -> String {
     let mut body = String::from(
-        r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE599"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="12">"#,
+        r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE599"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="16">"#,
     );
-    for style in 0usize..12 {
-        let number = [0, 2, 10][style >> 2];
+    for style in 0usize..16 {
+        let number = [0, 2, 10, 14][style >> 2];
         let font = style & 1;
         let fill = style & 2;
         body += &format!(

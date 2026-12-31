@@ -88,3 +88,31 @@ with TemporaryDirectory() as tmp:
                     master.replace(b'SUM', b'WEBSERVICE'), follower]:
         group(invalid, follower)
         convert('office-import', 'invalid.prism', 'group.xlsx', False)
+
+    from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH
+    for epoch in (MAC_EPOCH, WINDOWS_EPOCH):
+        dates = Workbook()
+        dates.epoch = epoch
+        for sheet in (dates.active, dates.create_sheet('Second')):
+            sheet['A1'] = datetime.date(2024, 2, 29)
+            sheet['A1'].font = Font(bold=True)
+            sheet['B1'] = '=A1+1'
+            sheet['B1'].number_format = 'mm-dd-yy'
+        dates.save(root / 'dates.xlsx')
+        convert('office-import', 'dates.prism', 'dates.xlsx')
+        loaded = json.loads((root / 'dates.prism').read_bytes())
+        for page in loaded['pages']:
+            assert page['cellStyles'] == {'A1': 13, 'B1': 12}
+            assert page.get('date1904', 0) == (epoch == MAC_EPOCH)
+        convert('office-export', 'calendar.xlsx', 'dates.prism')
+        reopened = load_workbook(root / 'calendar.xlsx')
+        assert reopened.epoch == epoch
+        for sheet in reopened:
+            assert sheet['A1'].value.date() == datetime.date(2024, 2, 29)
+            assert sheet['A1'].font.bold and sheet['B1'].value == '=A1+1'
+            assert sheet['B1'].number_format == 'mm-dd-yy'
+        loaded['pages'][0]['date1904'] = int(epoch != MAC_EPOCH)
+        (root / 'mixed.prism').write_text(json.dumps(loaded))
+        convert('office-export', 'mixed.xlsx', 'mixed.prism', False)
+        (root / 'dates.prism').unlink()
+        (root / 'calendar.xlsx').unlink()

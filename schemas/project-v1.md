@@ -10,6 +10,7 @@ Both the input and compact serialization must fit 32 MiB. The parser uses a dept
 |Page|body ≤65536, notes ≤16384, paper 0–6, font 0–2, layers array of 0–64 objects in paint order, cells object|
 |Cells|Up to 200,000 uppercase A1 through XFD1048576 keys per sheet with string values ≤1024 UTF-8 bytes each. Missing keys denote empty cells.|
 |cellTypes|Optional parallel object keyed by existing cell addresses. Values are text, number, boolean, formula, date, error or blank.|
+|cellStyles|Optional integers 0–15 keyed by existing cells. Add 1 for bold, 2 for fill, and one of 0 (general), 4 (decimal), 8 (percent), 12 (calendar date). Numeric serials retain time fractions. All worksheets share the same date1904 flag, 0 by default or 1 for the 1904 epoch.|
 |Layer|type 0–4 (box, ellipse, text, visual signature, image), text ≤4096, x and y −1200 through 1200, w and h 1 through 1600 in points|
 |Image additions|pw and ph integer 1–1024, pixels canonical base64 of exactly pw × ph × 4 premultiplied BGRA bytes, row major. Optional rotation 0–3 clockwise quarter turns, flip and fade 0 or 1, all default zero. Bounds describe the displayed rectangle.|
 

@@ -171,6 +171,10 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
         }
         "presentation" | "workbook" => {
             let slides = named(node, "presentation");
+            let date1904 = !slides
+                && node.children().any(|n| {
+                    named(n, "workbookPr") && matches!(n.attribute("date1904"), Some("true" | "1"))
+                });
             let links = pkg.links(main)?;
             let mut shared = vec![];
             let styles = if !slides && let Some(path) = related(&links, "styles") {
@@ -234,6 +238,9 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
                         return Err("Sheet name too long".into());
                     }
                     let mut p = page(name);
+                    if date1904 {
+                        p["date1904"] = 1.into();
+                    }
                     grid::read(&mut p, part.root_element(), &shared, &styles)?;
                     p
                 };

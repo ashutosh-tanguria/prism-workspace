@@ -182,6 +182,8 @@ static void page_command(W *w, Studio *s) {
         }
         J *p = EQ(cmd, "Duplicate") ? json_tokener_parse(encode(s->p))
                                     : new_page("", integer(s->p, "paper"));
+        if (s->kind == SHEET && integer(s->p, "date1904"))
+            setj(p, "date1904", json_object_new_int(1));
         if (s->kind == SLIDES && EQ(cmd, "New page")) {
             setj(p, "slideLayout", jd(integer(s->p, "slideLayout")));
             setj(p, "font", jd(integer(s->p, "font")));
