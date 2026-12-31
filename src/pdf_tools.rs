@@ -896,3 +896,105 @@ pub fn write_bookmarks(src: &str, staged: &Path, patch_path: &str) -> Result<()>
         .arg(format!("--update-from-json={}", patch.display()))
         .arg(staged))
 }
+
+/// Insert all pages from `other_src` into `src` before 1-based `at_page` (0/1 = prepend, >total = append).
+pub fn insert_pages(src: &str, staged: &Path, other_src: &str, at_page: &str) -> Result<()> {
+    let source = fs::canonicalize(src)?;
+    let other = fs::canonicalize(other_src)?;
+    if fs::metadata(&source)?.len() > 512 << 20 || fs::metadata(&other)?.len() > 512 << 20 {
+        return Err("Input exceeds 512 MiB limit".into());
+    }
+    let out = Command::new("qpdf").arg("--show-npages").arg(&source).output()?;
+    if !out.status.success() {
+        return Err("Could not read page count".into());
+    }
+    let total: usize = String::from_utf8_lossy(&out.stdout).trim().parse()?;
+    if total == 0 {
+        return Err("Source PDF has no pages".into());
+    }
+    let pos: usize = match at_page.trim() {
+        "" | "end" | "append" => total + 1,
+        v => v.parse::<usize>()?.clamp(0, total + 1),
+    };
+    let mut cmd = Command::new("qpdf");
+    cmd.args(["--empty", "--pages"]);
+    if pos <= 1 {
+        cmd.arg(&other).arg("1-z").arg(&source).arg("1-z");
+    } else if pos > total {
+        cmd.arg(&source).arg("1-z").arg(&other).arg("1-z");
+    } else {
+        cmd.arg(&source).arg(format!("1-{}", pos - 1));
+        cmd.arg(&other).arg("1-z");
+        cmd.arg(&source).arg(format!("{pos}-z"));
+    }
+    cmd.arg("--").arg(staged);
+    run(&mut cmd)
+}
+
+/// Create a new blank or text-seeded PDF (`spec`: `<pages>|<A4|Letter|A3|Legal|WxH>`).
+pub fn create_pdf(staged: &Path, spec: &str, text: &str) -> Result<()> {
+    let mut parts = spec.splitn(2, '|');
+    let pages: usize = parts.next().unwrap_or("1").trim().parse::<usize>().unwrap_or(1).clamp(1, 200);
+    let size_spec = parts.next().unwrap_or("A4").trim();
+    let (w, h) = match size_spec.to_ascii_lowercase().as_str() {
+        "" | "a4" => (595.0_f64, 842.0_f64),
+        "letter" => (612.0, 792.0),
+        "a3" => (842.0, 1191.0),
+        "legal" => (612.0, 1008.0),
+        custom => {
+            let (ws, hs) = custom.split_once('x').or_else(|| custom.split_once('X')).ok_or("Invalid page size")?;
+            (ws.trim().parse::<f64>()?.clamp(72.0, 5000.0), hs.trim().parse::<f64>()?.clamp(72.0, 5000.0))
+        }
+    };
+    let clean_text: String = text
+        .chars()
+        .filter(|c| *c == '\n' || (*c >= ' ' && *c <= '~'))
+        .take(4096)
+        .collect();
+    let mut objs: Vec<String> = Vec::new();
+    // 1: Catalog, 2: Pages, 3: Helvetica font, then pairs of (Page, Content)
+    objs.push("<< /Type /Catalog /Pages 2 0 R >>".into());
+    let kids: Vec<String> = (0..pages).map(|i| format!("{} 0 R", 4 + i * 2)).collect();
+    objs.push(format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages));
+    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into());
+    for i in 0..pages {
+        let page_id = 4 + i * 2;
+        let content_id = page_id + 1;
+        objs.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>"
+        ));
+        let mut stream = String::new();
+        if i == 0 && !clean_text.is_empty() {
+            stream.push_str("BT /F1 12 Tf ");
+            let mut y = (h - 60.0).max(40.0);
+            for line in clean_text.lines().take(50) {
+                let esc = line.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
+                stream.push_str(&format!("1 0 0 1 54 {y:.1} Tm ({esc}) Tj "));
+                y -= 16.0;
+                if y < 40.0 {
+                    break;
+                }
+            }
+            stream.push_str("ET\n");
+        }
+        objs.push(format!("<< /Length {} >>\nstream\n{}endstream", stream.len(), stream));
+    }
+    let mut pdf = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::with_capacity(objs.len() + 1);
+    offsets.push(0usize);
+    for (idx, body) in objs.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.push_str(&format!("{} 0 obj\n{}\nendobj\n", idx + 1, body));
+    }
+    let xref_pos = pdf.len();
+    pdf.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1));
+    for off in offsets.iter().skip(1) {
+        pdf.push_str(&format!("{off:010} 00000 n \n"));
+    }
+    pdf.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n",
+        objs.len() + 1
+    ));
+    fs::write(staged, pdf.as_bytes())?;
+    Ok(())
+}

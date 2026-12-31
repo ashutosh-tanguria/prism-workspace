@@ -66,11 +66,6 @@ fn worker(a: &[String]) -> Result<()> {
     if dest.try_exists()? {
         return Err("Destination already exists".into());
     }
-    let file = fs::canonicalize(&a[2])?;
-    if !file.is_file() && !(op == "bundle" && file.is_dir()) {
-        return Err("Select a regular file".into());
-    }
-    let src = file.to_str().ok_or("Invalid path")?;
     let parent = dest
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -83,6 +78,15 @@ fn worker(a: &[String]) -> Result<()> {
     } else {
         "result.pdf"
     });
+    if op == "pdf-create" {
+        pdf_tools::create_pdf(&staged, a.get(2).map(String::as_str).unwrap_or("1|A4"), a.get(3).map(String::as_str).unwrap_or(""))?;
+        return publish(&staged, dest);
+    }
+    let file = fs::canonicalize(&a[2])?;
+    if !file.is_file() && !(op == "bundle" && file.is_dir()) {
+        return Err("Select a regular file".into());
+    }
+    let src = file.to_str().ok_or("Invalid path")?;
     let out = staged.to_str().ok_or("Invalid destination")?;
     if op == "extract" {
         let mut args = a.to_vec();
@@ -166,6 +170,7 @@ fn worker(a: &[String]) -> Result<()> {
         "pdf-resize" => pdf_tools::resize_pages(src, &staged, arg)?,
         "pdf-bookmarks-get" => pdf_tools::read_bookmarks(src, &staged)?,
         "pdf-bookmarks-set" => pdf_tools::write_bookmarks(src, &staged, arg)?,
+        "pdf-insert" => pdf_tools::insert_pages(src, &staged, arg, a.get(4).map(String::as_str).unwrap_or("end"))?,
         "engine-diagnostics" => {
             let has = |cmd: &str| {
                 Command::new("which")

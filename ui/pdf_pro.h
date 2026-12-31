@@ -190,8 +190,25 @@ static void pdf_pro_run_insert(W *w, Doc *d) {
     W *box = gtk_widget_get_parent(w);
     W *out_w = g_object_get_data(G_OBJECT(box), "out");
     W *ins_w = g_object_get_data(G_OBJECT(box), "insert_pdf");
-    if (!*TXT(out_w) || !*TXT(ins_w)) { msg(d->s, "Enter an output PDF path and PDF to append"); return; }
-    job(d->s, NULL, "merge", TXT(out_w), (char *[]){d->pdf, (char *)TXT(ins_w), NULL}, NULL);
+    W *at_w = g_object_get_data(G_OBJECT(box), "insert_at");
+    if (!*TXT(out_w) || !*TXT(ins_w)) { msg(d->s, "Enter an output PDF path and PDF to insert"); return; }
+    const char *at = at_w ? TXT(at_w) : "";
+    if (*at)
+        job(d->s, NULL, "pdf-insert", TXT(out_w), (char *[]){d->pdf, (char *)TXT(ins_w), (char *)at, NULL}, NULL);
+    else
+        job(d->s, NULL, "merge", TXT(out_w), (char *[]){d->pdf, (char *)TXT(ins_w), NULL}, NULL);
+}
+static void pdf_pro_run_create(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    W *pages_w = g_object_get_data(G_OBJECT(box), "create_pages");
+    W *size_w = g_object_get_data(G_OBJECT(box), "create_size");
+    W *text_w = g_object_get_data(G_OBJECT(box), "create_text");
+    if (!*TXT(out_w)) { msg(d->s, "Enter a new output PDF path"); return; }
+    const char *pg = *TXT(pages_w) ? TXT(pages_w) : "1";
+    const char *sz = *TXT(size_w) ? TXT(size_w) : "A4";
+    S(spec) = F("%s|%s", pg, sz);
+    job(d->s, NULL, "pdf-create", TXT(out_w), (char *[]){spec, (char *)TXT(text_w), NULL}, NULL);
 }
 static void pdf_pro_pick_insert(W *w, Doc *d) {
     (void)d;
@@ -546,12 +563,26 @@ static void pdf_pro_open(W *w, Doc *d) {
     g_object_set_data(G_OBJECT(b), "page_spec", page_spec);
     btn(b, NULL, "Export selected / reordered pages", pdf_pro_run_pages, d);
     W *insert_pdf = entry("PDF path to insert / append");
+    W *insert_at = entry("Insert before page (blank = append)");
     APP(b, insert_pdf);
+    APP(b, insert_at);
     W *ins_row = box(0, 6); APP(b, ins_row);
     g_object_set_data(G_OBJECT(ins_row), "out", out);
     g_object_set_data(G_OBJECT(ins_row), "insert_pdf", insert_pdf);
+    g_object_set_data(G_OBJECT(ins_row), "insert_at", insert_at);
     btn(ins_row, NULL, "Choose PDF…", pdf_pro_pick_insert, d);
-    btn(ins_row, NULL, "Append to output PDF", pdf_pro_run_insert, d);
+    btn(ins_row, NULL, "Insert / append to output PDF", pdf_pro_run_insert, d);
+
+    APP(b, cl(label("Create new PDF"), "section"));
+    W *cr_pages = entry("Pages (1)"); gtk_editable_set_text(GTK_EDITABLE(cr_pages), "1");
+    W *cr_size = entry("Size (A4, Letter, A3, Legal, WxH)"); gtk_editable_set_text(GTK_EDITABLE(cr_size), "A4");
+    W *cr_row = box(0, 6); APP(b, cr_row); APP(cr_row, cr_pages); APP(cr_row, cr_size);
+    W *cr_text = entry("Optional initial text (page 1)");
+    APP(b, cr_text);
+    g_object_set_data(G_OBJECT(b), "create_pages", cr_pages);
+    g_object_set_data(G_OBJECT(b), "create_size", cr_size);
+    g_object_set_data(G_OBJECT(b), "create_text", cr_text);
+    btn(b, NULL, "Create new PDF at output path", pdf_pro_run_create, d);
 
     APP(b, cl(label("Split into page PDFs"), "section"));
     W *split_out = entry("New destination folder path (must not exist)");

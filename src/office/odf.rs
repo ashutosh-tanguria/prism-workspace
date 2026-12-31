@@ -479,7 +479,8 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
         r#"<office:document-content {NS} office:version="1.3"><office:automatic-styles><style:style style:name="PrismPage" style:family="paragraph"><style:paragraph-properties fo:break-before="page"/></style:style></office:automatic-styles><office:body><office:{ty}>"#
     );
     for (i, p) in pages.iter().enumerate() {
-        if p["layers"].as_array().is_some_and(|a| !a.is_empty()) {
+        let layers = p["layers"].as_array();
+        if ty != "presentation" && layers.is_some_and(|a| !a.is_empty()) {
             return Err("Keep PRISM or use Office export for embedded layers".into());
         }
         let raw = p["body"].as_str().ok_or("Missing body")?;
@@ -489,10 +490,33 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
         match ty {
             "text" => content += &paragraphs(raw, i != 0, true)?,
             "presentation" => {
-                let body = paragraphs(raw, false, false)?;
+                let mut frames = String::new();
+                if !raw.trim().is_empty() {
+                    let body = paragraphs(raw, false, false)?;
+                    frames += &format!(
+                        r#"<draw:frame svg:x="1cm" svg:y="1cm" svg:width="23cm" svg:height="16cm"><draw:text-box>{body}</draw:text-box></draw:frame>"#
+                    );
+                }
+                if let Some(arr) = layers {
+                    let pt_to_cm = |v: f64| (v * 2.54 / 72.0).max(0.1);
+                    for l in arr {
+                        let txt = l["text"].as_str().unwrap_or("");
+                        if txt.trim().is_empty() {
+                            continue;
+                        }
+                        let x = pt_to_cm(l["x"].as_f64().unwrap_or(36.0));
+                        let y = pt_to_cm(l["y"].as_f64().unwrap_or(36.0));
+                        let w = pt_to_cm(l["w"].as_f64().unwrap_or(200.0));
+                        let h = pt_to_cm(l["h"].as_f64().unwrap_or(48.0));
+                        let body = paragraphs(txt, false, false)?;
+                        frames += &format!(
+                            r#"<draw:frame svg:x="{x:.2}cm" svg:y="{y:.2}cm" svg:width="{w:.2}cm" svg:height="{h:.2}cm"><draw:text-box>{body}</draw:text-box></draw:frame>"#
+                        );
+                    }
+                }
                 let notes = paragraphs(p["notes"].as_str().unwrap_or_default(), false, false)?;
                 content += &format!(
-                    r#"<draw:page draw:name="Slide {}" draw:master-page-name="Standard"><draw:frame svg:x="1cm" svg:y="1cm" svg:width="23cm" svg:height="16cm"><draw:text-box>{body}</draw:text-box></draw:frame><presentation:notes><draw:frame presentation:class="notes" svg:x="1cm" svg:y="1cm" svg:width="17cm" svg:height="22cm"><draw:text-box>{notes}</draw:text-box></draw:frame></presentation:notes></draw:page>"#,
+                    r#"<draw:page draw:name="Slide {}" draw:master-page-name="Standard">{frames}<presentation:notes><draw:frame presentation:class="notes" svg:x="1cm" svg:y="1cm" svg:width="17cm" svg:height="22cm"><draw:text-box>{notes}</draw:text-box></draw:frame></presentation:notes></draw:page>"#,
                     i + 1
                 );
             }

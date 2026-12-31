@@ -1,5 +1,14 @@
 # PRISM — Engineering Progress
 
+## Phase I functional closure (continued) · 1 January 2027 · development/prism-integration-1231
+
+Resumed from `c1001aa` on `development/prism-integration-1231`. Closed remaining actionable Phase I functional gaps:
+
+- **PDF Studio Pro (`src/pdf_tools.rs`, `src/main.rs`, `ui/pdf_pro.h`, `PdfStudioScreen.kt`):** Added `pdf-create` (pure-Rust multi-page blank or text-seeded PDF-1.4 writer with A4/Letter/A3/Legal/WxH sizes), `pdf-insert` (positional page insertion before any 1-based page via `qpdf`), and Android `Create blank PDF` via `PdfWriter.build`.
+- **Creative Studio, Slides & ODF (`ui/create/arrange.h`, `ui/create/render.h`, `ui/create/model.h`, `src/office/odf.rs`):** Added `rotation`, `opacity`, `flipH`, and `flipV` controls and Cairo transforms/alpha rendering for Slide/Artboard layers, fixed `model.h` to permit `locked` on Slides (`kind == 1`) as well as Artboards (`kind == 2`), and added ODP `<draw:frame>` export for Slides object layers in `src/office/odf.rs`.
+- **Spaces 2.0 & Spotlight (`ui/canvas.h`, `ui/spotlight.h`):** Added `Bring to front` / `Send to back` z-order actions in `board_selection_dialog`, and extended Spotlight `Current document` mode (`mode == 3`) to search open `Project:` (Docs/Slides/Sheets/Artboards) and `Space:` records in SQLite.
+- **Verification & remaining scope:** `cargo check --locked`, `cargo build --locked`, `cargo test --locked --no-default-features --lib` (6/6), `bash tests/genesis`, and CLI checks (`convert pdf-create`, `convert pdf-insert`, `convert odf-export` with Slide layers) passed. Android `compileReleaseKotlin` could not run here (`android-35` SDK not installed in `/usr/lib/android-sdk`). Remaining open Phase I items are primarily UI/pointer/device/WAN verification, certificate/NSS workflows, and cross-platform Windows/macOS target builds.
+
 ## Phase I functional closure · 1 January 2027 · development/prism-integration-1231
 
 Resumed from local checkpoint `cf1ec1e` (7 commits ahead of `1b846d5` on `development/prism-integration-1231`). Completed remaining Phase I functional closures without UI polishing, benchmarks, packaging or installation:

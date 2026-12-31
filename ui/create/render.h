@@ -202,7 +202,18 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
         if (integer(l, "inline"))
             continue;
         double x = val(l, "x"), y = val(l, "y"), w = val(l, "w"), h = val(l, "h");
+        double rot = field(l, "rotation") ? val(l, "rotation") : 0.0;
+        double alpha = field(l, "opacity") ? CLAMP(val(l, "opacity"), 0.05, 1.0) : 1.0;
+        gboolean fh = integer(l, "type") != 5 && integer(l, "flipH");
+        gboolean fv = integer(l, "type") != 5 && integer(l, "flipV");
         cairo_save(c);
+        if (alpha < 0.999) cairo_push_group(c);
+        if (rot != 0.0 || fh || fv) {
+            cairo_translate(c, x + w / 2.0, y + h / 2.0);
+            if (rot != 0.0) cairo_rotate(c, rot * G_PI / 180.0);
+            if (fh || fv) cairo_scale(c, fh ? -1.0 : 1.0, fv ? -1.0 : 1.0);
+            cairo_translate(c, -(x + w / 2.0), -(y + h / 2.0));
+        }
         color(c, slide_color(l, "fill", tones[paper]));
         switch (integer(l, "type")) {
         case 4:
@@ -254,6 +265,10 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
             if (str(l, "text") && *str(l, "text"))
                 slide_label(c, p, l, str(l, "text"), x + 6, y + 4, MAX(0, w - 12), MAX(0, h - 8), FALSE);
             break;
+        }
+        if (alpha < 0.999) {
+            cairo_pop_group_to_source(c);
+            cairo_paint_with_alpha(c, alpha);
         }
         cairo_restore(c);
         if ((int)i == selected) {

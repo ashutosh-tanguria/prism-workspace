@@ -98,6 +98,8 @@ static gboolean valid_project(J *root) {
                 (field(l, "strokeWidth") && !numeric(l, "strokeWidth", .1, 64)) ||
                 (field(l, "flipH") && !ordinal(l, "flipH", 1)) ||
                 (field(l, "flipV") && !ordinal(l, "flipV", 1)) ||
+                (field(l, "rotation") && !numeric(l, "rotation", 0, 360)) ||
+                (field(l, "opacity") && !numeric(l, "opacity", .05, 1)) ||
                 (field(l, "arrow") && !ordinal(l, "arrow", 1)) ||
                 (field(l, "arrowStart") && !ordinal(l, "arrowStart", 1)) ||
                 (field(l, "route") && !ordinal(l, "route", 2)) ||
@@ -110,7 +112,7 @@ static gboolean valid_project(J *root) {
                 (field(l, "durationMs") && (!ordinal(l, "durationMs", 3000) || integer(l, "durationMs") < 50)))
                 return FALSE;
             if (field(l,"group") && !bounded_text(l,"group",512)) return FALSE;
-            if (field(l,"locked") && (integer(root,"kind") != ART || !ordinal(l,"locked",1))) return FALSE;
+            if (field(l,"locked") && ((integer(root,"kind") != ART && integer(root,"kind") != SLIDES) || !ordinal(l,"locked",1))) return FALSE;
             if (integer(l, "type") == 4) {
                 const char *adjust[] = {"brightness","contrast","opacity","gray","leftCrop","rightCrop","topCrop","bottomCrop"};
                 for (int k=0;k<8;k++)

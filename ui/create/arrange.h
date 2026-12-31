@@ -106,13 +106,19 @@ static void save_geometry(W *w,Studio *s) {
             if (changed[4]) setj(l,"size",jd(v[4]));
         } else for (int i=0;i<5;i++)
             if (changed[i]) setj(l,object_keys[i],jd(v[i]));
-        const char *keys[]={"bold","italic"};
-        for(int i=0;i<2;i++) {
+        const char *keys[]={"bold","italic","flipH","flipV"};
+        for(int i=0;i<4;i++) {
             W *toggle=g_object_get_data(G_OBJECT(w),keys[i]);
             int current=gtk_check_button_get_active(GTK_CHECK_BUTTON(toggle))?2:1;
             if (current!=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(toggle),"initial")))
                 setj(l,keys[i],jd(current==2));
         }
+        GtkSpinButton *rot_spin=g_object_get_data(G_OBJECT(w),"rotation");
+        double rot_v=gtk_spin_button_get_value(rot_spin);
+        if (rot_v!=*(double*)g_object_get_data(G_OBJECT(rot_spin),"initial")) setj(l,"rotation",jd(rot_v));
+        GtkSpinButton *op_spin=g_object_get_data(G_OBJECT(w),"opacity");
+        double op_v=gtk_spin_button_get_value(op_spin);
+        if (op_v!=*(double*)g_object_get_data(G_OBJECT(op_spin),"initial")) setj(l,"opacity",jd(op_v/100.0));
     }
     setj(s->p,"gridStep",jd(v[5]));
     const char *colors[]={"background","ink","fill"};
@@ -153,15 +159,30 @@ static void geometry_dialog(W *w,Studio *s) {
         g_object_set_data(G_OBJECT(save),object_keys[i],spin);
     }
     W *style=box(0,6); APP(body,style);
-    for(int i=0;i<2;i++) {
-        const char *key=i?"italic":"bold";
-        W *toggle=gtk_check_button_new_with_label(i?"Italic":"Bold");
-        gboolean active=l && (field(l,key) ? integer(l,key) : !i && integer(l,"type")==2);
+    const char *tkeys[]={"bold","italic","flipH","flipV"};
+    const char *tlabels[]={"Bold","Italic","Flip H","Flip V"};
+    for(int i=0;i<4;i++) {
+        const char *key=tkeys[i];
+        W *toggle=gtk_check_button_new_with_label(tlabels[i]);
+        gboolean active=l && (field(l,key) ? integer(l,key) : i==0 && integer(l,"type")==2);
         gtk_check_button_set_active(GTK_CHECK_BUTTON(toggle),active);
         g_object_set_data(G_OBJECT(toggle),"initial",GINT_TO_POINTER(active?2:1));
         gtk_widget_set_sensitive(toggle,editable);
         g_object_set_data(G_OBJECT(save),key,toggle);
         APP(style,toggle);
+    }
+    const char *xnames[]={"Rotation (deg)","Opacity (%)"};
+    const char *xkeys[]={"rotation","opacity"};
+    for(int i=0;i<2;i++) {
+        W *xrow=box(0,8); APP(body,xrow);
+        APP(xrow,wide(gtk_label_new(xnames[i])));
+        W *spin=gtk_spin_button_new_with_range(i?10:0,i?100:360,i?5:15);
+        double cur=i?(l && field(l,"opacity")?round(val(l,"opacity")*100.0):100.0):(l && field(l,"rotation")?round(val(l,"rotation")):0.0);
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(spin),cur);
+        double *init=g_new(double,1); *init=cur;
+        g_object_set_data_full(G_OBJECT(spin),"initial",init,g_free);
+        APP(xrow,spin); gtk_widget_set_sensitive(spin,editable);
+        g_object_set_data(G_OBJECT(save),xkeys[i],spin);
     }
     W *row=box(0,6);APP(body,row);
     const char *colors[]={"background","ink","fill"};

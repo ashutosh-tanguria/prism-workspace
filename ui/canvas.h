@@ -310,6 +310,37 @@ static void board_sel_delete(W *w, Board *b) {
     dismiss(w);
     msg(b->d->s, "Deleted selected unlocked cards (auto-backup saved)");
 }
+static void board_sel_zorder(W *w, Board *b) {
+    gboolean front = g_object_get_data(G_OBJECT(w), "front") != NULL;
+    size_t n_len = len(b->nodes);
+    if (n_len < 2 || !board_select_count(b)) return;
+    checkpoint(b);
+    J *reordered = json_object_new_array();
+    if (front) {
+        for (size_t i = 0; i < n_len; i++) {
+            J *n = at(b->nodes, i);
+            if (!board_is_selected(b, n)) json_object_array_add(reordered, json_object_get(n));
+        }
+        for (size_t i = 0; i < n_len; i++) {
+            J *n = at(b->nodes, i);
+            if (board_is_selected(b, n)) json_object_array_add(reordered, json_object_get(n));
+        }
+    } else {
+        for (size_t i = 0; i < n_len; i++) {
+            J *n = at(b->nodes, i);
+            if (board_is_selected(b, n)) json_object_array_add(reordered, json_object_get(n));
+        }
+        for (size_t i = 0; i < n_len; i++) {
+            J *n = at(b->nodes, i);
+            if (!board_is_selected(b, n)) json_object_array_add(reordered, json_object_get(n));
+        }
+    }
+    setj(b->root, "nodes", reordered);
+    b->nodes = reordered;
+    persist(b);
+    board_redraw(b);
+    msg(b->d->s, front ? "Brought selected cards to front" : "Sent selected cards to back");
+}
 static void board_selection_dialog(W *w, Board *b) {
     (void)w;
     S(hdr) = F("Multi-selection (%u selected)", board_select_count(b));
@@ -323,6 +354,10 @@ static void board_selection_dialog(W *w, Board *b) {
     W *lk = btn(r2, NULL, "Lock selected", board_sel_lock, b);
     g_object_set_data(G_OBJECT(lk), "lock-val", b);
     btn(r2, NULL, "Unlock selected", board_sel_lock, b);
+    W *rz = box(0, 6); APP(body, rz);
+    W *bf = btn(rz, NULL, "Bring to front", board_sel_zorder, b);
+    g_object_set_data(G_OBJECT(bf), "front", b);
+    btn(rz, NULL, "Send to back", board_sel_zorder, b);
     W *gname = entry("Frame / collection path (e.g. Week 1/Notes)");
     W *grow_box = box(0, 6); APP(body, grow_box);
     APP(grow_box, wide(gname));

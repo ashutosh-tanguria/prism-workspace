@@ -403,7 +403,15 @@ internal fun PdfStudioScreen(
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 EmptyState("Open a PDF to edit", "Merge, split, extract, rotate, crop, annotate, sign, watermark, protect with a password, compress or create a searchable OCR copy. All processing stays offline.")
-                ActionButton("Open PDF", primary = true) { openPdf.launch(arrayOf("application/pdf", "*/*")) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Open PDF", primary = true) { openPdf.launch(arrayOf("application/pdf", "*/*")) }
+                    ActionButton("Create blank PDF", enabled = !busy) {
+                        scope.launch {
+                            val bytes = withContext(Dispatchers.IO) { PdfWriter.build(listOf(PdfImagePage(null, 595, 842))) }
+                            loadBytes(bytes, "Untitled.pdf")
+                        }
+                    }
+                }
                 GlassCard(Modifier.fillMaxWidth()) {
                     Text("PDF toolkit", style = MaterialTheme.typography.titleMedium)
                     Text("Pages · extract, insert, reorder, duplicate, rotate, crop\nOverlays · text, images, watermarks, visual signatures\nAnnotations · sticky notes, highlights, free text, ink\nSecurity · AES-256 password protection and removal (not certificate signing)\nExport · searchable OCR PDF, page images, compressed raster PDF",

@@ -188,11 +188,59 @@ static gboolean search_refresh(void *x) {
                     result_item(z, "edit-find-symbolic", t, lines[j], a);
                     hits++;
                 }
+        } else if (d && d->path && *q) {
+            S(pkey) = F("Project:%s", d->path);
+            S(skey) = F("Space:%s", d->path);
+            const char *sql =
+                "WITH pages AS (SELECT k,j.key AS idx,j.value AS p FROM state,"
+                "json_each(CASE WHEN k=?1 AND json_valid(v) THEN v END,'$.pages') j WHERE j.type='object'),"
+                "items AS (SELECT idx,'body' AS where_,p->>'$.body' AS value FROM pages "
+                "UNION ALL SELECT idx,'notes',p->>'$.notes' FROM pages "
+                "UNION ALL SELECT idx,'layer'||o.key,o.value->>'$.text' FROM pages,json_each(p,'$.layers') o WHERE o.type='object' "
+                "UNION ALL SELECT idx,c.key,c.value FROM pages,json_each(p,'$.cells') c) "
+                "SELECT idx,where_,substr(value,max(1,instr(lower(value),lower(?2))-36),128) "
+                "FROM items WHERE instr(lower(value),lower(?2))>0 LIMIT 30";
+            sqlite3_stmt *rows = NULL;
+            if (sqlite3_prepare_v2(db, sql, -1, &rows, NULL) == SQLITE_OK) {
+                sqlite3_bind_text(rows, 1, pkey, -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(rows, 2, q, -1, SQLITE_TRANSIENT);
+                while (sqlite3_step(rows) == SQLITE_ROW && hits < 30) {
+                    int page = sqlite3_column_int(rows, 0);
+                    const char *loc = (const char *)sqlite3_column_text(rows, 1);
+                    const char *detail = (const char *)sqlite3_column_text(rows, 2);
+                    if (!loc || !detail) continue;
+                    S(t) = F("Page %d · %s", page + 1, loc);
+                    S(act) = F("ProjectHit:%d:%s:%s", page, loc, pkey);
+                    result_item(z, "edit-find-symbolic", t, detail, act);
+                    hits++;
+                }
+                sqlite3_finalize(rows);
+            }
+            const char *ssql =
+                "SELECT j.value->>'$.id',trim(coalesce(j.value->>'$.prismCollection','')||' '||"
+                "coalesce(j.value->>'$.title','')||' '||coalesce(j.value->>'$.file',j.value->>'$.text','')) AS detail "
+                "FROM state,json_each(CASE WHEN k=?1 AND json_valid(v) THEN v END,'$.nodes') j "
+                "WHERE j.type='object' AND instr(lower(detail),lower(?2))>0 LIMIT 30";
+            if (sqlite3_prepare_v2(db, ssql, -1, &rows, NULL) == SQLITE_OK) {
+                sqlite3_bind_text(rows, 1, skey, -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(rows, 2, q, -1, SQLITE_TRANSIENT);
+                while (sqlite3_step(rows) == SQLITE_ROW && hits < 30) {
+                    const char *id = (const char *)sqlite3_column_text(rows, 0);
+                    const char *detail = (const char *)sqlite3_column_text(rows, 1);
+                    if (!detail) continue;
+                    S(act) = id && *id ? F("CardHit:%zu:%s%s", strlen(id), id, d->path) : F("Open:%s", d->path);
+                    result_item(z, "edit-find-symbolic", "Space card", detail, act);
+                    hits++;
+                }
+                sqlite3_finalize(rows);
+            }
+            if (!hits && d->pdf)
+                result_item(z, "edit-find-symbolic", "Search PDF text", "Search the current document only", "Find PDF");
         } else if (d && d->pdf) {
             result_item(z, "edit-find-symbolic", "Search PDF text", "Search the current document only",
                         "Find PDF");
         } else
-            gtk_label_set_text(GTK_LABEL(z->hint), "Open a text file or PDF and enter a search term");
+            gtk_label_set_text(GTK_LABEL(z->hint), "Open a document, project, space or PDF and enter a search term");
         return FALSE;
     }
     if ((mode == 0 || mode == 5) && !ext) {
