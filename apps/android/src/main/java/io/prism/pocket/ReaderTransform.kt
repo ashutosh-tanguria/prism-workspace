@@ -25,3 +25,12 @@ internal fun transformReader(
         (cx - (cx - previous.x) * relative + panX).coerceIn(-limitX, limitX),
         (cy - (cy - previous.y) * relative + panY).coerceIn(-limitY, limitY))
 }
+
+/** Release a horizontal, single-pointer page drag only beyond a deliberate threshold. */
+internal fun pageAfterDrag(page: Int, count: Int, width: Float, dx: Float, dy: Float): Int {
+    if (page !in 0 until count || width <= 0f || !width.isFinite() || !dx.isFinite() || !dy.isFinite())
+        return page
+    if (kotlin.math.abs(dx) < width * .17f || kotlin.math.abs(dx) <= kotlin.math.abs(dy) * 1.3f)
+        return page
+    return (page + if (dx < 0) 1 else -1).coerceIn(0, count - 1)
+}

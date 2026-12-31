@@ -61,7 +61,7 @@ class Pocket:ComponentActivity(){
         val fd=cr.openFileDescriptor(u,"r") ?: error("File is unavailable")
         val renderer=try { PdfRenderer(fd) } catch(e: Exception) { fd.close(); throw e }
         return renderer.use { doc ->
-            doc.openPage(page).use { p ->
+            doc.openPage(page.coerceIn(0, doc.pageCount - 1)).use { p ->
                 val scale=maxPixels.toFloat()/maxOf(p.width,p.height).coerceAtLeast(1)
                 val b=Bitmap.createBitmap((p.width*scale).toInt().coerceAtLeast(1),
                     (p.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
@@ -104,8 +104,11 @@ class Pocket:ComponentActivity(){
         var filename by remember{mutableStateOf("")}
         var mime by remember{mutableStateOf("")}
         var body by remember{mutableStateOf("")}
-        var bitmap by remember{mutableStateOf<Bitmap?>(null)}
-        var page by remember(uri){mutableIntStateOf(0)}
+        var bitmap by remember(uri){mutableStateOf<Bitmap?>(null)}
+        var deck by remember(uri) { mutableStateOf<SlideDeck?>(null) }
+        var pure by remember(uri) { mutableStateOf(false) }
+        var autoOpen by remember(uri) { mutableStateOf(true) }
+        var page by remember(uri) { mutableIntStateOf(prefs.getInt("reader.page.$uri", 0).coerceAtLeast(0)) }
         var pages by remember(uri){mutableIntStateOf(0)}
         var edit by remember{mutableStateOf(false)}
         var continuous by remember(uri){mutableStateOf(true)}
@@ -130,7 +133,7 @@ class Pocket:ComponentActivity(){
             val requestedPage=page
             body="";bitmap=null;edit=false;mime="";status=""
             data class Preview(val name:String,val type:String,val image:Bitmap?=null,
-                val count:Int=0,val text:String="",val editable:Boolean=false,val warning:String="")
+                val count:Int=0,val text:String="",val editable:Boolean=false,val warning:String="",val slides:SlideDeck?=null)
             try {
                 val preview=withContext(Dispatchers.IO) {
                     val (n,size)=info(u)
@@ -140,6 +143,12 @@ class Pocket:ComponentActivity(){
                         type=="application/pdf"||ext=="pdf" -> {
                             val (img,count)=render(u,requestedPage); Preview(n,type,img,count)
                         }
+                        ext == "pptx" || type == "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> {
+                            val slides = deck ?: requireNotNull(cr.openInputStream(u)).use { SlideDeck(it) }
+                            Preview(n, type, slides.render(requestedPage.coerceIn(0, slides.count - 1), 1700),
+                                slides.count, slides = slides)
+                        }
+                        ext == "ppt" -> Preview(n, type, warning = "Binary PPT is unsupported. Open a PPTX or PDF copy.")
                         type.startsWith("image/") -> Preview(n,type,image(u))
                         type.startsWith("audio/")||type.startsWith("video/") -> Preview(n,type)
                         ext=="zip" -> Preview(n,type,text=java.util.zip.ZipInputStream(cr.openInputStream(u)).use {
@@ -157,8 +166,20 @@ class Pocket:ComponentActivity(){
                     }
                 }
                 filename=preview.name;mime=preview.type;bitmap=preview.image;pages=preview.count
+                deck = preview.slides
+                if (pages > 0) {
+                    page = requestedPage.coerceIn(0, pages - 1)
+                    prefs.edit().putInt("reader.page.$u", page).apply()
+                    if (autoOpen) {
+                        pure = true
+                        autoOpen = false
+                    }
+                }
                 body=preview.text;edit=preview.editable;status=preview.warning
-            } catch(e:CancellationException){throw e} catch(e:Exception){status="Cannot preview • check format and access"}
+            } catch(e:CancellationException){throw e} catch(e:Exception){
+                pure=false
+                status="Cannot preview this page. Check file access, encryption or document limits."
+            }
         }
         DisposableEffect(Unit){onDispose{active?.cancel()}}
         var previousTab by remember { mutableIntStateOf(tab) }
@@ -174,7 +195,6 @@ class Pocket:ComponentActivity(){
         val tabScroll = remember(tab) { ScrollState(0) }
         var menu by remember{mutableStateOf(false)}
         var search by remember{mutableStateOf("")}
-        var pure by remember(uri) { mutableStateOf(false) }
         if (pure) {
             DisposableEffect(Unit) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -222,6 +242,28 @@ class Pocket:ComponentActivity(){
                 }
             }
         }){padding->
+            val reading = tab == 1 && pages > 0 && continuous && uri != null
+            if (reading) {
+                val currentUri = requireNotNull(uri)
+                val slides = deck
+                Column(Modifier.padding(padding).fillMaxSize().background(colors.background)) {
+                    Row(Modifier.padding(horizontal = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Open") }
+                        Text(filename, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall)
+                        TextButton(onClick = { continuous = false }) { Text("File options") }
+                    }
+                    if (slides != null) Text("PPTX preview · simplified layouts", Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.labelSmall)
+                    if (status.isNotEmpty()) Text(status, Modifier.padding(horizontal = 16.dp))
+                    ContinuousPdf(currentUri.toString(), pages, page,
+                        renderPage = { index -> slides?.render(index, 1100) ?: render(currentUri, index, 1100).first },
+                        openPage = { index -> if (index != page) bitmap = null; page = index; pure = true },
+                        rememberPage = { prefs.edit().putInt("reader.page.$currentUri", it).apply() },
+                        modifier = Modifier.fillMaxWidth().weight(1f))
+                }
+                return@Scaffold
+            }
             Column(Modifier.padding(padding).fillMaxSize().background(Brush.linearGradient(listOf(colors.surface,colors.background,colors.background))).verticalScroll(tabScroll).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                     Image(androidx.compose.ui.res.painterResource(R.drawable.prism_brand), null, Modifier.size(38.dp))
@@ -276,16 +318,9 @@ class Pocket:ComponentActivity(){
                                 Text(if(continuous) "Continuous reading" else "Single page", Modifier.weight(1f), style=MaterialTheme.typography.labelLarge)
                                 TextButton(onClick={continuous=!continuous}) { Text(if(continuous) "Single page" else "Continuous") }
                             }
-                            if(pages>0 && continuous) {
-                                ContinuousPdf(u.toString(),pages,page,
-                                    renderPage={ index -> render(u,index,1100).first },
-                                    openPage={ index -> if(index!=page) bitmap=null; page=index; pure=true },
-                                    modifier=Modifier.fillMaxWidth().height(560.dp))
-                            } else {
-                                if(pages>0)Row{TextButton(enabled=page>0,onClick={page--}){Text("Previous")};Text("${page+1} / $pages");TextButton(enabled=page+1<pages,onClick={page++}){Text("Next")}}
-                                if(bitmap!=null) OutlinedButton(onClick={pure=true}){Text("Pure • tap for controls")}
-                                bitmap?.let{Image(it.asImageBitmap(),filename,Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))}
-                            }
+                            if(pages>0)Row{TextButton(enabled=page>0,onClick={page--}){Text("Previous")};Text("${page+1} / $pages");TextButton(enabled=page+1<pages,onClick={page++}){Text("Next")}}
+                            if(bitmap!=null) OutlinedButton(onClick={pure=true}){Text("Pure • tap for controls")}
+                            bitmap?.let{Image(it.asImageBitmap(),filename,Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))}
                             if(mime.startsWith("audio/")||mime.startsWith("video/"))key(u){
                                 AndroidView(factory={ctx->VideoView(ctx).apply{setVideoURI(u);setMediaController(MediaController(ctx));setOnPreparedListener{seekTo(1)}}},modifier=Modifier.fillMaxWidth().height(260.dp))
                             }

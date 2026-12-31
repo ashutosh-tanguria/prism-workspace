@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun ContinuousPdf(
     source: String, pages: Int, initialPage: Int,
-    renderPage: (Int) -> Bitmap, openPage: (Int) -> Unit,
+    renderPage: (Int) -> Bitmap, openPage: (Int) -> Unit, rememberPage: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (pages <= 0) return
@@ -42,7 +42,10 @@ internal fun ContinuousPdf(
                 }?.index ?: state.firstVisibleItemIndex.coerceIn(0, pages - 1)
             }
         }
-        Column(modifier) {
+        LaunchedEffect(current, state.isScrollInProgress) {
+            if (!state.isScrollInProgress) rememberPage(current)
+        }
+        Column(modifier.padding(horizontal = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(enabled = current > 0, onClick = {
                     scope.launch { state.scrollToItem((current - 1).coerceAtLeast(0)) }
@@ -54,7 +57,7 @@ internal fun ContinuousPdf(
                 TextButton(onClick = { openPage(current) }) { Text("Pure / ink") }
             }
             LazyColumn(state = state, modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 12.dp)) {
                 // Count overload avoids building a giant list of page numbers in memory.
                 items(pages, key = { it }) { page ->
@@ -72,7 +75,7 @@ internal fun ContinuousPdf(
                         }
                     }
                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Column(Modifier.fillMaxWidth().padding(6.dp)) {
+                        Column(Modifier.fillMaxWidth()) {
                             val image = bitmap
                             if (image != null) ZoomPage(image, page)
                             else Box(Modifier.fillMaxWidth().aspectRatio(.707f).background(MaterialTheme.colorScheme.surface),
