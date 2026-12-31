@@ -204,7 +204,7 @@ PNG, SVG and PDF exports where appropriate. | In progress | —
 Requirement | Status | Evidence and remaining work
 ---|---|---
 PDF creation. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
-Images to PDF. | In progress | —
+Images to PDF. | In progress | Rust JPEG and PNG path on desktop and portable CLI. Two RGBA pages and masks passed structural checks. Other formats use desktop compatibility path.
 Merge and split. | In progress | —
 Extract and insert pages. | In progress | —
 Reorder and duplicate. | In progress | —

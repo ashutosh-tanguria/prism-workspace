@@ -96,7 +96,12 @@ fn worker(a: &[String]) -> Result<()> {
     let writer = || File::create(&staged);
     let arg = a.get(3).map(String::as_str).unwrap_or("1");
     match op {
-        "format-json" | "csv-json" | "json-csv" => prism::data(op, &file, &staged)?,
+        "images-pdf" if a[2..].iter().all(|input| {
+            Path::new(input).extension().and_then(|ext|ext.to_str()).is_some_and(|ext|
+                matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))
+        }) => prism::convert::staged(op,&a[2..],&staged)?,
+        "format-json" | "csv-json" | "json-csv" | "office-import" | "office-export"
+        | "odf-export" | "csv-sheet" => prism::convert::staged(op,&[&file],&staged)?,
         "space-pack" => space_bundle::pack(&file,&staged)?,
         "space-unpack" => space_bundle::unpack(&file,&staged,dest)?,
         "bundle" => bundle::pack(&a[2..], &staged)?,
@@ -170,10 +175,6 @@ fn worker(a: &[String]) -> Result<()> {
                 return Err("Native slide preview could not render this deck".into());
             }
         }
-        "office-import" => prism::office::import(&file, &staged)?,
-        "odf-export" => prism::office::export_odf(&file, &staged)?,
-        "office-export" => prism::office::export(&file, &staged)?,
-        "csv-sheet" => prism::csv_sheet(&file, &staged)?,
         "insert" | "replace" => {
             if a.len() != 5 {
                 return Err("Select base PDF, second PDF and page number".into());

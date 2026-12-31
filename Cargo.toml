@@ -1,16 +1,23 @@
 [package]
 name="prism"
 edition="2024"
+default-run="prism"
 version="0.1.0"
 license="GPL-3.0-or-later"
 [[bin]]
 name="prism"
 path="src/main.rs"
 required-features=["desktop"]
+[[bin]]
+name="prism-core"
+path="src/portable.rs"
+required-features=["portable-cli"]
 [features]
+portable-cli=["dep:tempfile"]
 default=["desktop"]
 desktop=["dep:libc","dep:tempfile","dep:openssl","dep:qrcodegen"]
 [dependencies]
+flate2 = "1"
 serde_json={version="1", features=["arbitrary_precision"]}
 csv="1"
 tempfile={version="3", optional=true}

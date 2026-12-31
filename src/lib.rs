@@ -137,3 +137,5 @@ pub mod office;
 pub mod pdf_overlay;
 pub mod platform_contract;
 pub mod tokens;
+pub mod image_pdf;
+pub mod convert;
