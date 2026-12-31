@@ -95,6 +95,8 @@ The 59 items below follow the brief’s six feature sections in order. Each bull
 
 ### Delivery
 
+- Stop handoff — branch `daily-driver/wireless-provider-sync`, WIP checkpoint `0aec38a`, `main` fast-forwarded to `02388a7`. WIP adds advanced slide shapes/connectors/arrowheads/equations, layout backgrounds, a bounded desktop legacy `.ppt` text importer, STUN-mapped candidates and a self-hosted opaque relay (`scripts/prism-relay`). Only `cargo check --lib` passed. GTK compilation, Android compilation, relay loopback smoke (timed out), STUN parsing, legacy PPT import and both-platform rendering are unverified. No new DEB/APK was built. Scores stay 57/59 implemented (96.6%) and 28/59 verified (47.5%). Exact continuation steps are at the top of PROGRESS.md. The older delivery notes below describe the last fully built artifacts.
+
 - Optimized Ubuntu package and minified Pocket release APK are in Downloads. PRISM-daily-driver.sha256 verifies both. The package binaries match the active user-local installation. Desktop and app launchers point to the local install. The older system package was left intact.
 - Pocket signer matched before in-place replacement. Installed bytes matched the signed file. Cold launch took 1327 ms. The test pairing and reverse forward were removed. Background login serving is opt-in and was not enabled in the user profile.
 - Evidence includes tests/wireless.py, tests/reader_library.py, tests/daily_pdf.py, tests/academic_slides.py and the local .dev/final logs and captures. The desktop wrapper flagged an Xvfb DRI3 warning because it contained the word “error”. GTK logs contained only the two software-rendering warnings. No hardware acceleration claim.
