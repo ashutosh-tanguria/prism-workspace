@@ -2,7 +2,9 @@
 //! Produces minimal PDF 1.4 transparent pages for watermarks and page numbers
 //! using standard Helvetica and ExtGState alpha.
 use crate::Result;
+use flate2::{Compression, write::ZlibEncoder};
 use std::fmt::Write as _;
+use std::io::Write as _;
 
 fn pdf_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
@@ -105,6 +107,208 @@ pub fn watermark_pdf(
         ).into_bytes(),
     ];
     Ok(assemble_pdf(objects))
+}
+
+/// Build a single-page transparent text overlay PDF at explicit coordinates.
+/// Coordinates are percentages from the top-left of the page; size is in points.
+pub fn text_overlay_pdf(
+    text: &str,
+    width: f64,
+    height: f64,
+    x_pct: f64,
+    y_pct: f64,
+    size: f64,
+    rgb: [f64; 3],
+    opacity: f64,
+    italic: bool,
+    angle_deg: f64,
+) -> Result<Vec<u8>> {
+    let clean = text.trim();
+    if clean.is_empty() || clean.chars().count() > 240 {
+        return Err("Overlay text must be 1–240 characters".into());
+    }
+    if !width.is_finite() || !height.is_finite() || width < 10.0 || height < 10.0 {
+        return Err("Invalid page dimensions".into());
+    }
+    if !x_pct.is_finite() || !y_pct.is_finite() || !(0.0..=100.0).contains(&x_pct) ||
+        !(0.0..=100.0).contains(&y_pct) || !size.is_finite() || !(4.0..=240.0).contains(&size)
+    {
+        return Err("Coordinates must be 0–100% and size 4–240 points".into());
+    }
+    let alpha = opacity.clamp(0.03, 1.0);
+    let x = width * x_pct / 100.0;
+    let y = height * (1.0 - y_pct / 100.0);
+    let rad = angle_deg.clamp(-180.0, 180.0).to_radians();
+    let (s, c) = rad.sin_cos();
+    let content = format!(
+        "q /GS1 gs {:.3} {:.3} {:.3} rg BT /F1 {:.2} Tf {:.5} {:.5} {:.5} {:.5} {:.2} {:.2} Tm ({}) Tj ET Q\n",
+        rgb[0].clamp(0.0, 1.0),
+        rgb[1].clamp(0.0, 1.0),
+        rgb[2].clamp(0.0, 1.0),
+        size,
+        c,
+        s,
+        -s,
+        c,
+        x,
+        y,
+        pdf_escape(clean)
+    );
+    let font = if italic {
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>"
+    } else {
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    };
+    let objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width:.2} {height:.2}] /Resources << /Font << /F1 4 0 R >> /ExtGState << /GS1 5 0 R >> >> /Contents 6 0 R >>").into_bytes(),
+        font.as_bytes().to_vec(),
+        format!("<< /Type /ExtGState /ca {alpha:.3} /CA {alpha:.3} >>").into_bytes(),
+        format!("<< /Length {} >>\nstream\n{}endstream", content.len(), content).into_bytes(),
+    ];
+    Ok(assemble_pdf(objects))
+}
+
+/// Build a transparent image or signature stamp overlay sized to one page.
+/// The image is decoded locally with bounded pixel limits; alpha becomes a soft mask.
+pub fn image_overlay_pdf(
+    path: &std::path::Path,
+    width: f64,
+    height: f64,
+    x_pct: f64,
+    y_pct: f64,
+    w_pct: f64,
+    h_pct: f64,
+    opacity: f64,
+) -> Result<Vec<u8>> {
+    if !width.is_finite() || !height.is_finite() || width < 10.0 || height < 10.0 {
+        return Err("Invalid page dimensions".into());
+    }
+    if !(0.0..=100.0).contains(&x_pct) || !(0.0..=100.0).contains(&y_pct) ||
+        !(1.0..=100.0).contains(&w_pct) || !(1.0..=100.0).contains(&h_pct)
+    {
+        return Err("Use positions 0–100% and size 1–100%".into());
+    }
+    if x_pct + w_pct > 100.001 || y_pct + h_pct > 100.001 {
+        return Err("Overlay must fit inside the page".into());
+    }
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() || meta.len() > 64 << 20 {
+        return Err("Select a regular image up to 64 MiB".into());
+    }
+    let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(128 << 20);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder()?;
+    use image::ImageDecoder;
+    let (pw, ph) = decoder.dimensions();
+    if pw == 0 || ph == 0 || u64::from(pw) * u64::from(ph) > 16_000_000 {
+        return Err("Unsupported image dimensions".into());
+    }
+    let orientation = decoder.orientation()?;
+    let mut img = image::DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(orientation);
+    let (pw, ph) = (img.width(), img.height());
+    let has_alpha = img.color().has_alpha();
+    let rgba = img.to_rgba8();
+    let mut zip = ZlibEncoder::new(Vec::new(), Compression::default());
+    if has_alpha {
+        let mask: Vec<u8> = rgba.pixels().map(|p| p[3]).collect();
+        let mut mzip = ZlibEncoder::new(Vec::new(), Compression::default());
+        mzip.write_all(&mask)?;
+        zip.write_all(&rgba.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>())?;
+        let image_data = zip.finish()?;
+        let mask_data = mzip.finish()?;
+        let alpha = opacity.clamp(0.03, 1.0);
+        let dx = width * x_pct / 100.0;
+        let dw = width * w_pct / 100.0;
+        let dy = height * (1.0 - (y_pct + h_pct) / 100.0);
+        let dh = height * h_pct / 100.0;
+        let content = format!("q /GS1 gs {dw:.2} 0 0 {dh:.2} {dx:.2} {dy:.2} cm /Im Do Q\n");
+        let objects = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width:.2} {height:.2}] /Resources << /XObject << /Im 4 0 R >> /ExtGState << /GS1 6 0 R >> >> /Contents 7 0 R >>").into_bytes(),
+            format!("<< /Type /XObject /Subtype /Image /Width {pw} /Height {ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 5 0 R /Length {} >>\nstream\n", image_data.len()).into_bytes(),
+            b"placeholder-mask".to_vec(),
+            format!("<< /Type /ExtGState /ca {alpha:.3} /CA {alpha:.3} >>").into_bytes(),
+            format!("<< /Length {} >>\nstream\n{}endstream", content.len(), content).into_bytes(),
+        ];
+        let mut objects = objects;
+        objects[4] = format!("<< /Type /XObject /Subtype /Image /Width {pw} /Height {ph} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n", mask_data.len()).into_bytes();
+        // Rebuild streams with their data appended after the dictionary header.
+        let mut out = Vec::new();
+        out.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+        let mut offsets = Vec::new();
+        for (i, obj) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+            if i == 3 {
+                out.extend_from_slice(obj);
+                out.extend_from_slice(&image_data);
+                out.extend_from_slice(b"\nendstream\nendobj\n");
+            } else if i == 4 {
+                out.extend_from_slice(obj);
+                out.extend_from_slice(&mask_data);
+                out.extend_from_slice(b"\nendstream\nendobj\n");
+            } else {
+                out.extend_from_slice(obj);
+                out.extend_from_slice(b"\nendobj\n");
+            }
+        }
+        let xref_pos = out.len();
+        writeln!(out_str_adapter(&mut out), "xref\n0 {}", offsets.len() + 1)?;
+        out.extend_from_slice(b"0000000000 65535 f \n");
+        for offset in &offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", offsets.len() + 1, xref_pos).as_bytes());
+        return Ok(out);
+    }
+    let pixels: Vec<u8> = rgba.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect();
+    zip.write_all(&pixels)?;
+    let image_data = zip.finish()?;
+    let alpha = opacity.clamp(0.03, 1.0);
+    let dx = width * x_pct / 100.0;
+    let dw = width * w_pct / 100.0;
+    let dy = height * (1.0 - (y_pct + h_pct) / 100.0);
+    let dh = height * h_pct / 100.0;
+    let content = format!("q /GS1 gs {dw:.2} 0 0 {dh:.2} {dx:.2} {dy:.2} cm /Im Do Q\n");
+    let objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width:.2} {height:.2}] /Resources << /XObject << /Im 4 0 R >> /ExtGState << /GS1 5 0 R >> >> /Contents 6 0 R >>").into_bytes(),
+        format!("<< /Type /XObject /Subtype /Image /Width {pw} /Height {ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n", image_data.len()).into_bytes(),
+        format!("<< /Type /ExtGState /ca {alpha:.3} /CA {alpha:.3} >>").into_bytes(),
+        format!("<< /Length {} >>\nstream\n{}endstream", content.len(), content).into_bytes(),
+    ];
+    let mut out = Vec::new();
+    out.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+    let mut offsets = Vec::new();
+    for (i, obj) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        if i == 3 {
+            out.extend_from_slice(obj);
+            out.extend_from_slice(&image_data);
+            out.extend_from_slice(b"\nendstream\nendobj\n");
+        } else {
+            out.extend_from_slice(obj);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+    }
+    let xref_pos = out.len();
+    writeln!(out_str_adapter(&mut out), "xref\n0 {}", offsets.len() + 1)?;
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", offsets.len() + 1, xref_pos).as_bytes());
+    Ok(out)
 }
 
 /// Build an N-page transparent page-number overlay PDF.

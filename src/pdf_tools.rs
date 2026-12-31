@@ -98,6 +98,112 @@ pub fn watermark(src: &str, staged: &Path, text: &str, opacity_pct: Option<&str>
         .arg(staged))
 }
 
+fn stamp_page(src: &str, staged: &Path, page: &str) -> Result<(std::path::PathBuf, usize, f64, f64)> {
+    if fs::metadata(src)?.len() > 512 << 20 {
+        return Err("PDF exceeds 512 MiB".into());
+    }
+    let source = staged.with_extension("stamp-src.pdf");
+    fs::copy(src, &source)?;
+    let sizes = page_sizes(&source)?;
+    let number = page.trim().parse::<usize>()?;
+    let (w, h) = sizes
+        .get(number.checked_sub(1).ok_or("Page number starts at 1")?)
+        .copied()
+        .ok_or("Page outside document")?;
+    Ok((source, number, w, h))
+}
+
+fn apply_overlay(source: &Path, staged: &Path, overlay_bytes: &[u8], page: usize) -> Result<()> {
+    let overlay = staged.with_extension("stamp-overlay.pdf");
+    write_private(&overlay, overlay_bytes)?;
+    run(Command::new("qpdf")
+        .arg(source)
+        .arg("--overlay")
+        .arg(&overlay)
+        .arg(format!("--to={page}"))
+        .arg("--")
+        .arg(staged))
+}
+
+fn color_rgb(value: &str) -> Result<[f64; 3]> {
+    let hex = value.trim().strip_prefix('#').ok_or("Use a #RRGGBB colour")?;
+    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Use a #RRGGBB colour".into());
+    }
+    let channel = |i: usize| -> Result<f64> {
+        u8::from_str_radix(&hex[i..i + 2], 16)
+            .map(|v| f64::from(v) / 255.0)
+            .map_err(|_| "Invalid colour".into())
+    };
+    Ok([channel(0)?, channel(2)?, channel(4)?])
+}
+
+/// Place editable text or a visual signature on one PDF page.
+pub fn stamp_text(
+    src: &str,
+    staged: &Path,
+    page: &str,
+    x: &str,
+    y: &str,
+    size: &str,
+    color: &str,
+    opacity: &str,
+    italic: &str,
+    text: &str,
+) -> Result<()> {
+    let (source, number, w, h) = stamp_page(src, staged, page)?;
+    let x: f64 = x.trim().parse()?;
+    let y: f64 = y.trim().parse()?;
+    let size: f64 = size.trim().parse()?;
+    let alpha: f64 = opacity
+        .trim()
+        .parse::<f64>()
+        .map(|p| (p / 100.0).clamp(0.05, 1.0))
+        .unwrap_or(0.9);
+    let rgb = color_rgb(color)?;
+    let overlay =
+        prism::pdf_overlay::text_overlay_pdf(text, w, h, x, y, size, rgb, alpha, italic == "1", 0.0)?;
+    apply_overlay(&source, staged, &overlay, number)
+}
+
+/// Place a PNG or JPEG image (for example a drawn visual signature) on one PDF page.
+pub fn stamp_image(
+    src: &str,
+    staged: &Path,
+    page: &str,
+    x: &str,
+    y: &str,
+    width: &str,
+    height: &str,
+    opacity: &str,
+    image: &str,
+) -> Result<()> {
+    let (source, number, pw, ph) = stamp_page(src, staged, page)?;
+    let x: f64 = x.trim().parse()?;
+    let y: f64 = y.trim().parse()?;
+    let w: f64 = width.trim().parse()?;
+    let h: f64 = height.trim().parse()?;
+    let alpha: f64 = opacity
+        .trim()
+        .parse::<f64>()
+        .map(|p| (p / 100.0).clamp(0.05, 1.0))
+        .unwrap_or(1.0);
+    if image.trim().is_empty() {
+        return Err("Choose an image or signature file".into());
+    }
+    let overlay = prism::pdf_overlay::image_overlay_pdf(
+        Path::new(image.trim()),
+        pw,
+        ph,
+        x,
+        y,
+        w,
+        h,
+        alpha,
+    )?;
+    apply_overlay(&source, staged, &overlay, number)
+}
+
 /// Apply sequential page numbers to every page of the PDF.
 /// `spec`: optional `"position:start:prefix"` (e.g. `"bottom-center:1:Page "`).
 pub fn page_numbers(src: &str, staged: &Path, spec: &str) -> Result<()> {

@@ -109,6 +109,57 @@ static void pdf_pro_link(W *w, Doc *d) {
     }
     job(d->s,NULL,"pdf-link",TXT(out),(char *[]){d->pdf,(char *)TXT(region),(char *)TXT(target),NULL},NULL);
 }
+static void pdf_pro_pick_done(GtkNativeDialog *n, int response, gpointer entry_w) {
+    if (response == GTK_RESPONSE_ACCEPT) {
+        g_autoptr(GListModel) list = gtk_file_chooser_get_files(GTK_FILE_CHOOSER(n));
+        if (g_list_model_get_n_items(list) > 0) {
+            g_autoptr(GFile) file = g_list_model_get_item(list, 0);
+            S(p) = g_file_get_path(file);
+            if (p) gtk_editable_set_text(GTK_EDITABLE(entry_w), p);
+        }
+    }
+    g_object_unref(n);
+}
+static void pdf_pro_pick_image(W *w, Doc *d) {
+    (void)d;
+    W *box = gtk_widget_get_parent(w);
+    W *img = g_object_get_data(G_OBJECT(box), "ov_image");
+    GtkFileChooserNative *n = gtk_file_chooser_native_new(
+        "Choose signature or image", GTK_WINDOW(gtk_widget_get_root(w)),
+        GTK_FILE_CHOOSER_ACTION_OPEN, "Use image", "Cancel");
+    gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(n), FALSE);
+    ON(n, "response", pdf_pro_pick_done, img);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(n));
+}
+static void pdf_pro_run_overlay_text(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    W *text_w = g_object_get_data(G_OBJECT(box), "ov_text");
+    if (!*TXT(out_w) || !*TXT(text_w)) { msg(d->s, "Enter an output path and overlay text or signature"); return; }
+    const char *page = TXT(g_object_get_data(G_OBJECT(box), "ov_page"));
+    const char *x = TXT(g_object_get_data(G_OBJECT(box), "ov_x"));
+    const char *y = TXT(g_object_get_data(G_OBJECT(box), "ov_y"));
+    const char *size = TXT(g_object_get_data(G_OBJECT(box), "ov_size"));
+    const char *color = TXT(g_object_get_data(G_OBJECT(box), "ov_color"));
+    const char *opacity = TXT(g_object_get_data(G_OBJECT(box), "ov_opacity"));
+    const char *italic = TXT(g_object_get_data(G_OBJECT(box), "ov_italic"));
+    job(d->s, NULL, "stamp-text", TXT(out_w), (char *[]){d->pdf, (char *)page, (char *)x, (char *)y,
+        (char *)size, (char *)color, (char *)opacity, (char *)italic, (char *)TXT(text_w), NULL}, NULL);
+}
+static void pdf_pro_run_overlay_image(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    W *img_w = g_object_get_data(G_OBJECT(box), "ov_image");
+    if (!*TXT(out_w) || !*TXT(img_w)) { msg(d->s, "Choose an output path and image or drawn signature"); return; }
+    const char *page = TXT(g_object_get_data(G_OBJECT(box), "ov_page"));
+    const char *x = TXT(g_object_get_data(G_OBJECT(box), "ov_x"));
+    const char *y = TXT(g_object_get_data(G_OBJECT(box), "ov_y"));
+    const char *w_pct = TXT(g_object_get_data(G_OBJECT(box), "ov_w"));
+    const char *h_pct = TXT(g_object_get_data(G_OBJECT(box), "ov_h"));
+    const char *opacity = TXT(g_object_get_data(G_OBJECT(box), "ov_opacity"));
+    job(d->s, NULL, "stamp-image", TXT(out_w), (char *[]){d->pdf, (char *)page, (char *)x, (char *)y,
+        (char *)w_pct, (char *)h_pct, (char *)opacity, (char *)TXT(img_w), NULL}, NULL);
+}
 static void pdf_pro_open(W *w, Doc *d) {
     (void)w;
     if (!d->pdf) return;
@@ -145,6 +196,49 @@ static void pdf_pro_open(W *w, Doc *d) {
     g_object_set_data(G_OBJECT(b),"region",region);
     g_object_set_data(G_OBJECT(b),"target",target);
     btn(b,NULL,"Add link to PDF copy",pdf_pro_link,d);
+
+    APP(b, cl(label("Text & visual signature overlays • page, percentages from top left"), "section"));
+    W *ov_page = entry("Page (1)"); gtk_editable_set_text(GTK_EDITABLE(ov_page), "1");
+    W *ov_x = entry("X % (8)"); gtk_editable_set_text(GTK_EDITABLE(ov_x), "8");
+    W *ov_y = entry("Y % from top (90)"); gtk_editable_set_text(GTK_EDITABLE(ov_y), "90");
+    W *ov_size = entry("Font size pt (18)"); gtk_editable_set_text(GTK_EDITABLE(ov_size), "18");
+    W *ov_color = entry("Colour #RRGGBB"); gtk_editable_set_text(GTK_EDITABLE(ov_color), "#1B2A41");
+    W *ov_opacity = entry("Opacity % (100)"); gtk_editable_set_text(GTK_EDITABLE(ov_opacity), "100");
+    W *ov_italic = entry("Italic (0/1)"); gtk_editable_set_text(GTK_EDITABLE(ov_italic), "0");
+    W *ov_text = entry("Text or typed signature");
+    APP(b, ov_page);
+    W *ov_row1 = box(0, 6); APP(b, ov_row1); APP(ov_row1, ov_x); APP(ov_row1, ov_y);
+    W *ov_row2 = box(0, 6); APP(b, ov_row2); APP(ov_row2, ov_size); APP(ov_row2, ov_color); APP(ov_row2, ov_opacity); APP(ov_row2, ov_italic);
+    APP(b, ov_text);
+    g_object_set_data(G_OBJECT(b), "ov_page", ov_page);
+    g_object_set_data(G_OBJECT(b), "ov_x", ov_x);
+    g_object_set_data(G_OBJECT(b), "ov_y", ov_y);
+    g_object_set_data(G_OBJECT(b), "ov_size", ov_size);
+    g_object_set_data(G_OBJECT(b), "ov_color", ov_color);
+    g_object_set_data(G_OBJECT(b), "ov_opacity", ov_opacity);
+    g_object_set_data(G_OBJECT(b), "ov_italic", ov_italic);
+    g_object_set_data(G_OBJECT(b), "ov_text", ov_text);
+    btn(b, NULL, "Add text / typed signature overlay", pdf_pro_run_overlay_text, d);
+    W *ov_w = entry("Image width % (32)"); gtk_editable_set_text(GTK_EDITABLE(ov_w), "32");
+    W *ov_h = entry("Image height % (12)"); gtk_editable_set_text(GTK_EDITABLE(ov_h), "12");
+    W *ov_image = entry("Image or drawn signature PNG/JPEG path");
+    W *ov_row3 = box(0, 6); APP(b, ov_row3); APP(ov_row3, ov_w); APP(ov_row3, ov_h);
+    APP(b, ov_image);
+    g_object_set_data(G_OBJECT(b), "ov_w", ov_w);
+    g_object_set_data(G_OBJECT(b), "ov_h", ov_h);
+    g_object_set_data(G_OBJECT(b), "ov_image", ov_image);
+    W *ov_buttons = box(0, 6); APP(b, ov_buttons);
+    g_object_set_data(G_OBJECT(ov_buttons), "ov_image", ov_image);
+    // Button callbacks read controls from their parent box.
+    g_object_set_data(G_OBJECT(ov_buttons), "out", out);
+    g_object_set_data(G_OBJECT(ov_buttons), "ov_page", ov_page);
+    g_object_set_data(G_OBJECT(ov_buttons), "ov_x", ov_x);
+    g_object_set_data(G_OBJECT(ov_buttons), "ov_y", ov_y);
+    g_object_set_data(G_OBJECT(ov_buttons), "ov_w", ov_w);
+    g_object_set_data(G_OBJECT(ov_buttons), "ov_h", ov_h);
+    g_object_set_data(G_OBJECT(ov_buttons), "ov_opacity", ov_opacity);
+    btn(ov_buttons, NULL, "Choose image…", pdf_pro_pick_image, d);
+    btn(ov_buttons, NULL, "Add image / drawn signature overlay", pdf_pro_run_overlay_image, d);
 
     APP(b, cl(label("Metadata (/Info)"), "section"));
     W *m_title = entry("Title");
