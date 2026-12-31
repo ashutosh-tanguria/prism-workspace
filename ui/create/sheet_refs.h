@@ -14,7 +14,7 @@ static char *rewrite_refs(J *pages, int current, const char *raw, SheetChange ch
     while (*cursor) {
         if (out->len > 1024) return NULL;
         if (g_ascii_isspace(*cursor)) { g_string_append_c(out,*cursor++); continue; }
-        if (strchr("+-*/():",*cursor)) {
+        if (strchr("+-*/():,%^<=>",*cursor)) {
             range = *cursor == ':';
             g_string_append_c(out,*cursor++);
             continue;

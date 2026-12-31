@@ -86,6 +86,7 @@ fn cell(c: Node) -> Result<Option<(&'static str, String)>> {
             rest = tail;
         }
         formula += rest;
+        let formula = formula.replace(';', ",");
         if !grid::local_formula(&formula) {
             return Err("Unsupported OpenFormula expression".into());
         }
@@ -328,7 +329,7 @@ fn formula(raw: &str) -> Result<String> {
         }
         rest = tail;
     }
-    Ok(out.replace("]:[.", ":."))
+    Ok(out.replace("]:[.", ":.").replace(',', ";"))
 }
 fn table(p: &Value) -> Result<String> {
     let cells = p["cells"].as_object().ok_or("Missing sheet cells")?;

@@ -401,7 +401,7 @@ static W *sheet_ui(Studio *s) {
     gtk_widget_set_tooltip_text(v->address, "Jump to cell · A1 to XFD1048576");
     ON(v->address, "activate", sheet_jump, s);
     APP(bar, v->type = cl(label("auto"), "muted"));
-    APP(bar, wide(s->formula = entry("Try =SUM(Sheet1!A1:A8) · prefix text with '")));
+    APP(bar, wide(s->formula = entry("=IF(A1>0,ROUND(A1,2),0) · prefix text with '")));
     ON(s->formula, "changed", sheet_edit, s);
     ON(s->formula, "activate", sheet_enter, s);
     W *tools = gtk_scrolled_window_new();

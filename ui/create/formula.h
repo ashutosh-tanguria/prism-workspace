@@ -5,6 +5,7 @@ typedef struct {
     GHashTable *memo; // referenced cells only, NULL value marks a cycle
     const char *error;
     int depth, steps;
+    gboolean skip; // Parse inactive IF branches without reading dependencies.
 } Calculation;
 typedef struct { Calculation *calc; const char *cursor; } Formula;
 
@@ -85,6 +86,7 @@ static gint64 formula_ref(Formula *f) {
 }
 static double formula_expr(Formula *f, int priority);
 static double evaluate_cell(Calculation *c, int sheet, gint64 pos) {
+    if (c->skip && pos>=0) return 0;
     if (sheet < 0 || pos < 0) return formula_error(c, "#REF!");
     gint64 k = (gint64)sheet * SHEET_ROWS * SHEET_COLS + pos;
     if (k < 0 || c->error) return formula_error(c, "#REF!");
@@ -126,8 +128,8 @@ static double formula_atom(Formula *f) {
         if (!eat_formula(f, ')')) return formula_error(c, "#ERROR!");
         return value;
     }
-    if (eat_formula(f, '-')) return -formula_expr(f, 3);
-    if (eat_formula(f, '+')) return formula_expr(f, 3);
+    if (eat_formula(f, '-')) return -formula_expr(f, 4);
+    if (eat_formula(f, '+')) return formula_expr(f, 4);
     char ch = peek_formula(f);
     char qualifier[512];
     if (sheet_qualifier(f->cursor,qualifier)) {
@@ -141,45 +143,114 @@ static double formula_atom(Formula *f) {
         f->cursor = end;
         return v;
     }
-    const char *names[] = {"SUM", "MIN", "MAX", "COUNT", "AVERAGE"};
-    for (int op = 0; op < 5; op++) {
-        if (!g_str_has_prefix(f->cursor, names[op]) || g_ascii_isdigit(f->cursor[strlen(names[op])])) continue;
-        f->cursor += strlen(names[op]);
-        if (!eat_formula(f, '(')) return formula_error(c, "#ERROR!");
-        int index = formula_sheet(f);
-        if (index < 0) return formula_error(c, "#REF!");
-        J *target = c->pages ? at(c->pages,index) : c->page;
-        gint64 a = formula_ref(f);
-        if (a < 0 || !eat_formula(f, ':')) return formula_error(c, "#REF!");
-        peek_formula(f);
-        if (sheet_qualifier(f->cursor,qualifier) && formula_sheet(f) != index) return formula_error(c, "#REF!");
-        gint64 b = formula_ref(f);
-        if (b < a || b % SHEET_COLS < a % SHEET_COLS || !eat_formula(f, ')')) return formula_error(c, "#REF!");
-        double result = 0;
-        int n = 0;
-        for (int y = a / SHEET_COLS; y <= b / SHEET_COLS; y++)
-            for (int x = a % SHEET_COLS; x <= b % SHEET_COLS; x++) {
-                if (++c->steps > 65536) return formula_error(c, "#LIMIT!");
-                const char *raw = cell(target, x, y);
-                if (!*raw) continue;
-                const char *kind = cell_kind(target, x, y);
-                if (EQ(kind, "text") || EQ(kind, "boolean") || EQ(kind, "date")) continue;
-                if (!EQ(kind, "formula") && !EQ(kind, "error")) {
-                    char *end;
-                    g_ascii_strtod(raw, &end);
-                    if (*end) continue;
+    const char *start=f->cursor;
+    while (g_ascii_isalpha(*f->cursor)) f->cursor++;
+    const char *end=f->cursor;
+    if (end>start && eat_formula(f,'(')) {
+        S(name)=g_strndup(start,end-start);
+        if (EQ(name,"IF")) {
+            double test=formula_expr(f,0);
+            if (!eat_formula(f,',')) return formula_error(c,"#ERROR!");
+            gboolean previous=c->skip;
+            c->skip=previous || !test;
+            double yes=formula_expr(f,0), no=0;
+            if (eat_formula(f,',')) {
+                c->skip=previous || test;
+                no=formula_expr(f,0);
+            }
+            c->skip=previous;
+            if (!eat_formula(f,')')) return formula_error(c,"#ERROR!");
+            return test ? yes : no;
+        }
+        const char *aggregates[]={"SUM","MIN","MAX","COUNT","AVERAGE","PRODUCT","AND","OR",NULL};
+        int op=0;
+        while (aggregates[op] && !EQ(name,aggregates[op])) op++;
+        if (!aggregates[op]) {
+            double x=formula_expr(f,0);
+            gboolean binary=EQ(name,"ROUND") || EQ(name,"MOD") || EQ(name,"POWER");
+            if (binary && !eat_formula(f,',')) return formula_error(c,"#ERROR!");
+            double y=binary?formula_expr(f,0):0;
+            if (!eat_formula(f,')')) return formula_error(c,"#ERROR!");
+            if (c->skip) return 0;
+            double value;
+            if (EQ(name,"ABS")) value=fabs(x);
+            else if (EQ(name,"INT")) value=floor(x);
+            else if (EQ(name,"NOT")) value=!x;
+            else if (EQ(name,"SQRT")) value=sqrt(x);
+            else if (EQ(name,"POWER")) value=pow(x,y);
+            else if (EQ(name,"MOD")) {
+                if (!y) return formula_error(c,"#DIV/0!");
+                value=fmod(x,y);
+                if (value && signbit(value)!=signbit(y)) value+=y;
+            } else if (EQ(name,"ROUND")) {
+                if (fabs(y)>308) return formula_error(c,"#NUM!");
+                double scale=pow(10,trunc(y));
+                value=round(x*scale)/scale;
+            } else return formula_error(c,"#NAME?");
+            return isfinite(value)?value:formula_error(c,"#NUM!");
+        }
+        double result=0;
+        int n=0;
+        do {
+            peek_formula(f);
+            const char *arg=f->cursor;
+            int index=formula_sheet(f);
+            gint64 a=formula_ref(f), b=a;
+            gboolean range=a>=0 && eat_formula(f,':');
+            if (range) {
+                peek_formula(f);
+                if (sheet_qualifier(f->cursor,qualifier) && formula_sheet(f)!=index)
+                    return formula_error(c,"#REF!");
+                b=formula_ref(f);
+                if (b<a || b%SHEET_COLS<a%SHEET_COLS) return formula_error(c,"#REF!");
+            }
+            gboolean ref=a>=0 && (peek_formula(f)==',' || peek_formula(f)==')');
+            double scalar=0;
+            if (!ref) {
+                if (range) return formula_error(c,"#ERROR!");
+                f->cursor=arg;
+                scalar=formula_expr(f,0);
+                a=b=0;
+            }
+            if (c->error) return 0;
+            if (c->skip) continue;
+            if (ref && index<0) return formula_error(c,"#REF!");
+            J *target=ref && c->pages?at(c->pages,index):c->page;
+            for (int y=a/SHEET_COLS;y<=b/SHEET_COLS;y++)
+            for (int x=a%SHEET_COLS;x<=b%SHEET_COLS;x++) {
+                if (++c->steps>65536) return formula_error(c,"#LIMIT!");
+                double v=scalar;
+                if (ref) {
+                    const char *raw=cell(target,x,y), *kind=cell_kind(target,x,y);
+                    if (!*raw || EQ(kind,"text") || (op<6 && EQ(kind,"boolean")) || EQ(kind,"date")) continue;
+                    if (!EQ(kind,"formula") && !EQ(kind,"error") && !EQ(kind,"boolean")) {
+                        char *last;
+                        g_ascii_strtod(raw,&last);
+                        if (*last) continue;
+                    }
+                    v=evaluate_cell(c,index,(gint64)y*SHEET_COLS+x);
+                    if (c->error) return 0;
                 }
-                double v = evaluate_cell(c, index, (gint64)y * SHEET_COLS + x);
-                if (c->error) return 0;
-                if (op == 1 || op == 2)
-                    result = !n ? v : op == 1 ? MIN(result, v) : MAX(result, v);
-                else result += v;
+                switch (op) {
+                case 1: result=n?MIN(result,v):v; break;
+                case 2: result=n?MAX(result,v):v; break;
+                case 3: break;
+                case 5: result=n?result*v:v; break;
+                case 6: result=(!n || result) && v; break;
+                case 7: result=result || v; break;
+                default: result+=v;
+                }
                 n++;
             }
-        if (op == 3) return n;
-        if (op == 4) return n ? result / n : formula_error(c, "#DIV/0!");
+        } while (eat_formula(f,','));
+        if (!eat_formula(f,')')) return formula_error(c,"#ERROR!");
+        if (c->skip) return 0;
+        if (op==3) return n;
+        if (op==4) return n?result/n:formula_error(c,"#DIV/0!");
+        if (!isfinite(result)) return formula_error(c,"#NUM!");
         return result;
     }
+    f->cursor=start;
     return evaluate_cell(c, c->index, formula_ref(f));
 }
 static double formula_expr(Formula *f, int priority) {
@@ -189,13 +260,26 @@ static double formula_expr(Formula *f, int priority) {
     double left = formula_atom(f);
     while (!c->error) {
         char op = peek_formula(f);
-        int rank = op == '+' || op == '-' ? 1 : op == '*' || op == '/' ? 2 : 0;
-        if (rank <= priority) break;
+        if (op=='%') { f->cursor++; left/=100; continue; }
+        int rank=op=='^'?4 : op=='*'||op=='/'?3 : op=='+'||op=='-'?2 :
+            op=='<'||op=='>'||op=='='?1:0;
+        if (rank<=priority) break;
         f->cursor++;
-        double right = formula_expr(f, rank);
-        if (op == '/' && !right) { formula_error(c, "#DIV/0!"); break; }
-        left = op == '+' ? left + right : op == '-' ? left - right :
-               op == '*' ? left * right : left / right;
+        gboolean equal=(op=='<' || op=='>') && eat_formula(f,'=');
+        gboolean different=op=='<' && !equal && eat_formula(f,'>');
+        double right=formula_expr(f,rank);
+        if (c->skip) { left=0; continue; }
+        if (op=='/' && !right) { formula_error(c,"#DIV/0!"); break; }
+        switch (op) {
+        case '+': left+=right; break;
+        case '-': left-=right; break;
+        case '*': left*=right; break;
+        case '/': left/=right; break;
+        case '^': left=pow(left,right); break;
+        case '=': left=left==right; break;
+        case '<': left=different?left!=right:equal?left<=right:left<right; break;
+        case '>': left=equal?left>=right:left>right; break;
+        }
         if (!isfinite(left)) formula_error(c, "#NUM!");
     }
     c->depth--;

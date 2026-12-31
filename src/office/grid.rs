@@ -239,7 +239,7 @@ pub(super) fn local_formula(f: &str) -> bool {
     if f.is_empty()
         || !f
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+-*/():. $".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "+-*/():. $,%^<=>".contains(c))
     {
         return false;
     }
@@ -254,7 +254,8 @@ pub(super) fn local_formula(f: &str) -> bool {
         let (token, tail) = rest.split_at(n);
         let call = tail.trim_start().starts_with('(');
         if call {
-            if !matches!(token, "SUM" | "MIN" | "MAX" | "AVERAGE" | "COUNT") {
+            if !matches!(token, "SUM" | "MIN" | "MAX" | "AVERAGE" | "COUNT"
+                | "IF" | "ABS" | "INT" | "NOT" | "SQRT" | "POWER" | "MOD" | "ROUND" | "PRODUCT" | "AND" | "OR") {
                 return false;
             }
         } else if coordinates(token).is_none() && !token.bytes().all(|b| b.is_ascii_digit()) {
