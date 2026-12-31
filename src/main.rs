@@ -169,6 +169,7 @@ fn worker(a: &[String]) -> Result<()> {
             let av = |i: usize| a.get(i).map(String::as_str).ok_or("Missing argument");
             pdf_tools::stamp_image(src, &staged, av(3)?, av(4)?, av(5)?, av(6)?, av(7)?, av(8)?, av(9)?)?
         }
+        "background" => pdf_tools::background(src, &staged, arg, a.get(4).map(String::as_str))?,
         "watermark" => pdf_tools::watermark(src, &staged, arg, a.get(4).map(String::as_str))?,
         "page-numbers" => pdf_tools::page_numbers(src, &staged, a.get(3).map(String::as_str).unwrap_or("bottom-center:1:"))?,
         "metadata" => pdf_tools::set_metadata(src, &staged, arg)?,

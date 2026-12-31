@@ -160,6 +160,16 @@ static void pdf_pro_run_overlay_image(W *w, Doc *d) {
     job(d->s, NULL, "stamp-image", TXT(out_w), (char *[]){d->pdf, (char *)page, (char *)x, (char *)y,
         (char *)w_pct, (char *)h_pct, (char *)opacity, (char *)TXT(img_w), NULL}, NULL);
 }
+static void pdf_pro_run_bg(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *color_w = g_object_get_data(G_OBJECT(box), "bg_color");
+    W *op_w = g_object_get_data(G_OBJECT(box), "bg_opacity");
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    if (!*TXT(out_w)) { msg(d->s, "Enter a new output PDF path"); return; }
+    const char *color = *TXT(color_w) ? TXT(color_w) : "#FFFFFF";
+    const char *op = *TXT(op_w) ? TXT(op_w) : "100";
+    job(d->s, NULL, "background", TXT(out_w), (char *[]){d->pdf, (char *)color, (char *)op, NULL}, NULL);
+}
 static void pdf_pro_run_split(W *w, Doc *d) {
     W *box = gtk_widget_get_parent(w);
     W *dest_w = g_object_get_data(G_OBJECT(box), "split_out");
@@ -188,6 +198,16 @@ static void pdf_pro_open(W *w, Doc *d) {
     g_object_set_data(G_OBJECT(b), "wm_text", wm_text);
     g_object_set_data(G_OBJECT(b), "wm_opacity", wm_op);
     btn(b, NULL, "Apply watermark", pdf_pro_run_wm, d);
+
+    APP(b, cl(label("Background colour"), "section"));
+    W *bg_color = entry("Colour #RRGGBB");
+    W *bg_opacity = entry("Opacity % (100)");
+    gtk_editable_set_text(GTK_EDITABLE(bg_color), "#FFFFFF");
+    gtk_editable_set_text(GTK_EDITABLE(bg_opacity), "100");
+    APP(b, bg_color); APP(b, bg_opacity);
+    g_object_set_data(G_OBJECT(b), "bg_color", bg_color);
+    g_object_set_data(G_OBJECT(b), "bg_opacity", bg_opacity);
+    btn(b, NULL, "Apply page background", pdf_pro_run_bg, d);
 
     APP(b, cl(label("Page numbers"), "section"));
     W *pn_pos = entry("bottom-center | bottom-right | bottom-left | top-center | top-right");

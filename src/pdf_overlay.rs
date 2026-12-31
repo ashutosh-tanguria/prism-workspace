@@ -313,6 +313,86 @@ pub fn image_overlay_pdf(
 
 /// Build an N-page transparent page-number overlay PDF.
 /// `position`: `"bottom-center"`, `"bottom-right"`, `"bottom-left"`, `"top-center"`, `"top-right"`.
+/// Build a full-page solid colour underlay PDF matching each page size.
+pub fn background_pdf(
+    sizes: &[(f64, f64)],
+    rgb: [f64; 3],
+    opacity: f64,
+) -> Result<Vec<u8>> {
+    if sizes.is_empty() || sizes.len() > 20_000 {
+        return Err("Unsupported page count".into());
+    }
+    let alpha = opacity.clamp(0.05, 1.0);
+    let mut objects: Vec<Vec<u8>> = Vec::with_capacity(2 + sizes.len() * 2);
+    objects.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+    objects.push(Vec::new());
+    let mut kids = Vec::with_capacity(sizes.len());
+    for &(w, h) in sizes {
+        if !w.is_finite() || !h.is_finite() || w < 10.0 || h < 10.0 {
+            return Err("Invalid page dimensions".into());
+        }
+        let page_num = objects.len() + 1;
+        let content_num = page_num + 1;
+        let content = format!(
+            "q /GS1 gs {:.3} {:.3} {:.3} rg 0 0 {w:.2} {h:.2} re f Q\n",
+            rgb[0].clamp(0.0, 1.0),
+            rgb[1].clamp(0.0, 1.0),
+            rgb[2].clamp(0.0, 1.0)
+        );
+        objects.push(
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.2} {h:.2}] /Resources << /ExtGState << /GS1 3 0 R >> >> /Contents {content_num} 0 R >>")
+                .into_bytes(),
+        );
+        objects.push(
+            format!("<< /Length {} >>\nstream\n{}endstream", content.len(), content)
+                .into_bytes(),
+        );
+        kids.push(format!("{page_num} 0 R"));
+    }
+    // Object 3 is the shared ExtGState, so insert it after the placeholder placement.
+    objects.insert(
+        2,
+        format!("<< /Type /ExtGState /ca {alpha:.3} /CA {alpha:.3} >>").into_bytes(),
+    );
+    // Page and content object numbers above assumed the ExtGState occupied object 3,
+    // so rebuild page kids with corrected numbering after insertion.
+    let mut fixed = vec![objects[0].clone(), Vec::new(), objects[2].clone()];
+    let mut fixed_kids = Vec::new();
+    let mut src = 3;
+    for _ in 0..sizes.len() {
+        let page_num = fixed.len() + 1;
+        let content_num = page_num + 1;
+        let page = String::from_utf8_lossy(&objects[src + 1]).replacen(
+            "/Contents ",
+            "/Contents ",
+            1,
+        );
+        let _ = page;
+        let page_obj = String::from_utf8_lossy(&objects[src]);
+        let content_obj = objects[src + 1].clone();
+        let mut page_bytes = page_obj.to_string();
+        // Rewrite the content reference and page object number cleanly.
+        if let Some(pos) = page_bytes.find("/Contents ") {
+            let after = &page_bytes[pos + 10..];
+            if let Some(space) = after.find(' ') {
+                let end = pos + 10 + space;
+                page_bytes.replace_range(pos + 10..end, &content_num.to_string());
+            }
+        }
+        fixed.push(page_bytes.into_bytes());
+        fixed.push(content_obj);
+        fixed_kids.push(format!("{page_num} 0 R"));
+        src += 2;
+    }
+    fixed[1] = format!(
+        "<< /Type /Pages /Kids [{}] /Count {} >>",
+        fixed_kids.join(" "),
+        sizes.len()
+    )
+    .into_bytes();
+    Ok(assemble_pdf(fixed))
+}
+
 pub fn page_numbers_pdf(
     sizes: &[(f64, f64)],
     start_number: u32,

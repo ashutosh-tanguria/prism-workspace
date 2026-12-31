@@ -74,6 +74,30 @@ fn page_sizes(source: &Path) -> Result<Vec<(f64, f64)>> {
 }
 
 /// Apply a transparent diagonal watermark PDF across every page.
+/// Apply a solid colour background under every page, preserving page sizes.
+pub fn background(src: &str, staged: &Path, color: &str, opacity_pct: Option<&str>) -> Result<()> {
+    let source = staged.with_extension("bg-src.pdf");
+    if fs::metadata(src)?.len() > 512 << 20 {
+        return Err("PDF exceeds 512 MiB".into());
+    }
+    fs::copy(src, &source)?;
+    let sizes = page_sizes(&source)?;
+    let rgb = color_rgb(color)?;
+    let opacity = opacity_pct
+        .and_then(|s| s.parse::<f64>().ok())
+        .map(|p| (p / 100.0).clamp(0.05, 1.0))
+        .unwrap_or(1.0);
+    let overlay_bytes = prism::pdf_overlay::background_pdf(&sizes, rgb, opacity)?;
+    let overlay = staged.with_extension("bg-overlay.pdf");
+    write_private(&overlay, &overlay_bytes)?;
+    run(Command::new("qpdf")
+        .arg(&source)
+        .arg("--underlay")
+        .arg(&overlay)
+        .arg("--")
+        .arg(staged))
+}
+
 pub fn watermark(src: &str, staged: &Path, text: &str, opacity_pct: Option<&str>) -> Result<()> {
     let source = staged.with_extension("wm-src.pdf");
     if fs::metadata(src)?.len() > 512 << 20 {
