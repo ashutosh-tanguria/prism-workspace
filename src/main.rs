@@ -162,6 +162,7 @@ fn worker(a: &[String]) -> Result<()> {
         "pdf-link" => pdf_crop::link(src, &staged, arg, a.get(4).ok_or("Missing target")?)?,
         "pdf-forms" => pdf_tools::list_forms(src, &staged)?,
         "pdf-fill" => pdf_tools::fill_forms(src, &staged, arg)?,
+        "pdf-info" => pdf_tools::read_metadata(src, &staged)?,
         "engine-diagnostics" => {
             let has = |cmd: &str| {
                 Command::new("which")

@@ -274,6 +274,15 @@ static void paint_layers(cairo_t *c, J *p, int paper, int selected) {
 }
 // Count physical pages and draw only the requested page. Explicit breaks are separate model pages.
 #include "caret.h"
+static char *expand_hf_tokens(const char *raw, int page_num, int total_pages) {
+    if (!raw || !*raw) return g_strdup("");
+    g_autoptr(GString) gs = g_string_new(raw);
+    S(pn) = F("%d", page_num);
+    S(pt) = F("%d", total_pages);
+    g_string_replace(gs, "{{page}}", pn, 0);
+    g_string_replace(gs, "{{total}}", pt, 0);
+    return g_strdup(gs->str);
+}
 static int page_layout(cairo_t *c, J *root, int index, int target, int selected, PageCaret *caret) {
     J *p = at(field(root, "pages"), index);
     int paper = integer(p, "paper"), face = integer(p, "font"), kind = integer(root, "kind");
@@ -310,9 +319,10 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
         return count;
     }
     color(c, tones[paper]);
-    if (kind == DOCUMENT && field(p, "header") && *str(p, "header"))
-        typeset(c, str(p, "header"), face, 10, m, m * .4, w - 2 * m, TRUE);
-    else if (kind != ART)
+    if (kind == DOCUMENT && field(p, "header") && *str(p, "header")) {
+        S(hdr) = expand_hf_tokens(str(p, "header"), index + 1, (int)len(field(root, "pages")));
+        typeset(c, hdr, face, 10, m, m * .4, w - 2 * m, TRUE);
+    } else if (kind != ART)
         cairo_rectangle(c, m, m * .55, MIN(w, h) * .085, 4);
     cairo_fill(c);
     double y = m;
@@ -387,8 +397,10 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
     if (kind != ART) {
         S(num) = part ? F("%d · %d", index + 1, target + 1) : F("%02d", index + 1);
         color(c, tones[paper]);
-        if (kind == DOCUMENT && field(p, "footer"))
-            typeset(c, str(p, "footer"), face, 10, m, h - m * .62, w - 2 * m - 45, FALSE);
+        if (kind == DOCUMENT && field(p, "footer")) {
+            S(ftr) = expand_hf_tokens(str(p, "footer"), index + 1, (int)len(field(root, "pages")));
+            typeset(c, ftr, face, 10, m, h - m * .62, w - 2 * m - 45, FALSE);
+        }
         typeset(c, num, 0, 10, w - m - 23, h - m * .62, 62, TRUE);
     }
     cairo_restore(c);

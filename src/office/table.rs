@@ -75,11 +75,13 @@ pub(super) fn start(count: usize) -> String {
     }
     out + "</w:tblGrid>"
 }
-pub(super) fn row(cells: &[&str]) -> String {
+pub(super) fn row_styled(cells: &[&str], header: bool) -> String {
     let mut out = String::from("<w:tr>");
+    let shade = if header { r#"<w:shd w:val="clear" w:color="auto" w:fill="E8EEF5"/>"# } else { "" };
+    let rpr = if header { "<w:rPr><w:b/></w:rPr>" } else { "" };
     for cell in cells {
         out += &format!(
-            r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="pct"/></w:tcPr><w:p><w:r><w:t xml:space="preserve">{cell}</w:t></w:r></w:p></w:tc>"#,
+            r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="pct"/>{shade}</w:tcPr><w:p><w:r>{rpr}<w:t xml:space="preserve">{cell}</w:t></w:r></w:p></w:tc>"#,
             5000 / cells.len()
         );
     }

@@ -58,6 +58,7 @@ pub(super) fn document_page(
     for line in value.split('\n') {
         let cells = table::cells(line);
         let count = cells.as_ref().map_or(0, Vec::len);
+        let is_header = columns == 0 && count != 0;
         if columns != count {
             if columns != 0 {
                 out += "</w:tbl>";
@@ -68,7 +69,7 @@ pub(super) fn document_page(
             columns = count;
         }
         if let Some(row) = cells {
-            out += &table::row(&row);
+            out += &table::row_styled(&row, is_header);
             continue;
         }
         let paragraph = super::word::paragraph(line);

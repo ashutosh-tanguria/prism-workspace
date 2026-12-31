@@ -141,9 +141,17 @@ internal fun DocxScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                 paragraphs.forEach { p ->
                     val size = when (p.style) { "Heading1", "Title" -> 26.sp; "Heading2" -> 21.sp; "Heading3" -> 17.sp; else -> 15.sp }
                     val align = when (p.alignment) { "center" -> TextAlign.Center; "right" -> TextAlign.End; "justify" -> TextAlign.Justify; else -> TextAlign.Start }
+                    val deco = when {
+                        p.underline && p.strike -> androidx.compose.ui.text.style.TextDecoration.combine(
+                            listOf(androidx.compose.ui.text.style.TextDecoration.Underline, androidx.compose.ui.text.style.TextDecoration.LineThrough))
+                        p.underline -> androidx.compose.ui.text.style.TextDecoration.Underline
+                        p.strike -> androidx.compose.ui.text.style.TextDecoration.LineThrough
+                        else -> androidx.compose.ui.text.style.TextDecoration.None
+                    }
                     Text((if (p.list) "• " else "") + p.text.ifEmpty { " " }, fontSize = size,
                         fontWeight = if (p.bold || p.style.startsWith("Heading")) FontWeight.Bold else FontWeight.Normal,
                         fontStyle = if (p.italic) FontStyle.Italic else FontStyle.Normal,
+                        textDecoration = deco,
                         textAlign = align, modifier = Modifier.fillMaxWidth())
                 }
             }
@@ -174,6 +182,14 @@ internal fun DocxScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                             TextButton(onClick = { update(index) { it.copy(italic = !it.italic) } }) {
                                 Text("I", fontStyle = FontStyle.Italic,
                                     color = if (p.italic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            }
+                            TextButton(onClick = { update(index) { it.copy(underline = !it.underline) } }) {
+                                Text("U", textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                                    color = if (p.underline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            }
+                            TextButton(onClick = { update(index) { it.copy(strike = !it.strike) } }) {
+                                Text("S", textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough,
+                                    color = if (p.strike) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                             }
                         }
                         OutlinedTextField(p.text, { value -> update(index) { it.copy(text = value.take(50_000)) } },

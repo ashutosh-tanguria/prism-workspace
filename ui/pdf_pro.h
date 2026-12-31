@@ -318,6 +318,32 @@ static void pdf_pro_open_forms(W *w, Doc *d) {
     S(path) = scratch("json");
     job(d->s, d, "pdf-forms", path, (char *[]){d->pdf, NULL}, pdf_pro_forms_ready);
 }
+static void pdf_pro_meta_ready(Doc *d, const char *path) {
+    J *info = json_object_from_file(path);
+    g_unlink(path);
+    if (!info) return;
+    W *host = dialog(d->s, "PDF metadata & document summary", 460, 280);
+    const char *keys[] = {"Title", "Author", "Subject", "Keywords", "Creator", "Producer", NULL};
+    S(summary) = F("Pages: %d  ·  Encrypted: %s",
+        json_object_get_int(json_object_object_get(info, "pages")),
+        json_object_get_boolean(json_object_object_get(info, "encrypted")) ? "yes" : "no");
+    APP(host, cl(label(summary), "section"));
+    for (int i = 0; keys[i]; i++) {
+        const char *val = json_object_get_string(json_object_object_get(info, keys[i]));
+        S(line) = F("%s: %s", keys[i], (val && *val) ? val : "—");
+        W *lbl = label(line);
+        gtk_label_set_selectable(GTK_LABEL(lbl), TRUE);
+        gtk_label_set_wrap(GTK_LABEL(lbl), TRUE);
+        APP(host, lbl);
+    }
+    json_object_put(info);
+}
+static void pdf_pro_inspect_meta(W *w, Doc *d) {
+    (void)w;
+    if (!d->pdf) return;
+    S(out) = scratch("json");
+    job(d->s, d, "pdf-info", out, (char *[]){d->pdf, NULL}, pdf_pro_meta_ready);
+}
 static void pdf_pro_open(W *w, Doc *d) {
     (void)w;
     if (!d->pdf) return;
@@ -442,7 +468,13 @@ static void pdf_pro_open(W *w, Doc *d) {
     g_object_set_data(G_OBJECT(b), "m_title", m_title);
     g_object_set_data(G_OBJECT(b), "m_author", m_author);
     g_object_set_data(G_OBJECT(b), "m_subject", m_subject);
-    btn(b, NULL, "Update metadata", pdf_pro_run_meta, d);
+    W *mrow = box(0, 6); APP(b, mrow);
+    g_object_set_data(G_OBJECT(mrow), "out", out);
+    g_object_set_data(G_OBJECT(mrow), "m_title", m_title);
+    g_object_set_data(G_OBJECT(mrow), "m_author", m_author);
+    g_object_set_data(G_OBJECT(mrow), "m_subject", m_subject);
+    btn(mrow, NULL, "Inspect metadata", pdf_pro_inspect_meta, d);
+    btn(mrow, NULL, "Update metadata", pdf_pro_run_meta, d);
 
     APP(b, cl(label("AES-256 Protection"), "section"));
     W *pw = entry("Password (staged privately, cleared after submit)");

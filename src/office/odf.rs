@@ -220,18 +220,61 @@ pub(super) fn read(mime: &str, content: &str, output: &Path) -> Result<()> {
     let mut budget = 24usize << 20;
     let (kind, layout) = match ty {
         "text" => {
-            if body.descendants().any(|n| named(n, "table")) {
-                return Err("Text tables require compatibility preview".into());
-            }
             let mut text = String::new();
             let mut first = true;
-            for p in body
+            for node in body
                 .descendants()
-                .filter(|n| named(*n, "p") || named(*n, "h"))
+                .filter(|n| named(*n, "p") || named(*n, "h") || named(*n, "table"))
             {
-                let line = paragraph(p, 65536)?;
+                if node.ancestors().skip(1).any(|a| named(a, "table")) {
+                    continue;
+                }
+                if named(node, "table") {
+                    if node.descendants().skip(1).any(|n| named(n, "table")) {
+                        return Err("Nested text tables require compatibility preview".into());
+                    }
+                    let mut rows_out: Vec<Vec<String>> = Vec::new();
+                    let mut max_cols = 0usize;
+                    for tr in node.children().filter(|n| named(*n, "table-row")) {
+                        let mut cells = Vec::new();
+                        for tc in tr.children().filter(|n| named(*n, "table-cell")) {
+                            let val = lines(tc, false, 4096)?
+                                .replace(['\n', '\r'], " ")
+                                .replace('|', "/");
+                            let span = attr(tc, "number-columns-spanned")
+                                .and_then(|s| s.parse::<usize>().ok())
+                                .unwrap_or(1)
+                                .clamp(1, 12);
+                            cells.push(val);
+                            for _ in 1..span {
+                                cells.push(String::new());
+                            }
+                            if cells.len() > 12 {
+                                return Err("ODT table exceeds 12 columns".into());
+                            }
+                        }
+                        if !cells.is_empty() {
+                            max_cols = max_cols.max(cells.len());
+                            rows_out.push(cells);
+                        }
+                    }
+                    for mut r in rows_out {
+                        r.resize(max_cols, String::new());
+                        let line = format!("|{}|", r.join("|"));
+                        if !first {
+                            text.push('\n');
+                        }
+                        text += &line;
+                        first = false;
+                        if text.len() > 65536 {
+                            return Err("OpenDocument body too long".into());
+                        }
+                    }
+                    continue;
+                }
+                let line = paragraph(node, 65536)?;
                 if !first
-                    && (attr(p, "style-name") == Some("PrismPage")
+                    && (attr(node, "style-name") == Some("PrismPage")
                         || text.len() + 1 + line.len() > 65536)
                 {
                     pages.push(page(&text));

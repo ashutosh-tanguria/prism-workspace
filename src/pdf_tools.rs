@@ -599,6 +599,44 @@ pub fn list_forms(src: &str, staged: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Inspect existing PDF /Info metadata and document summary as JSON.
+pub fn read_metadata(src: &str, staged: &Path) -> Result<()> {
+    if fs::metadata(src)?.len() > 512 << 20 {
+        return Err("PDF exceeds 512 MiB".into());
+    }
+    let meta = staged.with_extension("info.json");
+    run(Command::new("qpdf")
+        .args(["--json=2", "--json-key=qpdf", "--json-key=pages", "--json-stream-data=none"])
+        .arg(src)
+        .stdout(File::create(&meta)?))?;
+    if fs::metadata(&meta)?.len() > 32 << 20 {
+        return Err("PDF metadata exceeds 32 MiB".into());
+    }
+    let doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
+    let objects = &doc["qpdf"][1];
+    let encrypted = !objects["trailer"]["value"]["/Encrypt"].is_null();
+    let pages = doc["pages"].as_array().map(|a| a.len()).unwrap_or(0);
+    let info_obj = objects["trailer"]["value"]["/Info"]
+        .as_str()
+        .and_then(|r| objects.get(format!("obj:{r}")))
+        .and_then(|o| o.get("value"));
+    let field = |k: &str| info_obj.and_then(|d| d.get(k)).map(qpdf_str).unwrap_or_default();
+    serde_json::to_writer(
+        File::create(staged)?,
+        &json!({
+            "pages": pages,
+            "encrypted": encrypted,
+            "Title": field("/Title"),
+            "Author": field("/Author"),
+            "Subject": field("/Subject"),
+            "Keywords": field("/Keywords"),
+            "Creator": field("/Creator"),
+            "Producer": field("/Producer"),
+        }),
+    )?;
+    Ok(())
+}
+
 /// Fill interactive AcroForm fields from a JSON patch `{revision, values: [{ref, kind, value, onState}]}`.
 pub fn fill_forms(src: &str, staged: &Path, patch_path: &str) -> Result<()> {
     if fs::metadata(patch_path)?.len() > 1 << 20 {
