@@ -4,15 +4,17 @@
 
 The 59 items below follow the brief’s six feature sections in order. Each bullet has equal weight. **V** means implemented with representative evidence. **I** means implemented but missing representative verification. **P** means partial and earns no implementation credit. Verification counts V only. Delivery is tracked separately. This is a daily-use evaluation, independent of the larger Zenith ledger.
 
-| Area | V | I | P |
-|---|---:|---:|---:|
-| PDF | 6 | 3 | 0 |
-| Lectures | 3 | 3 | 0 |
-| Wireless | 5 | 9 | 0 |
-| Interface | 6 | 6 | 0 |
-| Pocket | 5 | 3 | 0 |
-| Spaces and files | 6 | 4 | 0 |
-| Total | 31 | 28 | 0 |
+Paused at `4e35b12` (desktop source `6e2f129`) on 31 December 2026. The latest desktop connector editor and recent Pocket, library and board changes have no new functional evidence. Prior V counts apply only to the recorded workflows. See [the wider ledger](COMPLETION.md) for full product scope.
+
+| Area | V | I | P | Implemented | Verified |
+|---|---:|---:|---:|---:|---:|
+| PDF | 6 | 3 | 0 | 100% | 66.7% |
+| Lectures | 3 | 3 | 0 | 100% | 50.0% |
+| Wireless | 5 | 9 | 0 | 100% | 35.7% |
+| Interface | 6 | 6 | 0 | 100% | 50.0% |
+| Pocket | 5 | 3 | 0 | 100% | 62.5% |
+| Spaces and files | 6 | 4 | 0 | 100% | 60.0% |
+| Total | 31 | 28 | 0 | 100% | 52.5% |
 
 **Implementation 59/59 (100.0%) · verification 31/59 (52.5%).** Implementation credit means the behavior and representative code paths exist, including local tests. Verification counts only V items. The counts include retained baseline evidence identified below. No score represents a general performance, fidelity or security guarantee. Cross-network, physical-device and full-fidelity checks in I items remain open.
 

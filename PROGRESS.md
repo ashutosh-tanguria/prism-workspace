@@ -1,5 +1,16 @@
 # PRISM — Engineering Progress
 
+## Paused · 31 December 2026 · development/prism-integration-1231
+
+Source `6e2f129` includes the outstanding desktop connector editor. Repeating a directed link opens label editing or removal. Recent work also covers PDF certificate and pixel tools, OpenDocument copies, workbook formulas and charts, paired revision recovery, portable boards and Pocket search, scanning and batch operations.
+
+- [Full ledger](COMPLETION.md) · 5.27% implemented and 3.51% verified by weight. 23 complete rows, 294 partial, 46 pending and three physical gesture blockers.
+- [Daily scope](DAILY_DRIVER.md) · 59/59 implemented and 31/59 verified. Prior evidence includes deep PDF search, basic phone slide display and direct LAN page and ink sync. WAN, provider interruption, conflicts, hardware gestures, performance and document fidelity still need evidence.
+- Ubuntu · `~/Downloads/prism_0.1.0-6e2f129_amd64.deb` installed system-wide and in the active user prefix. Both binaries matched the release build.
+- Android · `~/Downloads/PRISM-Pocket-4e35b12.apk` signed with the existing key and installed in place. Installed bytes matched. Build-only change `4e35b12` applies R8 rules for the optional, unbundled PDFBox JPEG 2000 codec.
+- No functional tests during packaging. Earlier delivery notes and next actions below are historical.
+- Resume with Space connector labels. Follow the desktop edge label in `ui/edge_editor.h` through portable board export, Pocket import, editing and re-export to desktop. Preserve endpoints and labels.
+
 ## Daily-driver resumed delivery · 2026-12-31
 
 Resumed from the stop handoff on `daily-driver/wireless-provider-sync` (WIP `0aec38a`, docs `b4aee71`). New commits finish the daily-driver implementation and hold it as the latest pushed state through `bb89e7a`.
