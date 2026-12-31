@@ -615,6 +615,41 @@ WantedBy=default.target
     service('enable','--now',UNIT)
 
 
+def relay_vault(action, endpoint, password=None):
+    # Only opaque credentials go to Secret Service. Never put them on argv.
+    import gi
+    gi.require_version('Secret', '1')
+    from gi.repository import Secret
+    schema = Secret.Schema.new('io.prism.Wireless', Secret.SchemaFlags.NONE, {
+        'profile': Secret.SchemaAttributeType.STRING,
+        'endpoint': Secret.SchemaAttributeType.STRING,
+    })
+    attrs = {'profile': str(STATE.absolute()), 'endpoint': endpoint}
+    if action == 'save':
+        if not Secret.password_store_sync(schema, attrs, Secret.COLLECTION_DEFAULT,
+                'PRISM Wireless relay', password, None):
+            raise RuntimeError('Could not store the relay password')
+        if Secret.password_lookup_sync(schema, attrs, None) != password:
+            raise RuntimeError('Could not verify the stored relay password')
+    elif action == 'forget':
+        Secret.password_clear_sync(schema, attrs, None)
+    else:
+        return Secret.password_lookup_sync(schema, attrs, None)
+
+
+def save_library(config, root, forwards, extras):
+    settings = {**extras, 'root': str(root), 'forwards': forwards}
+    settings.pop('relay_secret', None)
+    with tempfile.NamedTemporaryFile(dir=config.parent, delete=False, mode='w') as tmp:
+        try:
+            json.dump(settings, tmp)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, config)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
 def main():
     os.umask(0o077)
     STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -658,6 +693,12 @@ def main():
         return
     if config.exists():
         if not daemon and choice=='Forget pairing':
+            try:
+                saved = json.loads(config.read_text())
+                if isinstance(saved,dict) and saved.get('relay_vault') and saved.get('relay'):
+                    relay_vault('forget', saved['relay'])
+            except Exception:
+                dialog('--warning','--text=The relay password could not be removed. Clear PRISM Wireless relay in your desktop keyring.')
             trust.unlink(missing_ok=True)
             config.unlink()
             for name in ('key.pem','cert.pem'):
@@ -688,11 +729,38 @@ def main():
             check(16 <= len(relay_secret) <= 256)
         dialog('--question','--no-markup','--text=Allow Pocket to read and write visible files and reading layers in '+str(root)+'?')
         extras = {'stun': stun, 'relay': relay_server, 'relay_secret': relay_secret}
-        config.write_text(json.dumps({'root': str(root), 'forwards': relay, **extras}))
+        if not relay_server:
+            save_library(config,root,relay,extras)
     check(root.is_dir())
     stun = extras.get('stun','') if isinstance(extras.get('stun',''), str) else ''
     relay_server = extras.get('relay','') if isinstance(extras.get('relay',''), str) else ''
     relay_secret = extras.get('relay_secret','') if isinstance(extras.get('relay_secret',''), str) else ''
+    if relay_server:
+        if relay_secret and not daemon:
+            # Leave any old configuration intact unless the replacement was read back.
+            try:
+                relay_vault('save',relay_server,relay_secret)
+            except Exception:
+                dialog('--warning','--text=Keyring unavailable. The relay password is only available for this session. An existing configuration is unchanged.')
+                if not config.exists():
+                    save_library(config,root,relay,extras)
+            else:
+                save_library(config,root,relay,{**extras,'relay_vault':True})
+        elif not relay_secret:
+            if extras.get('relay_vault'):
+                try:
+                    relay_secret = relay_vault('load',relay_server) or ''
+                except Exception:
+                    relay_secret = ''
+            if not relay_secret and not daemon:
+                relay_secret = dialog('--password','--title=PRISM Wireless relay password').strip()
+                check(16 <= len(relay_secret) <= 256)
+                try:
+                    relay_vault('save',relay_server,relay_secret)
+                except Exception:
+                    dialog('--warning','--text=Relay password will be used for this session only.')
+                else:
+                    save_library(config,root,relay,{**extras,'relay_vault':True})
     server = serve(root)
     if stun:
         start_stun(server, stun)

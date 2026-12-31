@@ -19,7 +19,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | A. Native foundation | 17 | 11.76% | 11.76% | 2 | 0 | 15 | 0 | 0 |
 | B. Independent PDF engine and reader | 24 | 12.50% | 12.50% | 3 | 0 | 19 | 2 | 0 |
-| C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 1 |
+| C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 19 | 0 | 0 |
 | D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 0 |
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 0 |
 | F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 14 | 0 | 0 |
@@ -33,9 +33,9 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 24 | 0 | 1 |
 | O. Cross-platform architecture | 14 | 0.00% | 0.00% | 0 | 0 | 12 | 0 | 2 |
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
-| Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
+| Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 0 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 306 | 3 | 34 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 308 | 3 | 32 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -108,7 +108,7 @@ Native rendering of supported imported content. | In progress | src/office and u
 Native editing of supported imported content. | In progress | src/office and ui/create · native subset in README. Full styles, assets and complex layouts pending
 Native export and round-trip verification. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
 Explicit unsupported-feature reporting. | In progress | tests/native_office.py · text and small grids pass. See README for fidelity gaps
-Preservation of unsupported content where feasible. | Not implemented | —
+Preservation of unsupported content where feasible. | In progress | Optional embedded Office source recovers unedited bytes. Unsupported components are not merged into edited exports.
 Optional legacy compatibility engines. | In progress | Sandboxed Office preview tested. Legacy conversion matrix pending
 Engine health and diagnostics. | In progress | —
 
@@ -457,7 +457,7 @@ Atomic saves. | In progress | SECURITY.md and tests/native_office.py · expand h
 Appropriate file overwrite protections. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
 Database recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
 Scoped permissions. | In progress | —
-Secure credential handling. | Not implemented | —
+Secure credential handling. | In progress | Linux relay uses Secret Service with session fallback. Keyring lifecycle, older configs and Pocket credentials need further work.
 Sandboxed compatibility engines. | In progress | —
 Safe network authorization. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Resource exhaustion protections. | In progress | SECURITY.md and tests/native_office.py · expand hostile inputs and crash tests
