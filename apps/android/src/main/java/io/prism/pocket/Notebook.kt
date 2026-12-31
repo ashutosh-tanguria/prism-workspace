@@ -6,6 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import java.text.DateFormat
+import java.util.Date
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -25,7 +28,7 @@ fun Notebook(prefs: SharedPreferences) {
     var ids by remember { mutableStateOf(prefs.getString("notebook.ids", "note")!!.split(",")) }
     var id by remember { mutableStateOf(prefs.getString("notebook.active", "note")!!.takeIf { it in ids } ?: "note") }
     var query by remember { mutableStateOf("") }
-    var archived by remember { mutableStateOf(false) }
+    var archived by remember { mutableStateOf(prefs.getBoolean("archive.$id", false)) }
     var message by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
     fun select(key: String) {
@@ -103,31 +106,60 @@ fun Notebook(prefs: SharedPreferences) {
         fun persist(previous: String?) {
             body = history.text
             val editor = prefs.edit().putString(id, body)
-            if (previous != null) editor.putString(recoveryKey, previous)
+            if (previous != null) {
+                checkpoint(id, previous, System.currentTimeMillis(), { prefs.getString(it, null) }) { k, v ->
+                    editor.putString(k, v)
+                }
+            }
             editor.apply()
             revision++
             message = ""
         }
         if (!archived) {
-            var preview by remember { mutableStateOf<String?>(null) }
+            var versions by remember { mutableStateOf(emptyList<NoteVersion>()) }
+            var position by remember { mutableIntStateOf(0) }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(enabled = history.canUndo, onClick = { persist(history.replay(false)) }) { Text("Undo") }
                 TextButton(enabled = history.canRedo, onClick = { persist(history.replay(true)) }) { Text("Redo") }
                 TextButton(enabled = prefs.contains(recoveryKey), onClick = {
-                    preview = prefs.getString(recoveryKey, null)
+                    position = 0
+                    versions = readVersions(id) { prefs.getString(it, null) }
                 }) { Text("Previous version") }
             }
-            preview?.let { prior ->
-                AlertDialog(onDismissRequest = { preview = null },
-                    title = { Text("Previous version") },
-                    text = { Text(prior.ifEmpty { "Empty note" }, maxLines = 10, overflow = TextOverflow.Ellipsis) },
+            versions.getOrNull(position)?.let { version ->
+                fun close() { versions = emptyList() }
+                AlertDialog(onDismissRequest = { close() },
+                    title = { Text("Version ${position + 1} of ${versions.size}") },
+                    text = {
+                        Column {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(enabled = position > 0, onClick = { position-- }) { Text("Newer") }
+                                TextButton(enabled = position < versions.lastIndex,
+                                    onClick = { position++ }) { Text("Older") }
+                            }
+                            val stamp = if (version.replacedAt > 0)
+                                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                                    .format(Date(version.replacedAt)) else "Earlier version"
+                            Text(stamp, style = MaterialTheme.typography.labelMedium)
+                            key(position) {
+                                Text(version.body.ifEmpty { "Empty note" },
+                                    Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp))
+                            }
+                        }
+                    },
                     confirmButton = {
-                        TextButton(onClick = {
-                            persist(history.edit(prior, SystemClock.elapsedRealtime(), separate = true))
-                            preview = null
+                        TextButton(enabled = version.body != body, onClick = {
+                            persist(history.edit(version.body, SystemClock.elapsedRealtime(), separate = true))
+                            close()
                         }) { Text("Restore version") }
                     },
-                    dismissButton = { TextButton(onClick = { preview = null }) { Text("Cancel") } })
+                    dismissButton = {
+                        TextButton(onClick = { close() }) { Text("Cancel") }
+                        TextButton(enabled = ids.size < 100, onClick = {
+                            close()
+                            addNote(version.body)
+                        }) { Text("Save as new note") }
+                    })
             }
         }
         OutlinedTextField(body, {
@@ -148,7 +180,7 @@ fun Notebook(prefs: SharedPreferences) {
                 export.launch("Prism-note.txt")
             }) { Text("Export text") }
         }
-        Text("Saved on this device · ${body.length} characters", style = MaterialTheme.typography.bodySmall)
+        Text("Local note · ${body.length} characters", style = MaterialTheme.typography.bodySmall)
     }
     if (message.isNotEmpty()) Text(message)
 }
