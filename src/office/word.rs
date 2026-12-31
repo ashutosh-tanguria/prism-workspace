@@ -91,6 +91,15 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
             body.push('\n')
         }
         newline = true;
+        let jc = props
+            .and_then(|n| n.children().find(|x| named(*x, "jc")))
+            .and_then(|n| attr(n, "val"));
+        match jc {
+            Some("center") => body.push_str("^c "),
+            Some("right" | "end") => body.push_str("^r "),
+            Some("both" | "distribute") => body.push_str("^j "),
+            _ => (),
+        }
         let heading = props
             .and_then(|n| n.children().find(|x| named(*x, "pStyle")))
             .and_then(|n| attr(n, "val"));
@@ -203,6 +212,17 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
     Ok(pages)
 }
 pub(super) fn paragraph(line: &str) -> String {
+    let (align, line) = if let Some(t) = line.strip_prefix("^c ") {
+        ("center", t)
+    } else if let Some(t) = line.strip_prefix("^r ") {
+        ("right", t)
+    } else if let Some(t) = line.strip_prefix("^j ") {
+        ("both", t)
+    } else if let Some(t) = line.strip_prefix("^l ") {
+        ("", t)
+    } else {
+        ("", line)
+    };
     let (heading, mut rest) = if let Some(t) = line.strip_prefix("# ") {
         ("Heading1", t)
     } else if let Some(t) = line.strip_prefix("## ") {
@@ -211,8 +231,15 @@ pub(super) fn paragraph(line: &str) -> String {
         ("", line)
     };
     let mut out = String::from("<w:p>");
-    if !heading.is_empty() {
-        out += &format!(r#"<w:pPr><w:pStyle w:val="{heading}"/></w:pPr>"#)
+    if !heading.is_empty() || !align.is_empty() {
+        out += "<w:pPr>";
+        if !heading.is_empty() {
+            out += &format!(r#"<w:pStyle w:val="{heading}"/>"#);
+        }
+        if !align.is_empty() {
+            out += &format!(r#"<w:jc w:val="{align}"/>"#);
+        }
+        out += "</w:pPr>";
     }
     let mut plain = String::new();
     let emit =

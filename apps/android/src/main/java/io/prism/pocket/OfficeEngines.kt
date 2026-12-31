@@ -642,7 +642,128 @@ internal class FormulaEvaluator(private val workbook: SheetWorkbook) {
                 "LEN" -> EvalValue.Num(text(args.getOrNull(0) ?: EvalValue.Empty).length.toDouble())
                 "UPPER" -> EvalValue.Text(text(args.getOrNull(0) ?: EvalValue.Empty).uppercase())
                 "LOWER" -> EvalValue.Text(text(args.getOrNull(0) ?: EvalValue.Empty).lowercase())
+                "TRIM" -> EvalValue.Text(text(args.getOrNull(0) ?: EvalValue.Empty).trim())
+                "LEFT" -> {
+                    val s = text(args.getOrNull(0) ?: EvalValue.Empty)
+                    val n = num(args.getOrNull(1) ?: EvalValue.Num(1.0)).toInt().coerceIn(0, s.length)
+                    EvalValue.Text(s.take(n))
+                }
+                "RIGHT" -> {
+                    val s = text(args.getOrNull(0) ?: EvalValue.Empty)
+                    val n = num(args.getOrNull(1) ?: EvalValue.Num(1.0)).toInt().coerceIn(0, s.length)
+                    EvalValue.Text(s.takeLast(n))
+                }
+                "MID" -> {
+                    val s = text(args.getOrNull(0) ?: EvalValue.Empty)
+                    val start = (num(args.getOrNull(1) ?: EvalValue.Num(1.0)).toInt() - 1).coerceIn(0, s.length)
+                    val len = num(args.getOrNull(2) ?: EvalValue.Num(0.0)).toInt().coerceIn(0, s.length - start)
+                    EvalValue.Text(s.substring(start, start + len))
+                }
+                "EXACT" -> EvalValue.Bool(text(args.getOrNull(0) ?: EvalValue.Empty) == text(args.getOrNull(1) ?: EvalValue.Empty))
+                "VALUE" -> EvalValue.Num(num(args.getOrNull(0) ?: EvalValue.Empty))
+                "SUBSTITUTE" -> {
+                    val s = text(args.getOrNull(0) ?: EvalValue.Empty)
+                    val old = text(args.getOrNull(1) ?: EvalValue.Empty)
+                    val rep = text(args.getOrNull(2) ?: EvalValue.Empty)
+                    EvalValue.Text(if (old.isEmpty()) s else s.replace(old, rep))
+                }
+                "FIND" -> {
+                    val needle = text(args.getOrNull(0) ?: EvalValue.Empty)
+                    val hay = text(args.getOrNull(1) ?: EvalValue.Empty)
+                    val idx = hay.indexOf(needle)
+                    if (idx < 0) EvalValue.Err("#VALUE!") else EvalValue.Num((idx + 1).toDouble())
+                }
                 "CONCAT", "CONCATENATE" -> EvalValue.Text(expanded().joinToString("") { text(it) })
+                "IFERROR" -> {
+                    val first = args.getOrNull(0) ?: EvalValue.Empty
+                    if (first is EvalValue.Err) args.getOrNull(1) ?: EvalValue.Empty else first
+                }
+                "ISERROR" -> EvalValue.Bool(args.getOrNull(0) is EvalValue.Err)
+                "ISBLANK" -> EvalValue.Bool((args.getOrNull(0) ?: EvalValue.Empty) is EvalValue.Empty)
+                "ISNUMBER" -> EvalValue.Bool(args.getOrNull(0) is EvalValue.Num)
+                "ISTEXT" -> EvalValue.Bool(args.getOrNull(0) is EvalValue.Text)
+                "CHOOSE" -> {
+                    val pick = num(args.getOrNull(0) ?: EvalValue.Empty).toInt()
+                    args.getOrNull(pick) ?: EvalValue.Err("#VALUE!")
+                }
+                "COUNTIF", "SUMIF", "AVERAGEIF" -> {
+                    val rangeArg = args.getOrNull(0) as? EvalValue.Text ?: return EvalValue.Err("#ERROR!")
+                    val crit = text(args.getOrNull(1) ?: EvalValue.Empty)
+                    val body = rangeArg.value.removePrefix("__RANGE__:")
+                    val brace = body.lastIndexOf('{')
+                    val target = if (brace > 0 && body.endsWith("}")) workbook.sheet(body.substring(0, brace)) else null
+                    val refs = if (target != null) body.substring(brace + 1, body.length - 1).split(',').filter { it.isNotEmpty() } else emptyList()
+                    val sumArg = (args.getOrNull(2) as? EvalValue.Text)?.value?.removePrefix("__RANGE__:")
+                    val sBrace = sumArg?.lastIndexOf('{') ?: -1
+                    val sTarget = if (sumArg != null && sBrace > 0 && sumArg.endsWith("}")) workbook.sheet(sumArg.substring(0, sBrace)) else target
+                    val sRefs = if (sumArg != null && sBrace > 0 && sumArg.endsWith("}")) sumArg.substring(sBrace + 1, sumArg.length - 1).split(',').filter { it.isNotEmpty() } else refs
+                    val op = when {
+                        crit.startsWith("<=") -> "<="; crit.startsWith(">=") -> ">="; crit.startsWith("<>") -> "<>"
+                        crit.startsWith("<") -> "<"; crit.startsWith(">") -> ">"; crit.startsWith("=") -> "="; else -> "="
+                    }
+                    val rhs = crit.removePrefix(op)
+                    var count = 0; var sum = 0.0
+                    for (i in refs.indices) {
+                        val cv = target?.let { evaluate(it, refs[i]) } ?: continue
+                        val matched = compare(cv, EvalValue.Text(rhs), op)
+                        if (matched) {
+                            count++
+                            val tv = sRefs.getOrNull(i)?.let { sr -> sTarget?.let { evaluate(it, sr) } }
+                            when (tv) {
+                                is EvalValue.Num -> sum += tv.value
+                                is EvalValue.Text -> tv.value.toDoubleOrNull()?.let { sum += it }
+                                else -> {}
+                            }
+                        }
+                    }
+                    when (name) {
+                        "COUNTIF" -> EvalValue.Num(count.toDouble())
+                        "SUMIF" -> EvalValue.Num(sum)
+                        else -> if (count == 0) EvalValue.Err("#DIV/0!") else EvalValue.Num(sum / count)
+                    }
+                }
+                "MATCH" -> {
+                    val needle = text(args.getOrNull(0) ?: EvalValue.Empty)
+                    val rangeArg = args.getOrNull(1) as? EvalValue.Text ?: return EvalValue.Err("#ERROR!")
+                    val body = rangeArg.value.removePrefix("__RANGE__:")
+                    val brace = body.lastIndexOf('{')
+                    val target = if (brace > 0 && body.endsWith("}")) workbook.sheet(body.substring(0, brace)) else return EvalValue.Err("#REF!")
+                    val refs = body.substring(brace + 1, body.length - 1).split(',').filter { it.isNotEmpty() }
+                    val idx = refs.indexOfFirst { target?.let { t -> text(evaluate(t, it)).equals(needle, true) } == true }
+                    if (idx < 0) EvalValue.Err("#N/A") else EvalValue.Num((idx + 1).toDouble())
+                }
+                "INDEX" -> {
+                    val rangeArg = args.getOrNull(0) as? EvalValue.Text ?: return EvalValue.Err("#ERROR!")
+                    val r = num(args.getOrNull(1) ?: EvalValue.Num(1.0)).toInt()
+                    val body = rangeArg.value.removePrefix("__RANGE__:")
+                    val brace = body.lastIndexOf('{')
+                    val target = if (brace > 0 && body.endsWith("}")) workbook.sheet(body.substring(0, brace)) else return EvalValue.Err("#REF!")
+                    val refs = body.substring(brace + 1, body.length - 1).split(',').filter { it.isNotEmpty() }
+                    val ref = refs.getOrNull(r - 1) ?: return EvalValue.Err("#REF!")
+                    target?.let { evaluate(it, ref) } ?: EvalValue.Err("#REF!")
+                }
+                "TODAY" -> {
+                    val cal = java.util.Calendar.getInstance()
+                    val epoch = java.util.Calendar.getInstance().apply { set(1899, 11, 30, 0, 0, 0); set(java.util.Calendar.MILLISECOND, 0) }
+                    EvalValue.Num(((cal.timeInMillis - epoch.timeInMillis) / 86_400_000L).toDouble())
+                }
+                "DATE" -> {
+                    val y = num(args.getOrNull(0) ?: EvalValue.Empty).toInt()
+                    val m = num(args.getOrNull(1) ?: EvalValue.Empty).toInt()
+                    val d = num(args.getOrNull(2) ?: EvalValue.Empty).toInt()
+                    val cal = java.util.Calendar.getInstance().apply { set(y, m - 1, d, 0, 0, 0); set(java.util.Calendar.MILLISECOND, 0) }
+                    val epoch = java.util.Calendar.getInstance().apply { set(1899, 11, 30, 0, 0, 0); set(java.util.Calendar.MILLISECOND, 0) }
+                    EvalValue.Num(((cal.timeInMillis - epoch.timeInMillis) / 86_400_000L).toDouble())
+                }
+                "YEAR", "MONTH", "DAY" -> {
+                    val serial = num(args.getOrNull(0) ?: EvalValue.Empty).toLong()
+                    val cal = java.util.Calendar.getInstance().apply { set(1899, 11, 30, 0, 0, 0); set(java.util.Calendar.MILLISECOND, 0); add(java.util.Calendar.DAY_OF_YEAR, serial.toInt()) }
+                    EvalValue.Num(when (name) {
+                        "YEAR" -> cal.get(java.util.Calendar.YEAR).toDouble()
+                        "MONTH" -> (cal.get(java.util.Calendar.MONTH) + 1).toDouble()
+                        else -> cal.get(java.util.Calendar.DAY_OF_MONTH).toDouble()
+                    })
+                }
                 "IF" -> {
                     val cond = truthy(args.getOrNull(0) ?: EvalValue.Empty)
                     args.getOrNull(if (cond) 1 else 2) ?: EvalValue.Empty

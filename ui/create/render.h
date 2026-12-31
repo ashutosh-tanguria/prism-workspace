@@ -333,6 +333,11 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
         const char *text = *row;
         if (kind == DOCUMENT && table_row(c, text, m, w - 2 * m, h, &y, &part, target, paper, face))
             continue;
+        int align = 0; // 0=left, 1=center, 2=right, 3=justify
+        if (g_str_has_prefix(text, "^c ")) { align = 1; text += 3; }
+        else if (g_str_has_prefix(text, "^r ")) { align = 2; text += 3; }
+        else if (g_str_has_prefix(text, "^j ")) { align = 3; text += 3; }
+        else if (g_str_has_prefix(text, "^l ")) { align = 0; text += 3; }
         int level = g_str_has_prefix(text, "# ") ? 1 : g_str_has_prefix(text, "## ") ? 2 : 0;
         if (level)
             text += level + 1;
@@ -345,6 +350,8 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
                                 : level == 2 ? 17
                                              : 12.5);
         font(l, face, size, level != 0);
+        pango_layout_set_alignment(l, align == 1 ? PANGO_ALIGN_CENTER : align == 2 ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
+        pango_layout_set_justify(l, align == 3);
         if (kind == DOCUMENT && strstr(markup, "[[image:"))
             inline_layout(l, p, markup, w - 2 * m, h - 2 * m - size * .25);
         else
@@ -355,19 +362,24 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
             PangoLayoutLine *line = it->data;
             PangoRectangle logical;
             pango_layout_line_get_extents(line, NULL, &logical);
+            double line_w = logical.width / (double)PANGO_SCALE;
+            double box_w = w - 2 * m;
+            double lx = m + (align == 1 ? (box_w - line_w) / 2 : align == 2 ? (box_w - line_w) : 0);
             double step = logical.height / (double)PANGO_SCALE + size * .25;
             if (y + step > h - m) {
                 part++;
                 y = m;
             }
             if (caret)
-                page_line(c, caret, line, offset, row - lines, part, target, m, y, step);
+                page_line(c, caret, line, offset, row - lines, part, target, lx, y, step);
             if (part == target) {
-                cairo_move_to(c, m, y - logical.y / (double)PANGO_SCALE);
+                cairo_move_to(c, lx, y - logical.y / (double)PANGO_SCALE);
                 pango_cairo_show_layout_line(c, line);
             }
             y += step;
         }
+        pango_layout_set_alignment(l, PANGO_ALIGN_LEFT);
+        pango_layout_set_justify(l, FALSE);
         y += level ? 7 : 1;
     }
     if (target == 0)
@@ -549,6 +561,40 @@ static gboolean author_export(J *root, int index, int type, const char *path) {
     ok = g_output_stream_close(sink.out, NULL, NULL) && ok;
     if (!ok)
         g_file_delete(f, NULL, NULL);
+    return ok;
+}
+
+static gboolean author_export_png_pages(J *root, const char *dir) {
+    if (!valid_project(root) || !g_path_is_absolute(dir))
+        return FALSE;
+    if (g_mkdir_with_parents(dir, 0700) != 0)
+        return FALSE;
+    J *pages = field(root, "pages");
+    gboolean ok = TRUE;
+    for (size_t i = 0; i < len(pages) && ok; i++) {
+        J *page = at(pages, i);
+        int w = page_dimension(root, page, 0), h = page_dimension(root, page, 1);
+        int count = 1;
+        for (int part = 0; part < count && ok; part++) {
+            S(name) = count > 1 || part > 0 ? F("page-%03zu-%02d.png", i + 1, part + 1) : F("page-%03zu.png", i + 1);
+            S(path) = g_build_filename(dir, name, NULL);
+            g_autoptr(GFile) f = g_file_new_for_path(path);
+            g_autoptr(GFileOutputStream) o = g_file_create(f, G_FILE_CREATE_PRIVATE, NULL, NULL);
+            if (!o) { ok = FALSE; break; }
+            Sink sink = {G_OUTPUT_STREAM(o)};
+            cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w * 2, h * 2);
+            cairo_t *c = cairo_create(surface);
+            cairo_scale(c, 2, 2);
+            count = draw_page(c, root, i, part, -1);
+            ok = count <= 128 && cairo_surface_write_to_png_stream(surface, send_bytes, &sink) == CAIRO_STATUS_SUCCESS;
+            cairo_destroy(c);
+            cairo_surface_finish(surface);
+            ok = ok && cairo_surface_status(surface) == CAIRO_STATUS_SUCCESS;
+            cairo_surface_destroy(surface);
+            ok = g_output_stream_close(sink.out, NULL, NULL) && ok;
+            if (!ok) g_file_delete(f, NULL, NULL);
+        }
+    }
     return ok;
 }
 

@@ -236,14 +236,34 @@ pub(super) fn number(s: &str) -> bool {
 // Keep the local arithmetic allowlist independent from XML escaping.
 // '$' inside a reference is safe. Do not allow functions disguised as addresses.
 pub(super) fn local_formula(f: &str) -> bool {
-    if f.is_empty()
-        || !f
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+-*/():. $,%^<=>".contains(c))
-    {
+    if f.is_empty() {
         return false;
     }
-    let upper = f.replace('$', "").to_ascii_uppercase();
+    // Strip double-quoted string literals safely before scanning identifiers.
+    let mut stripped = String::with_capacity(f.len());
+    let mut in_str = false;
+    let mut chars = f.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '"' {
+            if in_str && chars.peek() == Some(&'"') {
+                chars.next();
+            } else {
+                in_str = !in_str;
+            }
+            continue;
+        }
+        if in_str {
+            continue;
+        }
+        if !(c.is_ascii_alphanumeric() || "+-*/():. $,%^<=>&".contains(c)) {
+            return false;
+        }
+        stripped.push(c);
+    }
+    if in_str {
+        return false;
+    }
+    let upper = stripped.replace('$', "").to_ascii_uppercase();
     let mut rest = upper.as_str();
     while !rest.is_empty() {
         let n = rest.bytes().take_while(u8::is_ascii_alphanumeric).count();
@@ -255,13 +275,21 @@ pub(super) fn local_formula(f: &str) -> bool {
         let call = tail.trim_start().starts_with('(');
         if call {
             if !matches!(token, "SUM" | "MIN" | "MAX" | "AVERAGE" | "COUNT"
-                | "IF" | "ABS" | "INT" | "NOT" | "SQRT" | "POWER" | "MOD" | "ROUND" | "PRODUCT" | "AND" | "OR"
+                | "IF" | "IFERROR" | "ISBLANK" | "ISNUMBER" | "ISTEXT" | "ISERROR" | "CHOOSE"
+                | "ABS" | "INT" | "NOT" | "SQRT" | "POWER" | "MOD" | "ROUND" | "PRODUCT" | "AND" | "OR"
                 | "PI" | "ROUNDUP" | "ROUNDDOWN" | "EXP" | "LN" | "LOG10" | "SIGN" | "TRUNC"
                 | "CEILING" | "FLOOR" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN"
-                | "RADIANS" | "DEGREES") {
+                | "RADIANS" | "DEGREES"
+                | "TODAY" | "DATE" | "YEAR" | "MONTH" | "DAY"
+                | "LEN" | "UPPER" | "LOWER" | "TRIM" | "LEFT" | "RIGHT" | "MID"
+                | "CONCAT" | "CONCATENATE" | "EXACT" | "VALUE" | "SUBSTITUTE" | "FIND"
+                | "COUNTIF" | "SUMIF" | "AVERAGEIF" | "INDEX" | "MATCH" | "VLOOKUP" | "HLOOKUP") {
                 return false;
             }
-        } else if coordinates(token).is_none() && !token.bytes().all(|b| b.is_ascii_digit()) {
+        } else if !matches!(token, "TRUE" | "FALSE")
+            && coordinates(token).is_none()
+            && !token.bytes().all(|b| b.is_ascii_digit())
+        {
             return false;
         }
         rest = tail;
@@ -426,5 +454,6 @@ fn limits() {
         assert!(coordinates(invalid).is_none());
     }
     assert!(local_formula("SUM($AA$1:AC100)+XFD1048576"));
-    assert!(!local_formula("LOG10(A1)"));
+    assert!(local_formula("LOG10(A1)"));
+    assert!(!local_formula("HYPERLINK(\"https://x\")"));
 }

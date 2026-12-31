@@ -470,13 +470,23 @@ static void format_selection(Studio *s, const char *code) {
         gtk_text_buffer_get_iter_at_mark(b, &a, gtk_text_buffer_get_insert(b));
         z = a;
     }
-    gboolean prefix = *code == '#' || *code == '-' || *code == '[';
+    gboolean align_prefix = *code == '^';
+    gboolean prefix = *code == '#' || *code == '-' || *code == '[' || align_prefix;
     if (prefix) {
         gtk_text_iter_set_line_offset(&a, 0);
         z = a;
+        if (align_prefix) {
+            GtkTextIter end = a;
+            gtk_text_iter_forward_chars(&end, 3);
+            S(head) = gtk_text_buffer_get_text(b, &a, &end, FALSE);
+            if (g_str_has_prefix(head, "^l ") || g_str_has_prefix(head, "^c ") ||
+                g_str_has_prefix(head, "^r ") || g_str_has_prefix(head, "^j "))
+                z = end;
+        }
     }
     S(text) = gtk_text_buffer_get_text(b, &a, &z, FALSE);
-    S(replacement) = F("%s%s%s", code, text, prefix ? "" : code);
+    const char *put = (align_prefix && EQ(code, "^l ")) ? "" : code;
+    S(replacement) = F("%s%s%s", put, align_prefix ? "" : text, prefix ? "" : code);
     gtk_text_buffer_begin_user_action(b);
     gtk_text_buffer_delete(b, &a, &z);
     gtk_text_buffer_insert(b, &a, replacement, -1);
@@ -498,6 +508,17 @@ static void export_click(W *w, Studio *s) {
         return;
     }
     guint office_index = s->kind == SHEET ? 6 : 5;
+    guint png_all_index = s->kind == SHEET ? 8 : s->kind == ART ? 6 : 7;
+    if (type == png_all_index) {
+        if (!author_export_png_pages(s->root, p)) {
+            gtk_label_set_text(GTK_LABEL(NEXT(NEXT(CHILD(b)))),
+                               "Cannot export PNG pages • choose a writable empty folder path");
+            return;
+        }
+        dismiss(w);
+        msg(s->d->s, "All-page PNG export saved");
+        return;
+    }
     if (s->kind==ART && type==5) type=8;
     gboolean original = g_object_get_data(G_OBJECT(w),"original") != NULL;
     if (original || type == office_index || type == office_index + 1) {
@@ -563,8 +584,10 @@ static void studio_export(W *w, Studio *s) {
                              s->kind == SLIDES ? "PPTX  ·  Layouts, objects and notes" : "SVG · Current artboard",
                              s->kind == SHEET ? "XLSX  ·  Cells and workbook formulas" :
                              s->kind == DOCUMENT ? "ODT · Text and headings only" :
-                             s->kind == SLIDES ? "ODP · Text and notes only" : NULL,
-                             s->kind == SHEET ? "ODS · Values and local formulas only" : NULL,
+                             s->kind == SLIDES ? "ODP · Text and notes only" : "PNG  ·  All pages to folder",
+                             s->kind == SHEET ? "ODS · Values and local formulas only" :
+                             s->kind == ART ? NULL : "PNG  ·  All pages to folder",
+                             s->kind == SHEET ? "PNG  ·  All pages to folder" : NULL,
                              NULL};
     APP(b, gtk_drop_down_new_from_strings(formats));
     APP(b, entry("Full output path including extension"));
@@ -1133,6 +1156,17 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         W *w = btn(style, NULL, names[i], format_click, s);
         cl(w, "type-tool");
         g_object_set_data(G_OBJECT(w), "code", (void *)codes[i]);
+    }
+    if (s->kind == DOCUMENT) {
+        W *palign = box(0, 1);
+        APP(sidebar, palign);
+        const char *acodes[] = {"^l ", "^c ", "^r ", "^j ", NULL};
+        const char *anames[] = {"Left", "Center", "Right", "Justify"};
+        for (int i = 0; acodes[i]; i++) {
+            W *w = btn(palign, NULL, anames[i], format_click, s);
+            cl(w, "type-tool");
+            g_object_set_data(G_OBJECT(w), "code", (void *)acodes[i]);
+        }
     }
     s->body = author_text(s, s->kind == SHEET ? 35 : 175);
     APP(sidebar, s->body);
