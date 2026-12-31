@@ -67,6 +67,7 @@ static char *rich(const char *s) {
     return g_string_free(out, FALSE);
 }
 #include "slides.h"
+#include "slide_import.h"
 static int sheet_draw(cairo_t *, J *, int, int, int, int);
 enum { SLIDE_BACKGROUND = -2 };
 static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t first, size_t end) {
@@ -79,7 +80,7 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
             continue;
         double x = val(l, "x"), y = val(l, "y"), w = val(l, "w"), h = val(l, "h");
         cairo_save(c);
-        color(c, tones[paper]);
+        color(c, slide_color(l, "fill", tones[paper]));
         switch (integer(l, "type")) {
         case 4:
             place_bitmap(c, l, x, y, w, h);
@@ -95,6 +96,15 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
             cairo_fill(c);
             break;
         case 2:
+            if (field(l, "tableCols") && slide_table(c, p, l)) break;
+            if (field(l, "size")) {
+                if (slide_color(l, "fill", NULL)) {
+                    cairo_rectangle(c, x, y, w, h);
+                    cairo_fill(c);
+                }
+                slide_label(c, p, l, str(l, "text"), x, y, w, h, FALSE);
+                break;
+            }
             color(c, inks[paper]);
             typeset(c, str(l, "text"), integer(p, "font"), MIN(h * .62, 80), x, y, w, TRUE);
             break;
@@ -134,7 +144,7 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
     cairo_save(c);
     cairo_rectangle(c, 0, 0, w, h);
     cairo_clip(c);
-    color(c, fills[paper]);
+    color(c, kind == SLIDES ? slide_color(p, "slideBackground", fills[paper]) : fills[paper]);
     cairo_paint(c);
     if (paper >= 5) {
         cairo_set_source_rgba(c, .23, .34, .52, .16);
@@ -150,8 +160,8 @@ static int page_layout(cairo_t *c, J *root, int index, int target, int selected,
         }
         cairo_fill(c);
     }
-    if (kind == SLIDES && integer(p, "slideLayout")) {
-        slide_preset(c, p, w, h);
+    if (kind == SLIDES && (integer(p, "slideLayout") || slide_import_body(c, p) || !*str(p, "body"))) {
+        if (integer(p, "slideLayout")) slide_preset(c, p, w, h);
         paint_layers(c, p, paper, selected);
         cairo_restore(c);
         return 1;
@@ -337,5 +347,20 @@ static gboolean author_export(J *root, int index, int type, const char *path) {
     ok = g_output_stream_close(sink.out, NULL, NULL) && ok;
     if (!ok)
         g_file_delete(f, NULL, NULL);
+    return ok;
+}
+
+// Headless subprocess entry. Only accept validated native presentations, never
+// arbitrary paths embedded in the source deck. The worker owns input and output.
+int prism_slide_pdf(const char *input, const char *output) {
+    S(data) = NULL;
+    gsize size = 0;
+    if (!g_file_get_contents(input, &data, &size, NULL))
+        return FALSE;
+    J *deck = parse_project(data, size);
+    if (!deck)
+        return FALSE;
+    gboolean ok = integer(deck, "kind") == SLIDES && author_export(deck, 0, 0, output);
+    json_object_put(deck);
     return ok;
 }

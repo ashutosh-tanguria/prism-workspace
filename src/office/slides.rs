@@ -26,7 +26,16 @@ pub(super) fn layout(deck: Node) -> usize {
     SIZES
         .iter()
         .position(|(w, h)| get("cx") == Some(w * 12700) && get("cy") == Some(h * 12700))
-        .unwrap_or(2)
+        .unwrap_or_else(|| {
+            let ratio = get("cx").unwrap_or(16) as f64 / get("cy").unwrap_or(9) as f64;
+            [2, 3, 4, 0, 1, 7]
+                .into_iter()
+                .min_by(|&a, &b| {
+                    let diff = |i: usize| (SIZES[i].0 as f64 / SIZES[i].1 as f64 - ratio).abs();
+                    diff(a).total_cmp(&diff(b))
+                })
+                .unwrap_or(2)
+        })
 }
 
 fn shape_name<'a>(n: Node<'a, '_>) -> &'a str {
@@ -36,10 +45,7 @@ fn shape_name<'a>(n: Node<'a, '_>) -> &'a str {
         .unwrap_or("")
 }
 pub(super) fn shape_type(n: Node) -> Option<u8> {
-    if !named(n, "sp")
-        || n.descendants().any(|x| named(x, "ph"))
-        || n.ancestors().any(|x| named(x, "grpSp"))
-    {
+    if !named(n, "sp") || n.descendants().any(|x| named(x, "ph")) {
         return None;
     }
     let name = shape_name(n);
@@ -62,7 +68,7 @@ pub(super) fn shape_type(n: Node) -> Option<u8> {
     {
         Some(2)
     } else if has_text {
-        None
+        Some(2)
     } else {
         match shape {
             Some("rect") => Some(0),
@@ -75,6 +81,7 @@ pub(super) fn page_data(
     slide: Node,
     layers: Value,
     excluded: &HashSet<roxmltree::NodeId>,
+    mut frames: HashMap<roxmltree::NodeId, Value>,
 ) -> Result<Value> {
     let mut p = page("");
     if let Some(name) = slide
@@ -94,6 +101,9 @@ pub(super) fn page_data(
             }
         }
     }
+    let mut positioned = Vec::new();
+    let mut complete = true;
+    let mut row = 0;
     let mut lines = vec![];
     let mut length = 0;
     for para in slide.descendants().filter(|x| named(*x, "p")) {
@@ -112,7 +122,31 @@ pub(super) fn page_data(
         if length > 65536 {
             return Err("Slide body exceeds native limit".into());
         }
+        let count = value.split('\n').count();
+        if let Some(sp) = para.ancestors().find(|x| named(*x, "sp"))
+            && let Some(frame) = frames.get_mut(&sp.id())
+        {
+            if frame.get("first").is_none() {
+                frame["first"] = row.into();
+            }
+            frame["last"] = (row + count).into();
+        } else if !value.trim().is_empty() {
+            complete = false;
+        }
+        row += count;
         lines.push(value);
+    }
+    if complete && p.get("slideLayout").is_none() {
+        positioned.extend(frames.into_values().filter(|f| f.get("first").is_some()));
+        positioned.sort_by_key(|v| v["first"].as_u64());
+        if !positioned.is_empty() {
+            p["slideFrames"] = positioned.into();
+        }
+    }
+    if p.get("slideLayout").is_none()
+        && let Some(bg) = slide_layout::background(slide)
+    {
+        p["slideBackground"] = bg.into();
     }
     p["body"] = lines.join("\n").into();
     p["layers"] = layers;
@@ -137,6 +171,13 @@ fn index(p: &Value, key: &str, max: usize) -> Result<usize> {
             .map(|v| v as usize)
             .ok_or_else(|| format!("Invalid {key}").into()),
     }
+}
+fn rgb<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value
+        .get(key)?
+        .as_str()?
+        .strip_prefix('#')
+        .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 fn fill(color: &str) -> String {
     format!(r#"<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>"#)
@@ -197,6 +238,9 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
         coord("w", 1., 1600.)?,
         coord("h", 1., 1600.)?,
     ];
+    if kind == 2 && l.get("tableCols").is_some() {
+        return slide_table::write(l, rect, id);
+    }
     if kind >= 2 {
         let label = if kind == 2 { "Text" } else { "Signature" };
         let text = l["text"]
@@ -220,7 +264,7 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
     }
     let shape = if kind == 0 { "rect" } else { "ellipse" };
     let xfrm = transform(rect);
-    let fill = fill(TONES[index(p, "paper", 6)?]);
+    let fill = fill(rgb(l, "fill").unwrap_or(TONES[index(p, "paper", 6)?]));
     Ok(format!(
         r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="PRISM {shape} {id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom>{fill}<a:ln><a:noFill/></a:ln></p:spPr></p:sp>"#
     ))
@@ -271,7 +315,7 @@ pub(super) fn content(p: &Value, layout: usize) -> Result<(String, String, Strin
         format!("PRISM v1 {mode} {paper} {font}"),
         format!(
             "<p:bg><p:bgPr>{}<a:effectLst/></p:bgPr></p:bg>",
-            fill(FILLS[paper])
+            fill(rgb(p, "slideBackground").unwrap_or(FILLS[paper]))
         ),
         boxes,
     ))

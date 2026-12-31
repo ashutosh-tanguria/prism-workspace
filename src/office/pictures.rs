@@ -3,20 +3,13 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{ImageFormat, ImageReader, Limits, RgbaImage};
 use std::io::Cursor;
 
-fn scaled(n: Node, key: &str, ratio: f64) -> Result<f64> {
-    let v = n
-        .attribute(key)
-        .ok_or("Missing picture coordinates")?
-        .parse::<i64>()? as f64
-        * ratio;
-    Ok(v)
-}
 pub(super) fn read(
     pkg: &mut Package,
     deck: Node,
     slide: Node,
     rels: &Links,
     mut budget: usize,
+    templates: &slide_layout::Templates,
 ) -> Result<Value> {
     let size = deck.children().find(|n| named(*n, "sldSz"));
     let scale = |k, default: f64| -> Result<f64> {
@@ -35,43 +28,36 @@ pub(super) fn read(
     let sy = height as f64 / scale("cy", 6858000.)?;
     let mut layers = vec![];
     let mut excluded = HashSet::new();
+    let mut frames = HashMap::new();
     for pic in slide
         .descendants()
-        .filter(|n| named(*n, "pic") || named(*n, "sp"))
+        .filter(|n| named(*n, "pic") || named(*n, "sp") || named(*n, "graphicFrame"))
     {
+        let Some(mut layer) = templates.frame(rels, pic, sx, sy) else {
+            continue;
+        };
+        if named(pic, "graphicFrame") {
+            if layers.len() < 64 && slide_table::read(pic, &mut layer)? {
+                layers.push(layer);
+                excluded.insert(pic.id());
+            }
+            continue;
+        }
         let kind = slides::shape_type(pic);
         if kind.is_none() && !named(pic, "pic") {
+            if frames.len() < 64 {
+                frames.insert(pic.id(), layer);
+            }
             continue;
         }
         if layers.len() >= 64 {
             return Err("Too many slide objects".into());
         }
-        let Some(xfrm) = pic.descendants().find(|n| named(*n, "xfrm")) else {
-            continue;
-        };
-        let Some(off) = xfrm.children().find(|n| named(*n, "off")) else {
-            continue;
-        };
-        let Some(ext) = xfrm.children().find(|n| named(*n, "ext")) else {
-            continue;
-        };
-        let (x, y, w, h) = (
-            scaled(off, "x", sx)?,
-            scaled(off, "y", sy)?,
-            scaled(ext, "cx", sx)?,
-            scaled(ext, "cy", sy)?,
-        );
-        if x.abs() > 1200.
-            || y.abs() > 1200.
-            || !(1.0..=1600.0).contains(&w)
-            || !(1.0..=1600.0).contains(&h)
-        {
-            continue;
-        }
-        let mut layer = if let Some(kind) = kind {
+        if let Some(kind) = kind {
             let text = paragraphs(pic, 4096)?;
             excluded.insert(pic.id());
-            json!({"type":kind,"text":text})
+            layer["type"] = kind.into();
+            layer["text"] = text.into();
         } else {
             let Some(id) = pic
                 .descendants()
@@ -87,15 +73,16 @@ pub(super) fn read(
             if ty != "image" {
                 continue;
             }
-            decode(pkg, path, &mut budget)?
-        };
-        layer["x"] = x.into();
-        layer["y"] = y.into();
-        layer["w"] = w.into();
-        layer["h"] = h.into();
+            let mut image = decode(pkg, path, &mut budget)?;
+            image
+                .as_object_mut()
+                .unwrap()
+                .extend(layer.as_object().unwrap().clone());
+            layer = image;
+        }
         layers.push(layer);
     }
-    slides::page_data(slide, Value::Array(layers), &excluded)
+    slides::page_data(slide, Value::Array(layers), &excluded, frames)
 }
 
 pub(super) fn decode(pkg: &mut Package, path: &str, budget: &mut usize) -> Result<Value> {

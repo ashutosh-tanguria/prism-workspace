@@ -363,6 +363,17 @@ static void office_retry(W *w, Doc *d) {
     S(out) = scratch("pdf");
     job(d->s, d, "office", out, (char *[]){d->path, NULL}, office_ready);
 }
+static void slide_preview_ready(Doc *d, const char *path) {
+    office_ready(d, path);
+    msg(d->s, "Native slide preview • Links are inactive. Check complex diagrams against the original.");
+}
+static void slide_preview_open(W *w, Doc *d) {
+    if (d->pdf) return;
+    cancel(d->s, d);
+    d->serial = ++sequence;
+    S(out) = scratch("pdf");
+    job(d->s, d, "slide-preview", out, (char *[]){d->path, NULL}, slide_preview_ready);
+}
 static void native_ready(Doc *d, const char *path) {
     if (g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
         project_open(d->s, path, d->path);
@@ -438,6 +449,10 @@ static void picture(Doc *d) {
         gtk_label_set_ellipsize(GTK_LABEL(hint), PANGO_ELLIPSIZE_NONE);
         gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
         APP(notice, hint);
+        if (g_str_has_suffix(lower, ".pptx")) {
+            W *native = btn(notice, NULL, "Read with native Slides", slide_preview_open, d);
+            gtk_widget_set_tooltip_text(native, "Offline preview of text, pictures and simple tables. Links are inactive.");
+        }
         btn(notice, NULL, "Retry Office preview", office_retry, d);
         gtk_widget_hide(notice);
         office_retry(NULL, d);

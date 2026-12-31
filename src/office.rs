@@ -176,6 +176,7 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
                     named(n, "workbookPr") && matches!(n.attribute("date1904"), Some("true" | "1"))
                 });
             let links = pkg.links(main)?;
+            let mut templates = slide_layout::Templates::default();
             let mut shared = vec![];
             let styles = if !slides && let Some(path) = related(&links, "styles") {
                 sheet_styles::read(&pkg.part(path)?)?
@@ -218,7 +219,15 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
                     } else {
                         Links::new()
                     };
-                    let mut p = pictures::read(&mut pkg, node, part.root_element(), &rels, budget)?;
+                    templates.load(&mut pkg, &rels)?;
+                    let mut p = pictures::read(
+                        &mut pkg,
+                        node,
+                        part.root_element(),
+                        &rels,
+                        budget,
+                        &templates,
+                    )?;
                     if let Some(notes) = related(&rels, "notesSlide") {
                         let data = pkg.part(notes)?;
                         let notes = xml(&data)?;
@@ -268,6 +277,8 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 mod pictures;
+mod slide_layout;
+mod slide_table;
 mod slides;
 mod table;
 mod word;

@@ -122,6 +122,19 @@ fn worker(a: &[String]) -> Result<()> {
             }
             run(c.arg("-").stdout(writer()?))?;
         }
+        "slide-preview" => {
+            unsafe extern "C" {
+                fn prism_slide_pdf(input: *const c_char, output: *const c_char) -> i32;
+            }
+            let manifest = staging.path().join("slides.prism");
+            prism::office::import(&file, &manifest)?;
+            let input = CString::new(manifest.as_os_str().as_encoded_bytes())?;
+            let output = CString::new(out)?;
+            // Both paths live in this worker's private staging directory.
+            if unsafe { prism_slide_pdf(input.as_ptr(), output.as_ptr()) } == 0 {
+                return Err("Native slide preview could not render this deck".into());
+            }
+        }
         "office-import" => prism::office::import(&file, &staged)?,
         "office-export" => prism::office::export(&file, &staged)?,
         "csv-sheet" => prism::csv_sheet(&file, &staged)?,
