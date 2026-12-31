@@ -278,7 +278,11 @@ fn worker(a: &[String]) -> Result<()> {
                     .stdout(writer()?))?;
             }
         }
-        "words" => run(Command::new("pdftotext").args(["-tsv", "-l", "500", src, out]))?,
+        "words" => {
+            if native(&["pdf-words".into(), out.into(), src.into()], false) != 0 {
+                run(Command::new("pdftotext").args(["-tsv", "-l", "500", src, out]))?;
+            }
+        }
         "text" => run(Command::new("pdftotext").args([src, out]))?,
         "ocr" => run(Command::new("tesseract")
             .args([src, "stdout"])

@@ -10,6 +10,7 @@ typedef struct {
     GArray *words;
     int first, last, anchor;
     double sx, sy;
+    gboolean loading, loaded;
 } PdfText;
 static void word_free(gpointer data) {
     Word *w = data;
@@ -23,7 +24,7 @@ static void pdf_text_free(gpointer data) {
 }
 static Word *word(PdfText *t, int n) { return &g_array_index(t->words, Word, n); }
 static void pdf_clear(PdfText *t) {
-    t->first = t->last = -1;
+    t->first = t->last = t->anchor = -1;
     gtk_widget_hide(t->actions);
     gtk_widget_queue_draw(((Ink *)t->d->ink)->layer);
     Flow *f = t->d->flow;
@@ -59,6 +60,15 @@ static void pdf_find(W *b, PdfText *t) {
     if (!*TXT(t->query) || !t->words->len)
         return;
     S(q) = g_utf8_casefold(TXT(t->query), -1);
+    g_strstrip(q);
+    if (!*q) return;
+    char *out = q;
+    for (char *p = q; *p; p++) {
+        if (g_ascii_isspace(*p)) {
+            if (out > q && out[-1] != ' ') *out++ = ' ';
+        } else *out++ = *p;
+    }
+    *out = 0;
     g_auto(GStrv) terms = g_strsplit(q, " ", 64);
     int step = EQ(gtk_widget_get_tooltip_text(b), "Previous match") ? -1 : 1, n = t->words->len;
     int start = t->first < 0 ? (step == 1 ? -1 : n) : t->first;
@@ -83,6 +93,13 @@ static void pdf_find(W *b, PdfText *t) {
         Flow *f = d->flow;
         if (f && f->columns) {
             flow_jump(f, w->page);
+            if (f->offsets && f->rows) {
+                int row = (w->page - 1) / f->columns, col = (w->page - 1) % f->columns;
+                double h = flow_height(f, w->page), width = h * flow_ratio(f, w->page);
+                double cell = MAX(1., (f->width - 16.) / f->columns) * d->zoom;
+                double pan = (f->columns * .5 - col - .5) * cell + (.5 - w->x - w->w * .5) * width;
+                flow_move(f, f->offsets[row] + 6 + h * (w->y + w->h * .5) - f->height * .4, pan);
+            }
             gtk_widget_queue_draw(f->area);
         } else if (d->number != w->page) {
             d->number = w->page;
@@ -94,22 +111,28 @@ static void pdf_find(W *b, PdfText *t) {
     pdf_clear(t);
     gtk_label_set_text(GTK_LABEL(t->status), "No match");
 }
-static void words_ready(Doc *d, const char *path) {
-    PdfText *t = d->text;
+typedef struct { GWeakRef root; char *path; guint64 serial; } WordJob;
+static void word_job_free(gpointer data) {
+    WordJob *j = data;
+    g_weak_ref_clear(&j->root);
+    g_unlink(j->path);
+    g_free(j->path);
+    g_free(j);
+}
+static void words_parse(GTask *task, gpointer source, gpointer job, GCancellable *cancel) {
+    WordJob *j = job;
     GStatBuf st;
     S(data) = NULL;
-    if (g_stat(path, &st) || st.st_size > 16777216 || !g_file_get_contents(path, &data, NULL, NULL) ||
+    if (g_stat(j->path, &st) || st.st_size > 16777216 || !g_file_get_contents(j->path, &data, NULL, NULL) ||
         !g_utf8_validate(data, -1, NULL)) {
-        g_unlink(path);
-        gtk_label_set_text(GTK_LABEL(t->status), "Cannot load text (16 MiB)");
+        g_task_return_pointer(task, NULL, NULL);
         return;
     }
-    g_unlink(path);
-    g_array_set_size(t->words, 0);
-    pdf_clear(t);
+    GArray *words = g_array_new(FALSE, FALSE, sizeof(Word));
+    g_array_set_clear_func(words, word_free);
     double width = 0, height = 0;
     char *cursor = data, *line;
-    while ((line = strsep(&cursor, "\n")) && t->words->len < 100000) {
+    while ((line = strsep(&cursor, "\n")) && words->len < 100000) {
         if (*line != '1' && *line != '5')
             continue;
         g_auto(GStrv) f = g_strsplit(line, "\t", 12);
@@ -134,32 +157,111 @@ static void words_ready(Doc *d, const char *path) {
             continue;
         w.text = g_strdup(f[11]);
         w.fold = g_utf8_casefold(w.text, -1);
-        g_array_append_val(t->words, w);
+        g_array_append_val(words, w);
     }
-    gtk_label_set_text(GTK_LABEL(t->status), t->words->len ? "Drag to select" : "No text layer");
-    pdf_find(t->query, t);
+    g_task_return_pointer(task, words, (GDestroyNotify)g_array_unref);
+}
+static void words_publish(GObject *source, GAsyncResult *result, gpointer data) {
+    WordJob *j = g_task_get_task_data(G_TASK(result));
+    g_autoptr(GObject) root = g_weak_ref_get(&j->root);
+    Doc *d = root ? g_object_get_data(root, "doc") : NULL;
+    if (!d || d->serial != j->serial || !d->text) return;
+    PdfText *t = d->text;
+    t->loading = FALSE;
+    GArray *words = g_task_propagate_pointer(G_TASK(result), NULL);
+    if (!words) {
+        gtk_label_set_text(GTK_LABEL(t->status), "Cannot load text (16 MiB)");
+        return;
+    }
+    g_array_unref(t->words);
+    t->words = words;
+    t->loaded = TRUE;
+    gtk_label_set_text(GTK_LABEL(t->status), words->len >= 100000 ? "First 100,000 words" :
+        words->len ? "Drag to select" : "No text layer");
+    if (gtk_widget_get_visible(t->search)) pdf_find(t->query, t);
+}
+static void words_ready(Doc *d, const char *path) {
+    WordJob *j = g_new0(WordJob, 1);
+    g_weak_ref_init(&j->root, d->root);
+    j->path = g_strdup(path);
+    j->serial = d->serial;
+    g_autoptr(GTask) task = g_task_new(NULL, NULL, words_publish, NULL);
+    g_task_set_task_data(task, j, word_job_free);
+    g_task_run_in_thread(task, words_parse);
+}
+static void pdf_index(Doc *d) {
+    PdfText *t = d->text;
+    if (!t || !d->pdf || t->loaded || t->loading) return;
+    t->loading = TRUE;
+    gtk_label_set_text(GTK_LABEL(t->status), "Loading text…");
+    S(path) = scratch("tsv");
+    job(d->s, d, "words", path, (char *[]){d->pdf, NULL}, words_ready);
 }
 static void pdf_search(Doc *d) {
     PdfText *t = d->text;
     gtk_widget_show(t->search);
     gtk_widget_grab_focus(t->query);
-    if (!t->words->len) {
-        gtk_label_set_text(GTK_LABEL(t->status), "Loading text…");
-        S(path) = scratch("tsv");
-        job(d->s, d, "words", path, (char *[]){d->pdf, NULL}, words_ready);
-    }
+    pdf_index(d);
 }
-static int pdf_at(PdfText *t, double x, double y) {
-    Ink *i = t->d->ink;
-    x = (x - i->x) / i->w;
-    y = (y - i->y) / i->h;
-    for (guint j = 0; j < t->words->len; j++) {
+static int pdf_at_page(PdfText *t, int page, double x, double y) {
+    guint lo = 0, hi = t->words->len;
+    while (lo < hi) {
+        guint mid = lo + (hi-lo)/2;
+        if (word(t, mid)->page < page) lo = mid + 1;
+        else hi = mid;
+    }
+    for (guint j = lo; j < t->words->len; j++) {
         Word *w = word(t, j);
-        if (w->page == t->d->number && x >= w->x - .005 && x <= w->x + w->w + .005 &&
+        if (w->page != page) break;
+        if (x >= w->x - .005 && x <= w->x + w->w + .005 &&
             y >= w->y - .005 && y <= w->y + w->h + .005)
             return j;
     }
     return -1;
+}
+static int pdf_at(PdfText *t, double x, double y) {
+    Ink *i = t->d->ink;
+    if (!i->w || !i->h) return -1;
+    return pdf_at_page(t, t->d->number, (x-i->x)/i->w, (y-i->y)/i->h);
+}
+static void flow_actions(Flow *f, W *frame) {
+    PdfText *t = f->d->text;
+    if (!t) return;
+    pdf_clear(t);
+    W *actions = g_object_ref(t->actions);
+    gtk_overlay_remove_overlay(GTK_OVERLAY(gtk_widget_get_parent(actions)), actions);
+    gtk_overlay_add_overlay(GTK_OVERLAY(frame), actions);
+    g_object_unref(actions);
+}
+static gboolean flow_select_start(Flow *f, double x, double y) {
+    PdfText *t = f->d->text;
+    pdf_clear(t);
+    Ink *i = f->d->ink;
+    Leaf *l = flow_ink_target(f, i, x, y);
+    if (!l) return FALSE;
+    t->sx = x; t->sy = y;
+    t->anchor = pdf_at_page(t, l->number, (x-i->x)/i->w, (y-i->y)/i->h);
+    return t->anchor >= 0;
+}
+static gboolean flow_select_drag(Flow *f, double dx, double dy, gboolean end) {
+    PdfText *t = f->d->text;
+    if (t->anchor < 0) return FALSE;
+    Ink *i = f->d->ink;
+    double x = t->sx + dx, y = t->sy + dy;
+    Leaf *l = flow_ink_target(f, i, x, y);
+    if (l && l->number == word(t,t->anchor)->page && hypot(dx,dy) > 3) {
+        int j = pdf_at_page(t, l->number, (x-i->x)/i->w, (y-i->y)/i->h);
+        if (j >= 0) {
+            t->first = MIN(t->anchor,j);
+            t->last = MAX(t->anchor,j);
+            gtk_widget_queue_draw(f->area);
+        }
+    }
+    if (end) {
+        if (t->first >= 0) gtk_widget_show(t->actions);
+        t->anchor = -1;
+    }
+    return TRUE;
 }
 static void pdf_begin(GtkGestureDrag *g, double x, double y, PdfText *t) {
     t->anchor = -1;
@@ -200,6 +302,14 @@ static void pdf_apply(W *b, PdfText *t) {
     const char *a = gtk_widget_get_tooltip_text(b);
     S(text) = pdf_selected(t);
     Ink *i = t->d->ink;
+    Flow *flow = t->d->flow;
+    if (flow && flow->columns && (EQ(a, "Highlight") || EQ(a, "Underline") || EQ(a, "Comment"))) {
+        int page = word(t, t->first)->page;
+        Leaf *leaf = flow_leaf(flow, page, FALSE);
+        if (!flow_bind_ink(flow, leaf)) { msg(t->d->s, "Return to the selected page"); return; }
+        i->h = flow_height(flow, page);
+        i->w = i->h * flow_ratio(flow, page);
+    }
     if (EQ(a, "Copy"))
         gdk_clipboard_set_text(gtk_widget_get_clipboard(b), text);
     else if (EQ(a, "Find")) {

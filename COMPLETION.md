@@ -12,7 +12,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | Subsystem | Rows | Built | Verified | Verified rows | Built only | Partial | Blocked | Pending |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | A. Native foundation | 17 | 11.76% | 11.76% | 2 | 0 | 15 | 0 | 0 |
-| B. Independent PDF engine and reader | 24 | 8.33% | 8.33% | 2 | 0 | 19 | 2 | 1 |
+| B. Independent PDF engine and reader | 24 | 12.50% | 12.50% | 3 | 0 | 18 | 2 | 1 |
 | C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 1 |
 | D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
@@ -29,7 +29,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **3.57%** | **3.22%** | 14 | 4 | 261 | 3 | 84 |
+| **Weighted overall** | **366** | **3.86%** | **3.51%** | 15 | 4 | 260 | 3 | 84 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -60,8 +60,8 @@ Requirement | Status | Evidence and remaining work
 Persistent native PDF rendering. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
 Efficient visible-region and tile rendering. | In progress | —
 Byte-budgeted caches. | In progress | —
-Sharp adaptive rendering. | In progress | —
-Smooth continuous vertical scrolling. | In progress | —
+Sharp adaptive rendering. | In progress | Device scale refinement, visible gaps before prefetch and reduced-resolution movement. High-DPI device check pending.
+Smooth continuous vertical scrolling. | In progress | Frame-clock wheel input and immediate touchpad deltas. Six distinct wheel frames on a 620-page fixture. Hardware latency pending.
 Professional right-edge scrollbar. | In progress | —
 Maximum document viewport. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
 Correct mixed-size page geometry. | In progress | —
@@ -75,8 +75,8 @@ Accurate page indicators. | In progress | —
 Thumbnail navigation. | In progress | —
 Bookmarks. | Not implemented | —
 Reading-position restoration. | In progress | —
-Text selection and copying. | In progress | —
-In-document search. | In progress | —
+Text selection and copying. | Verified | GTK continuous drag, Ctrl+C and paste of Orbital mechanics on a generated 620-page PDF. Page-local selection only.
+In-document search. | In progress | Native Poppler boxes, off-thread indexing, normalized whitespace, jumped to a visible match on page 620. Index capped at 100,000 words and 16 MiB.
 Continuous-mode annotations. | Verified | Ubuntu GTK synthetic three-page reopen, two-column targeting, zoom, scroll, cancelled drag, page-specific undo/redo and single-page edits. tests/ink_history.c checks bounds.
 Previous/next file navigation. | In progress | —
 Previous/next page navigation. | In progress | —

@@ -38,6 +38,25 @@ static void flow_ink_sync(Ink *ink) {
     }
     gtk_widget_queue_draw(f->area);
 }
+static gboolean flow_select_start(Flow *, double, double);
+static gboolean flow_select_drag(Flow *, double, double, gboolean);
+static void flow_actions(Flow *, W *);
+static gboolean flow_bind_ink(Flow *f, Leaf *leaf) {
+    Ink *ink = f->d->ink;
+    if (!leaf || !leaf->lines || ink->dragging) return FALSE;
+    if (ink->flow_page != leaf->number) {
+        GStatBuf st;
+        if (g_stat(f->d->path, &st))
+            return FALSE;
+        g_free(ink->key);
+        ink->key = F("ink:%s:%ld:%ld:%d", f->d->path, (long)st.st_size, (long)st.st_mtime, leaf->number);
+        if (ink->lines)
+            json_object_put(ink->lines);
+        ink->lines = json_object_get(leaf->lines);
+        ink->flow_page = leaf->number;
+    }
+    return TRUE;
+}
 static void flow_palette(Flow *f, W *frame) {
     Ink *ink = f->d->ink;
     W *palette = ink->palette;
@@ -50,27 +69,22 @@ static void flow_palette(Flow *f, W *frame) {
     gtk_overlay_add_overlay(GTK_OVERLAY(frame), palette);
     g_object_unref(palette);
     ink->flow_page = 0;
+    flow_actions(f, frame);
 }
 static void flow_press(GtkGestureDrag *gesture, double x, double y, Flow *f) {
+    flow_stop_scroll(f);
     f->start = f->y;
     f->pan_start = f->pan;
     Ink *ink = f->d->ink;
-    if (!gtk_widget_get_visible(ink->palette) || f->pinching || ink->dragging)
+    if (f->pinching || ink->dragging) return;
+    if (!gtk_widget_get_visible(ink->palette)) {
+        flow_select_start(f, x, y);
         return;
+    }
     Leaf *leaf = flow_ink_target(f, ink, x, y);
     if (!leaf)
         return;
-    if (ink->flow_page != leaf->number) {
-        GStatBuf st;
-        if (g_stat(f->d->path, &st))
-            return;
-        g_free(ink->key);
-        ink->key = F("ink:%s:%ld:%ld:%d", f->d->path, (long)st.st_size, (long)st.st_mtime, leaf->number);
-        if (ink->lines)
-            json_object_put(ink->lines);
-        ink->lines = json_object_get(leaf->lines);
-        ink->flow_page = leaf->number;
-    }
+    if (!flow_bind_ink(f, leaf)) return;
     ink_start(gesture, x, y, ink);
     gtk_widget_queue_draw(f->area);
 }
@@ -79,11 +93,12 @@ static void flow_drag(GtkGestureDrag *gesture, double dx, double dy, Flow *f) {
     if (ink->dragging) {
         ink_update(gesture, dx, dy, ink);
         gtk_widget_queue_draw(f->area);
-    } else if (!f->pinching && !gtk_widget_get_visible(ink->palette))
+    } else if (!f->pinching && !gtk_widget_get_visible(ink->palette) && !flow_select_drag(f, dx, dy, FALSE))
         flow_move(f, f->start - dy, f->pan_start + dx);
 }
 static void flow_ink_end(GtkGestureDrag *gesture, double dx, double dy, Flow *f) {
     Ink *ink = f->d->ink;
+    if (!ink->dragging) flow_select_drag(f, dx, dy, TRUE);
     if (ink->dragging && ink->flow_page)
         ink_end(gesture, dx, dy, ink);
 }

@@ -3,7 +3,7 @@
 ## Daily driver · 2026-12-31
 
 Current priorities supersede the old sequence. P0 PDF and academic presentations, desktop polish, Android and trusted continuity. P1 Spaces, files and search. P2 advanced authoring and spreadsheet compatibility retained. Keep sandboxed Office fallback until native fidelity gates pass.
-7897d9e Pocket recovery installed with certificate and APK match. bcb7034 native slide timing and interruption verified in GTK. Connect now injects approved channels through src/transport.rs. Cargo tests checked truncated and corrupt streams, duplicate preservation and receipt. Optimized local 32 MiB transfers passed in both directions including pin mismatch, replay and approval disconnect checks. PR1 remains single-file LAN only. Next address continuous PDF selection and scroll latency.
+7897d9e Pocket recovery installed with certificate and APK match. bcb7034 native slide timing and interruption verified in GTK. Connect now injects approved channels through src/transport.rs. Cargo tests checked truncated and corrupt streams, duplicate preservation and receipt. Optimized local 32 MiB transfers passed in both directions including pin mismatch, replay and approval disconnect checks. PR1 remains single-file LAN only. Pushed through 4612c46. Native text indexing with PATH disabled extracted 57,040 words across 620 generated pages. GTK drag, Ctrl+C, paste, persisted highlighting and multi-space phrase search to page 620 passed. Six distinct wheel frames observed in Xvfb, which does not qualify real touchpad latency. Index bounded at 100,000 words or 16 MiB. Next add bookmark collections and fullscreen presentation controls.
 
 ## Active · 2026-12-31 · resumed from 118a263
 

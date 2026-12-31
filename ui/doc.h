@@ -254,6 +254,7 @@ static void read_editor(Doc *d, const char *path) {
 }
 #include "reading.h"
 static void zoom(W *w, Doc *d) { zoom_step(d, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "dir"))); }
+static void pdf_index(Doc *);
 static void show_pic(Doc *d, const char *path) {
     g_clear_object(&d->original);
     d->original = gdk_texture_new_from_filename(path, NULL);
@@ -288,6 +289,7 @@ static void show_pic(Doc *d, const char *path) {
             gtk_label_set_text(GTK_LABEL(d->s->folio), t);
     }
     flow_default(d);
+    if (d->pdf && d->text) pdf_index(d);
 }
 static void delete_cache(void *data) {
     g_unlink(data);

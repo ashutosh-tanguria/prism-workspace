@@ -19,7 +19,9 @@ typedef struct {
     GtkAdjustment *scroll;
     GSubprocess *worker;
     gboolean busy, fallback, syncing;
-    guint idle;
+    guint idle, tick;
+    gint64 last_tick;
+    double target_y, target_pan, pinch_x, pinch_y;
     gint64 input_time;
     Leaf leaves[FLOW_SLOTS];
     double *ratios, *offsets;
@@ -140,7 +142,9 @@ static void flow_move(Flow *f, double y, double pan) {
     flow_schedule(f);
     gtk_widget_queue_draw(f->area);
 }
+#include "flow_scroll.h"
 static void flow_jump(Flow *f, int page) {
+    flow_stop_scroll(f);
     if (!f->columns) return;
     page = CLAMP(page, 1, f->d->count);
     if (gtk_widget_get_width(f->area) <= 1 || gtk_widget_get_height(f->area) <= 1) f->requested_page = page;
@@ -327,26 +331,34 @@ static gboolean flow_load(gpointer data) {
         if (!l->decoding && !preview_job_active(l->pending)) {
             g_clear_pointer(&l->pending,g_free); l->failed=FALSE; continue;
         }
-        if (l->number < first - 1 || l->number > last + 1) {
+        if (l->number < first - 1 || l->number > last + f->columns) {
             cancel_preview(l->pending);
             drop_leaf(l);
         } else pending++;
     }
     // Bound each burst; never flood the shared queue while scrolling.
-    int end = MIN(MIN(last + 1, f->d->count), first + FLOW_SLOTS - 1);
+    int end = MIN(MIN(last + f->columns, f->d->count), first + FLOW_SLOTS - 1);
     int per_page_limit = MAX(256, (int)sqrt((double)FLOW_BYTES / MAX(1, end - first + 1) / 4.));
+    // Fill visible gaps before refining existing imagery. While moving, use
+    // small previews. The final frame schedules a device-scale refinement.
+    for (int pass = 0; pass < 3; pass++)
     for (int page = first; page <= end && pending < FLOW_PENDING; page++) {
+        if ((pass == 2) != (page > last)) continue;
         Leaf *l = flow_leaf(f, page, TRUE);
         if (!l || l->pending || l->failed) continue;
+        if (pass < 2 && !!l->image != pass) continue;
         double h = flow_height(f, page);
-        int target = MIN(per_page_limit, CLAMP((int)ceil(MAX(h, h * flow_ratio(f, page)) * 1.2 / 256.) * 256, 256, 4096));
-        if (l->image && l->resolution >= target * .75) continue;
+        int device = gtk_widget_get_scale_factor(f->area);
+        int target = MIN(per_page_limit, CLAMP((int)ceil(MAX(h, h * flow_ratio(f, page)) * device * 1.12 / 256.) * 256, 256, 4096));
+        if (f->tick || f->pinching || page > last || (!l->image && last > first))
+            target = MIN(target, 896);
+        if (l->image && l->resolution >= target * .93) continue;
         l->requested_resolution = target;
         l->pending = scratch("png");
         if (!f->fallback) {
             if (!f->worker) f->worker = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE,
                 NULL,exe,"--pdf-worker",f->d->pdf,NULL);
-            if (f->worker) { leaf_ready(f->d,l->pending); break; }
+            if (f->worker) { leaf_ready(f->d,l->pending); return G_SOURCE_REMOVE; }
             f->fallback = TRUE;
         }
         S(n) = F("%d", page);
@@ -412,6 +424,7 @@ static void flow_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, gpoi
     if (missing) flow_schedule(f);
 }
 static void flow_zoom_at(Flow *f, double zoom, double x, double y) {
+    flow_stop_scroll(f);
     if (!f->offsets || !f->rows) return;
     int row = prism_row_at(f->offsets, f->rows, f->y + y);
     double local = f->y + y - f->offsets[row] - 6.;
@@ -426,7 +439,7 @@ static void flow_tap(GtkGestureClick *g, int n, double x, double y, Flow *f) {
 }
 static void flow_scroll_changed_proxy(GtkAdjustment *adj, W *a) {
     Flow *f = g_object_get_data(G_OBJECT(a),"flow");
-    if (!f->syncing && f->columns) flow_move(f, gtk_adjustment_get_value(adj), f->pan);
+    if (!f->syncing && f->columns) { flow_stop_scroll(f); flow_move(f, gtk_adjustment_get_value(adj), f->pan); }
 }
 static gboolean flow_wheel(GtkEventControllerScroll *ctrl, double x, double y, Flow *f) {
     if (((Ink *)f->d->ink)->dragging) return TRUE;
@@ -441,15 +454,26 @@ static gboolean flow_wheel(GtkEventControllerScroll *ctrl, double x, double y, F
             if (gtk_widget_compute_point(GTK_WIDGET(native), f->area, &from, &to)) { px = to.x; py = to.y; }
         }
         flow_zoom_at(f, f->d->zoom * exp(-y * scale / 420.), px, py);
-    } else flow_move(f, f->y + y * scale, f->pan - x * scale);
+    } else flow_scroll_by(f, y * scale, -x * scale, scale > 1);
     return TRUE;
 }
 #include "flow_ink.h"
-static void flow_pinch_begin(GtkGesture *g, GdkEventSequence *seq, Flow *f) { ink_cancel(NULL, NULL, f->d->ink); f->pinching = TRUE; f->gesture_zoom = f->d->zoom; }
+static void flow_pinch_begin(GtkGesture *g, GdkEventSequence *seq, Flow *f) {
+    flow_stop_scroll(f);
+    ink_cancel(NULL, NULL, f->d->ink);
+    f->pinching = TRUE;
+    f->gesture_zoom = f->d->zoom;
+    f->pinch_x = f->width / 2.;
+    f->pinch_y = f->height / 2.;
+    gtk_gesture_get_bounding_box_center(g, &f->pinch_x, &f->pinch_y);
+}
 static void flow_pinch(GtkGestureZoom *g, double scale, Flow *f) {
     double x = f->width / 2., y = f->height / 2.;
     gtk_gesture_get_bounding_box_center(GTK_GESTURE(g), &x, &y);
-    flow_zoom_at(f, f->gesture_zoom * scale, x, y);
+    flow_zoom_at(f, f->gesture_zoom * scale, f->pinch_x, f->pinch_y);
+    flow_move(f, f->y + f->pinch_y - y, f->pan + x - f->pinch_x);
+    f->pinch_x = x;
+    f->pinch_y = y;
 }
 static void flow_pinch_end(GtkGesture *g, GdkEventSequence *seq, Flow *f) {
     f->pinching = FALSE;
@@ -460,6 +484,7 @@ static void flow_single(Doc *d) {
     Flow *f = d->flow;
     if (!f || !f->columns) return;
     if (f->save) { g_source_remove(f->save); f->save = 0; flow_save(f); }
+    flow_stop_scroll(f);
     flow_palette(f, f->single);
     f->columns = 0;
     gtk_widget_hide(f->rail); gtk_widget_hide(f->frame); gtk_widget_show(f->single);
@@ -525,6 +550,7 @@ static void flow_default(Doc *d) {
 }
 static void flow_resize(GtkDrawingArea *area, int width, int height, Flow *f) {
     if (!f->columns || width < 2 || height < 2) return;
+    flow_stop_scroll(f);
     flow_layout(f,width,height);
     flow_move(f,f->y,f->pan);
 }
@@ -542,6 +568,7 @@ static void flow_attach(Doc *d, W *row, W *single) {
     f->single = single; f->d = d; f->aspect = .707;
     W *a = f->area = cl(gtk_drawing_area_new(), "paper");
     gtk_widget_set_focusable(a, TRUE);
+    ON(a, "unmap", flow_unmap, f);
     f->frame = gtk_overlay_new();
     gtk_overlay_set_child(GTK_OVERLAY(f->frame),a);
     APP(row, wide(grow(f->frame)));
