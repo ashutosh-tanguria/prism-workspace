@@ -125,6 +125,8 @@ fn worker(a: &[String]) -> Result<()> {
                 return Err("Could not render annotated PDF".into());
             }
         }
+        "pdf-links" => pdf_crop::page_links(src,&staged,arg,None)?,
+        "pdf-link-edit" => pdf_crop::page_links(src,&staged,arg,Some(a.get(4).ok_or("Missing target")?))?,
         "pdf-link" => pdf_crop::link(src, &staged, arg, a.get(4).ok_or("Missing target")?)?,
         "crop" => pdf_crop::export(src, &staged, arg)?,
         "watermark" => pdf_tools::watermark(src, &staged, arg, a.get(4).map(String::as_str))?,

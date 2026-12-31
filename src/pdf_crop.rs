@@ -191,27 +191,7 @@ fn update_pages(
     margins: [f64; 4],
     target: Option<&str>,
 ) -> Result<()> {
-    // Keep the exact input stable across the two qpdf passes. The staging
-    // directory is private, automatically removed, and under converter limits.
-    let source = staged.with_extension("source.pdf");
-    if fs::metadata(src)?.len() > 512 << 20 {
-        return Err("PDF exceeds 512 MiB".into());
-    }
-    fs::copy(src, &source)?;
-    let metadata = staged.with_extension("objects.json");
-    run(Command::new("qpdf")
-        .args([
-            "--json=2",
-            "--json-key=qpdf",
-            "--json-key=pages",
-            "--json-stream-data=none",
-        ])
-        .arg(&source)
-        .stdout(File::create(&metadata)?))?;
-    if fs::metadata(&metadata)?.len() > 32 << 20 {
-        return Err("PDF object metadata exceeds 32 MiB".into());
-    }
-    let mut doc: Value = serde_json::from_slice(&fs::read(metadata)?)?;
+    let (source, mut doc) = snapshot(src, staged)?;
     let pages = doc["pages"].as_array().ok_or("Missing PDF page tree")?;
     let selected = selection(range, pages.len())?;
     let action = target.map(|t| link_action(t, pages)).transpose()?;
@@ -256,10 +236,134 @@ fn update_pages(
         patch[key] = entry;
     }
     doc["qpdf"][1] = patch;
+    apply(&source, staged, &doc)
+}
+
+fn apply(source: &Path, staged: &Path, doc: &Value) -> Result<()> {
     let update = staged.with_extension("patch.json");
     serde_json::to_writer(File::create(&update)?, &doc)?;
     run(Command::new("qpdf")
         .arg(&source)
         .arg(format!("--update-from-json={}", update.display()))
         .arg(staged))
+}
+
+fn snapshot(src: &str, staged: &Path) -> Result<(std::path::PathBuf, Value)> {
+    // Keep the exact input stable across the two qpdf passes. The staging
+    // directory is private, automatically removed, and under converter limits.
+    let source = staged.with_extension("source.pdf");
+    if fs::metadata(src)?.len() > 512 << 20 {
+        return Err("PDF exceeds 512 MiB".into());
+    }
+    fs::copy(src, &source)?;
+    let metadata = staged.with_extension("objects.json");
+    run(Command::new("qpdf")
+        .args([
+            "--json=2",
+            "--json-key=qpdf",
+            "--json-key=pages",
+            "--json-stream-data=none",
+        ])
+        .arg(&source)
+        .stdout(File::create(&metadata)?))?;
+    if fs::metadata(&metadata)?.len() > 32 << 20 {
+        return Err("PDF object metadata exceeds 32 MiB".into());
+    }
+    let doc: Value = serde_json::from_slice(&fs::read(metadata)?)?;
+    if !doc["qpdf"][1]["trailer"]["value"]["/Encrypt"].is_null() {
+        return Err("Unlock a separate copy first".into());
+    }
+    Ok((source, doc))
+}
+
+fn destination(objects: &Value, entry: &Value, pages: &[Value]) -> Option<String> {
+    let action = resolve(objects, &entry["/A"]).ok()?;
+    if action["/S"] == "/URI" {
+        let url = resolve(objects, &action["/URI"])
+            .ok()?
+            .as_str()?
+            .strip_prefix("u:")?;
+        link_action(url, pages).ok()?;
+        return Some(url.to_owned());
+    }
+    let target = if action["/S"] == "/GoTo" {
+        &action["/D"]
+    } else if action.is_null() {
+        &entry["/Dest"]
+    } else {
+        return None;
+    };
+    let page = resolve(objects, target)
+        .ok()?
+        .as_array()?
+        .first()?
+        .as_str()?;
+    let index = pages.iter().position(|p| p["object"] == page)?;
+    Some(format!("#{}", index + 1))
+}
+
+// Edits affect one page even when the source annotation array is shared.
+pub fn page_links(src: &str, staged: &Path, spec: &str, replacement: Option<&str>) -> Result<()> {
+    let (source, mut doc) = snapshot(src, staged)?;
+    let (number, index) = spec.split_once(':').unwrap_or((spec, ""));
+    let (index, expected) = index.split_once(':').unwrap_or((index, ""));
+    let pages = doc["pages"].as_array().ok_or("Missing pages")?;
+    let page = number
+        .parse::<usize>()?
+        .checked_sub(1)
+        .and_then(|i| pages.get(i))
+        .ok_or("Page out of bounds")?;
+    let reference = page["object"].as_str().ok_or("Missing page")?;
+    let key = format!("obj:{reference}");
+    let objects = &doc["qpdf"][1];
+    let dict = object(objects, reference)?;
+    let items = resolve(objects, &dict["/Annots"])?;
+    let annotations = if items.is_null() {
+        &[][..]
+    } else {
+        items.as_array().ok_or("Invalid annotations")?.as_slice()
+    };
+    if annotations.len() > 8192 {
+        return Err("Too many annotations on this page".into());
+    }
+    let revision = openssl::sha::sha256(&serde_json::to_vec(&doc)?)
+        .iter()
+        .map(|v| format!("{v:02x}"))
+        .collect::<String>();
+    if let Some(target) = replacement {
+        if expected != revision {
+            return Err("PDF changed. Refresh the link list.".into());
+        }
+        let i = index.parse::<usize>()?;
+        let old = resolve(objects, annotations.get(i).ok_or("Link no longer present")?)?;
+        if old["/Subtype"] != "/Link" {
+            return Err("Selected annotation is not a link".into());
+        }
+        let mut next = annotations.to_vec();
+        if target == "remove" {
+            next.remove(i);
+        } else {
+            let rect = rectangle(objects, resolve(objects, &old["/Rect"])?)?;
+            next[i] = json!({"/Type":"/Annot","/Subtype":"/Link","/Rect":rect,
+                "/Border":[0,0,1],"/C":[0.12,0.32,0.8],"/A":link_action(target,pages)?});
+        }
+        let mut changed = doc["qpdf"][1][&key].take();
+        changed["value"]["/Annots"] = Value::Array(next);
+        doc["qpdf"][1] = json!({key:changed});
+        return apply(&source, staged, &doc);
+    }
+    let mut entries = Vec::new();
+    for (i, item) in annotations.iter().enumerate() {
+        let item = resolve(objects, item)?;
+        if item["/Subtype"] != "/Link" {
+            continue;
+        }
+        let target = destination(objects, item, pages);
+        entries.push(json!({"index":i,"target":target}));
+    }
+    serde_json::to_writer(
+        File::create(staged)?,
+        &json!({"page":number,"revision":revision,"links":entries}),
+    )?;
+    Ok(())
 }
