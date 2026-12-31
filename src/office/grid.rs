@@ -255,7 +255,10 @@ pub(super) fn local_formula(f: &str) -> bool {
         let call = tail.trim_start().starts_with('(');
         if call {
             if !matches!(token, "SUM" | "MIN" | "MAX" | "AVERAGE" | "COUNT"
-                | "IF" | "ABS" | "INT" | "NOT" | "SQRT" | "POWER" | "MOD" | "ROUND" | "PRODUCT" | "AND" | "OR") {
+                | "IF" | "ABS" | "INT" | "NOT" | "SQRT" | "POWER" | "MOD" | "ROUND" | "PRODUCT" | "AND" | "OR"
+                | "PI" | "ROUNDUP" | "ROUNDDOWN" | "EXP" | "LN" | "LOG10" | "SIGN" | "TRUNC"
+                | "CEILING" | "FLOOR" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN"
+                | "RADIANS" | "DEGREES") {
                 return false;
             }
         } else if coordinates(token).is_none() && !token.bytes().all(|b| b.is_ascii_digit()) {

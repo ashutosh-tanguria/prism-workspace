@@ -72,6 +72,9 @@ static void single_pinch(GtkGestureZoom *g, double scale, Doc *d) {
     gtk_gesture_get_bounding_box_center(GTK_GESTURE(g), &x, &y);
     single_zoom_at(d, d->pinch_base * scale, x, y);
 }
+static void single_tap(GtkGestureClick *g, int n, double x, double y, Doc *d) {
+    if (n == 2) single_zoom_at(d, d->zoom > 1.05 ? 1. : 2., x, y);
+}
 static void single_gestures(Doc *d) {
     GtkEventController *c = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
     gtk_event_controller_set_propagation_phase(c, GTK_PHASE_CAPTURE);
@@ -80,6 +83,9 @@ static void single_gestures(Doc *d) {
     GtkGesture *g = gtk_gesture_zoom_new();
     ON(g, "begin", single_pinch_begin, d);
     ON(g, "scale-changed", single_pinch, d);
+    gtk_widget_add_controller(d->scroll, GTK_EVENT_CONTROLLER(g));
+    g = gtk_gesture_click_new();
+    ON(g, "pressed", single_tap, d);
     gtk_widget_add_controller(d->scroll, GTK_EVENT_CONTROLLER(g));
 }
 

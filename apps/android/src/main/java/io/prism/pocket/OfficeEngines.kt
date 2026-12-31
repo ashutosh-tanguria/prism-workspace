@@ -615,6 +615,30 @@ internal class FormulaEvaluator(private val workbook: SheetWorkbook) {
                     EvalValue.Num(kotlin.math.round(v * factor) / factor)
                 }
                 "POWER" -> numBinary(args.getOrNull(0) ?: EvalValue.Empty, args.getOrNull(1) ?: EvalValue.Empty) { a, b -> a.pow(b) }
+                "PI" -> EvalValue.Num(kotlin.math.PI)
+                "EXP" -> EvalValue.Num(kotlin.math.exp(num(args.getOrNull(0) ?: EvalValue.Empty)))
+                "LN" -> num(args.getOrNull(0) ?: EvalValue.Empty).let { if (it <= 0) EvalValue.Err("#NUM!") else EvalValue.Num(kotlin.math.ln(it)) }
+                "LOG10" -> num(args.getOrNull(0) ?: EvalValue.Empty).let { if (it <= 0) EvalValue.Err("#NUM!") else EvalValue.Num(kotlin.math.log10(it)) }
+                "SIGN" -> num(args.getOrNull(0) ?: EvalValue.Empty).let { EvalValue.Num(when { it > 0 -> 1.0; it < 0 -> -1.0; else -> 0.0 }) }
+                "TRUNC" -> EvalValue.Num(kotlin.math.truncate(num(args.getOrNull(0) ?: EvalValue.Empty)))
+                "CEILING" -> EvalValue.Num(kotlin.math.ceil(num(args.getOrNull(0) ?: EvalValue.Empty)))
+                "FLOOR" -> EvalValue.Num(kotlin.math.floor(num(args.getOrNull(0) ?: EvalValue.Empty)))
+                "ROUNDUP", "ROUNDDOWN" -> {
+                    val v = num(args.getOrNull(0) ?: EvalValue.Empty)
+                    val digits = num(args.getOrNull(1) ?: EvalValue.Num(0.0)).toInt().coerceIn(-12, 12)
+                    val factor = 10.0.pow(digits)
+                    val scaled = v * factor
+                    val out = if (name == "ROUNDUP") kotlin.math.sign(scaled) * kotlin.math.ceil(kotlin.math.abs(scaled) - 1e-12) else kotlin.math.truncate(scaled)
+                    EvalValue.Num(out / factor)
+                }
+                "SIN" -> EvalValue.Num(kotlin.math.sin(num(args.getOrNull(0) ?: EvalValue.Empty)))
+                "COS" -> EvalValue.Num(kotlin.math.cos(num(args.getOrNull(0) ?: EvalValue.Empty)))
+                "TAN" -> EvalValue.Num(kotlin.math.tan(num(args.getOrNull(0) ?: EvalValue.Empty)))
+                "ASIN" -> num(args.getOrNull(0) ?: EvalValue.Empty).let { if (kotlin.math.abs(it) > 1) EvalValue.Err("#NUM!") else EvalValue.Num(kotlin.math.asin(it)) }
+                "ACOS" -> num(args.getOrNull(0) ?: EvalValue.Empty).let { if (kotlin.math.abs(it) > 1) EvalValue.Err("#NUM!") else EvalValue.Num(kotlin.math.acos(it)) }
+                "ATAN" -> EvalValue.Num(kotlin.math.atan(num(args.getOrNull(0) ?: EvalValue.Empty)))
+                "RADIANS" -> EvalValue.Num(num(args.getOrNull(0) ?: EvalValue.Empty) * kotlin.math.PI / 180.0)
+                "DEGREES" -> EvalValue.Num(num(args.getOrNull(0) ?: EvalValue.Empty) * 180.0 / kotlin.math.PI)
                 "LEN" -> EvalValue.Num(text(args.getOrNull(0) ?: EvalValue.Empty).length.toDouble())
                 "UPPER" -> EvalValue.Text(text(args.getOrNull(0) ?: EvalValue.Empty).uppercase())
                 "LOWER" -> EvalValue.Text(text(args.getOrNull(0) ?: EvalValue.Empty).lowercase())

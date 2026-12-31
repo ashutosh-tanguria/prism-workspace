@@ -4,6 +4,8 @@
 #include "history.h"
 static Studio *studio_of(Doc *d) { return d ? g_object_get_data(G_OBJECT(d->root), "studio") : NULL; }
 static void studio_load(Studio *s);
+static void step_page(Studio *s, int dir);
+static void presenter_update(Studio *s);
 // Update only the exact revision opened by this editor, including across processes.
 static gboolean commit_project(const char *key, const char *data, const char *previous) {
     sqlite3_stmt *q = NULL;
@@ -60,6 +62,12 @@ static void studio_schedule_save(Studio *s) {
 static void studio_free(void *x) {
     Studio *s = x;
     if (s->timer) g_source_remove(s->timer);
+    if (s->presenter_timer) g_source_remove(s->presenter_timer);
+    if (s->presenter) {
+        W *win = s->presenter;
+        s->presenter = NULL;
+        gtk_window_destroy(GTK_WINDOW(win));
+    }
     g_free(s->saved);
     g_free(s->revision);
     json_object_put(s->root);
@@ -301,7 +309,73 @@ static void studio_load(Studio *s) {
     s->loading = FALSE;
     if (s->kind == SLIDES)
         slide_strip(s);
+    if (s->presenter) presenter_update(s);
     studio_save(s);
+}
+static void presenter_update(Studio *s) {
+    if (!s->presenter || !s->presenter_info || !s->presenter_notes) return;
+    if (!s->presenter_start) s->presenter_start = g_get_monotonic_time();
+    gint64 seconds = MAX(0, (g_get_monotonic_time() - s->presenter_start) / 1000000);
+    int total = (int)len(s->pages);
+    J *next = s->index + 1 < total ? at(s->pages, s->index + 1) : NULL;
+    const char *body = next ? str(next, "body") : "";
+    if (!body) body = "";
+    const char *line_end = strchr(body, '\n');
+    gsize bytes = line_end ? (gsize)(line_end - body) : strlen(body);
+    S(clip) = g_utf8_substring(body, 0, MIN(60, g_utf8_strlen(body, (gssize)bytes)));
+    const char *next_label = next ? (*clip ? clip : "Untitled slide") : "End of presentation";
+    S(info) = F("Slide %d / %d   •   %02d:%02d   •   Next: %s", s->index + 1, total,
+                (int)(seconds / 60), (int)(seconds % 60), next_label);
+    gtk_label_set_text(GTK_LABEL(s->presenter_info), info);
+    const char *notes = str(s->p, "notes");
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->presenter_notes)),
+                             notes && *notes ? notes : "No speaker notes for this slide.", -1);
+}
+static gboolean presenter_closed(W *win, Studio *s) {
+    (void)win;
+    if (s->presenter_timer) g_source_remove(s->presenter_timer);
+    s->presenter_timer = 0;
+    s->presenter = s->presenter_info = s->presenter_notes = NULL;
+    return FALSE;
+}
+static gboolean presenter_tick(gpointer data) {
+    Studio *s = data;
+    if (!s->presenter) { s->presenter_timer = 0; return G_SOURCE_REMOVE; }
+    presenter_update(s);
+    return G_SOURCE_CONTINUE;
+}
+static void presenter_step(W *w, Studio *s) {
+    step_page(s, EQ(gtk_widget_get_tooltip_text(w), "Next") ? 1 : -1);
+}
+static void presenter_open(W *w, Studio *s) {
+    (void)w;
+    if (s->kind != SLIDES) return;
+    if (s->presenter) {
+        gtk_window_present(GTK_WINDOW(s->presenter));
+        presenter_update(s);
+        return;
+    }
+    s->presenter_start = g_get_monotonic_time();
+    s->presenter = gtk_window_new();
+    gtk_window_set_title(GTK_WINDOW(s->presenter), "Presenter notes");
+    gtk_window_set_default_size(GTK_WINDOW(s->presenter), 560, 440);
+    gtk_window_set_transient_for(GTK_WINDOW(s->presenter), GTK_WINDOW(s->d->s->win));
+    ON(s->presenter, "close-request", presenter_closed, s);
+    W *content = pad(box(1, 10), 16);
+    gtk_window_set_child(GTK_WINDOW(s->presenter), content);
+    APP(content, s->presenter_info = cl(label(""), "section"));
+    W *row = box(0, 6);
+    APP(content, row);
+    btn(row, "go-previous-symbolic", "Previous", presenter_step, s);
+    btn(row, "go-next-symbolic", "Next", presenter_step, s);
+    s->presenter_notes = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(s->presenter_notes), FALSE);
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(s->presenter_notes), GTK_WRAP_WORD_CHAR);
+    gtk_widget_set_vexpand(s->presenter_notes, TRUE);
+    APP(content, scroll(s->presenter_notes));
+    gtk_window_present(GTK_WINDOW(s->presenter));
+    if (!s->presenter_timer) s->presenter_timer = g_timeout_add(1000, presenter_tick, s);
+    presenter_update(s);
 }
 #include "outline.h"
 static void step_page(Studio *s, int dir) {
@@ -310,6 +384,7 @@ static void step_page(Studio *s, int dir) {
         s->part += dir;
         if (s->present)
             slide_start(s, previous, part, dir);
+        if (s->presenter) presenter_update(s);
         gtk_widget_queue_draw(s->area);
         return;
     }
@@ -318,6 +393,7 @@ static void step_page(Studio *s, int dir) {
         studio_load(s);
         if (s->present)
             slide_start(s, previous, part, dir);
+        if (s->presenter) presenter_update(s);
     }
 }
 static void page_command(W *w, Studio *s) {
@@ -506,6 +582,13 @@ static void studio_export(W *w, Studio *s) {
 static void toggle_present(W *w, Studio *s) {
     slide_stop(s->area);
     s->present = !s->present;
+    if (s->presenter) {
+        if (s->present) {
+            s->presenter_start = g_get_monotonic_time();
+            gtk_window_present(GTK_WINDOW(s->presenter));
+            presenter_update(s);
+        } else gtk_widget_set_visible(s->presenter, FALSE);
+    }
     gtk_widget_set_visible(s->editor, !s->present);
     s->d->s->zen = s->present ? PURE : NORMAL;
     panels(s->d->s);
@@ -674,6 +757,16 @@ static void update_slide_text(W *w, Studio *s) {
     setj(l, "text", js(TXT(s->input)));
     studio_save(s);
 }
+static void guide_toggle(W *w, Studio *s) {
+    if (s->kind == SHEET) return;
+    gboolean vertical = EQ(gtk_widget_get_tooltip_text(w), "Vertical guide");
+    const char *key = vertical ? "guideX" : "guideY";
+    remember_state(s);
+    if (field(s->p, key)) json_object_object_del(s->p, key);
+    else setj(s->p, key, jd(page_dimension(s->root, s->p, !vertical) / 2));
+    studio_save(s);
+    gtk_widget_queue_draw(s->area);
+}
 static void align_object(W *w, Studio *s) {
     if (s->selected < 0)
         return;
@@ -766,11 +859,23 @@ static double snap_axis(Studio *s, J *l, double pos, int axis, double *guide) {
                 }
             }
     }
+    if (field(s->p, axis ? "guideY" : "guideX")) {
+        double cand = val(s->p, axis ? "guideY" : "guideX");
+        for (int a = 0; a < 3; a++) {
+            double d = fabs(anchors[a] - cand);
+            if (d < dist) {
+                dist = d;
+                best = pos + (cand - anchors[a]);
+                hit = cand;
+            }
+        }
+    }
     *guide = hit;
     return best;
 }
 static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
     s->selecting_text = FALSE;
+    s->dragging_guide = 0;
     s->guide_x = s->guide_y = -1;
     if (s->present || (s->part && s->kind != DOCUMENT) || !s->scale)
         return;
@@ -795,8 +900,20 @@ static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
             break;
         }
     }
+    if (s->selected < 0 && !s->present) {
+        double tol = 6. / MAX(.05, s->scale);
+        if (field(s->p, "guideX") && fabs(x - val(s->p, "guideX")) <= tol) {
+            s->dragging_guide = 1;
+            s->ox = val(s->p, "guideX");
+            remember_state(s);
+        } else if (field(s->p, "guideY") && fabs(y - val(s->p, "guideY")) <= tol) {
+            s->dragging_guide = 2;
+            s->oy = val(s->p, "guideY");
+            remember_state(s);
+        }
+    }
     slide_sync_controls(s);
-    if (s->kind == DOCUMENT && s->selected < 0) {
+    if (s->kind == DOCUMENT && s->selected < 0 && !s->dragging_guide) {
         s->ox = x;
         s->oy = y;
         page_pick(s, x, y, FALSE);
@@ -806,6 +923,14 @@ static void grab_layer(GtkGestureDrag *g, double x, double y, Studio *s) {
 static void move_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
     if (s->selecting_text && s->scale && !s->present) {
         page_pick(s, s->ox + dx / s->scale, s->oy + dy / s->scale, TRUE);
+        return;
+    }
+    if (s->dragging_guide && s->scale && !s->present) {
+        if (s->dragging_guide == 1)
+            setj(s->p, "guideX", jd(round(CLAMP(s->ox + dx / s->scale, 0, page_dimension(s->root, s->p, 0)))));
+        else
+            setj(s->p, "guideY", jd(round(CLAMP(s->oy + dy / s->scale, 0, page_dimension(s->root, s->p, 1)))));
+        gtk_widget_queue_draw(s->area);
         return;
     }
     if (s->selected < 0 || s->present || !s->scale)
@@ -838,6 +963,7 @@ static void move_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
     gtk_widget_queue_draw(s->area);
 }
 static void end_layer(GtkGestureDrag *g, double dx, double dy, Studio *s) {
+    s->dragging_guide = 0;
     if (s->guide_x >= 0 || s->guide_y >= 0) {
         s->guide_x = s->guide_y = -1;
         gtk_widget_queue_draw(s->area);
@@ -898,6 +1024,8 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
     APP(r, wide(label("")));
     btn(r, "edit-undo-symbolic", "Undo", studio_history, s);
     btn(r, "edit-redo-symbolic", "Redo", studio_history, s);
+    if (s->kind == SLIDES)
+        btn(r, "dialog-information-symbolic", "Presenter notes", presenter_open, s);
     if (s->kind != SHEET)
         btn(r, "view-fullscreen-symbolic", "Present", toggle_present, s);
     btn(r, "document-revert-symbolic", "Open previous save as a new project", recover_project, s);
@@ -1041,7 +1169,15 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         btn(data,NULL,"Shape",vector_editor,s);
         btn(data,NULL,"Equation",equation_dialog,s);
     }
-    if (s->kind!=SHEET) arrange_tools(layers,s);
+    if (s->kind!=SHEET) {
+        arrange_tools(layers,s);
+        W *guides = box(0, 2);
+        APP(layers, guides);
+        btn(guides, NULL, "V guide", guide_toggle, s);
+        gtk_widget_set_tooltip_text(gtk_widget_get_last_child(guides), "Vertical guide");
+        btn(guides, NULL, "H guide", guide_toggle, s);
+        gtk_widget_set_tooltip_text(gtk_widget_get_last_child(guides), "Horizontal guide");
+    }
     W *effects = box(0,2);
     APP(layers,effects);
     btn(effects,NULL,"Adjust picture",adjust_picture,s);

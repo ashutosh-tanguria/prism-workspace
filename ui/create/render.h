@@ -12,11 +12,15 @@ typedef struct {
     W *area, *editor, *body, *notes, *page, *paper, *face, *layout, *cells, *input, *formula, *sheet_name, *tools,
         *grid, *preview, *layers, *slide_list;
     gboolean loading, present, resizing, follow_cursor, selecting_text;
+    int dragging_guide;
     double scale, x0, y0, ox, oy, guide_x, guide_y;
     guint timer;
     GQueue undo, redo;
     char *saved, *revision;
     int revision_page;
+    W *presenter, *presenter_info, *presenter_notes;
+    guint presenter_timer;
+    gint64 presenter_start;
 } Studio;
 static void color(cairo_t *c, const char *hex) {
     GdkRGBA rgba;
@@ -446,6 +450,24 @@ static void preview_draw(GtkDrawingArea *a, cairo_t *c, int width, int height, v
         if (s->guide_y >= 0) {
             cairo_move_to(c, 0, s->guide_y);
             cairo_line_to(c, w, s->guide_y);
+            cairo_stroke(c);
+        }
+        cairo_restore(c);
+    }
+    if (!s->present && !s->d->s->zen) {
+        cairo_save(c);
+        cairo_set_source_rgba(c, .15, .55, .95, .82);
+        cairo_set_line_width(c, 1.4 / s->scale);
+        if (field(s->p, "guideX")) {
+            double gx = val(s->p, "guideX");
+            cairo_move_to(c, gx, 0);
+            cairo_line_to(c, gx, h);
+            cairo_stroke(c);
+        }
+        if (field(s->p, "guideY")) {
+            double gy = val(s->p, "guideY");
+            cairo_move_to(c, 0, gy);
+            cairo_line_to(c, w, gy);
             cairo_stroke(c);
         }
         cairo_restore(c);

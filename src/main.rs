@@ -78,7 +78,7 @@ fn worker(a: &[String]) -> Result<()> {
     let staging = tempfile::Builder::new()
         .prefix("prism-stage-")
         .tempdir_in(parent)?;
-    let staged = staging.path().join(if op == "extract" {
+    let staged = staging.path().join(if matches!(op, "extract" | "split") {
         "folder"
     } else {
         "result.pdf"
@@ -90,6 +90,31 @@ fn worker(a: &[String]) -> Result<()> {
         args[2] = src.to_owned();
         if native(&args, false) != 0 {
             return Err("Unsafe or invalid archive".into());
+        }
+        return publish(&staged, dest);
+    }
+    if op == "split" {
+        let chunk = a
+            .get(3)
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(1)
+            .clamp(1, 1000);
+        fs::create_dir(&staged)?;
+        let pattern = staged.join("page-%d.pdf");
+        run(Command::new("qpdf")
+            .arg(format!("--split-pages={chunk}"))
+            .arg(src)
+            .arg(pattern.to_str().ok_or("Invalid staging path")?))?;
+        let mut pages = 0usize;
+        for entry in fs::read_dir(&staged)? {
+            let entry = entry?;
+            if entry.file_type()?.is_file() {
+                File::open(entry.path())?.sync_all()?;
+                pages += 1;
+            }
+        }
+        if pages == 0 {
+            return Err("Split produced no PDF pages".into());
         }
         return publish(&staged, dest);
     }

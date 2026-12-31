@@ -160,6 +160,15 @@ static void pdf_pro_run_overlay_image(W *w, Doc *d) {
     job(d->s, NULL, "stamp-image", TXT(out_w), (char *[]){d->pdf, (char *)page, (char *)x, (char *)y,
         (char *)w_pct, (char *)h_pct, (char *)opacity, (char *)TXT(img_w), NULL}, NULL);
 }
+static void pdf_pro_run_split(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *dest_w = g_object_get_data(G_OBJECT(box), "split_out");
+    W *chunk_w = g_object_get_data(G_OBJECT(box), "split_chunk");
+    const char *dest = TXT(dest_w);
+    if (!*dest) { msg(d->s, "Enter a new destination folder path"); return; }
+    const char *chunk = *TXT(chunk_w) ? TXT(chunk_w) : "1";
+    job(d->s, NULL, "split", dest, (char *[]){d->pdf, (char *)chunk, NULL}, NULL);
+}
 static void pdf_pro_open(W *w, Doc *d) {
     (void)w;
     if (!d->pdf) return;
@@ -239,6 +248,17 @@ static void pdf_pro_open(W *w, Doc *d) {
     g_object_set_data(G_OBJECT(ov_buttons), "ov_opacity", ov_opacity);
     btn(ov_buttons, NULL, "Choose image…", pdf_pro_pick_image, d);
     btn(ov_buttons, NULL, "Add image / drawn signature overlay", pdf_pro_run_overlay_image, d);
+
+    APP(b, cl(label("Split into page PDFs"), "section"));
+    W *split_out = entry("New destination folder path (must not exist)");
+    W *split_chunk = entry("Pages per file (1)");
+    gtk_editable_set_text(GTK_EDITABLE(split_chunk), "1");
+    APP(b, split_out);
+    W *split_row = box(0, 6); APP(b, split_row); APP(split_row, split_chunk);
+    APP(split_row, split_out);
+    g_object_set_data(G_OBJECT(b), "split_out", split_out);
+    g_object_set_data(G_OBJECT(b), "split_chunk", split_chunk);
+    btn(b, NULL, "Split PDF into folder", pdf_pro_run_split, d);
 
     APP(b, cl(label("Metadata (/Info)"), "section"));
     W *m_title = entry("Title");

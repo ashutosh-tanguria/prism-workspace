@@ -166,8 +166,13 @@ static double formula_atom(Formula *f) {
         int op=0;
         while (aggregates[op] && !EQ(name,aggregates[op])) op++;
         if (!aggregates[op]) {
+            if (EQ(name,"PI")) {
+                if (!eat_formula(f,')')) return formula_error(c,"#ERROR!");
+                return G_PI;
+            }
             double x=formula_expr(f,0);
-            gboolean binary=EQ(name,"ROUND") || EQ(name,"MOD") || EQ(name,"POWER");
+            gboolean binary=EQ(name,"ROUND") || EQ(name,"MOD") || EQ(name,"POWER") ||
+                EQ(name,"ROUNDUP") || EQ(name,"ROUNDDOWN");
             if (binary && !eat_formula(f,',')) return formula_error(c,"#ERROR!");
             double y=binary?formula_expr(f,0):0;
             if (!eat_formula(f,')')) return formula_error(c,"#ERROR!");
@@ -176,7 +181,7 @@ static double formula_atom(Formula *f) {
             if (EQ(name,"ABS")) value=fabs(x);
             else if (EQ(name,"INT")) value=floor(x);
             else if (EQ(name,"NOT")) value=!x;
-            else if (EQ(name,"SQRT")) value=sqrt(x);
+            else if (EQ(name,"SQRT")) value=x<0?formula_error(c,"#NUM!"):sqrt(x);
             else if (EQ(name,"POWER")) value=pow(x,y);
             else if (EQ(name,"MOD")) {
                 if (!y) return formula_error(c,"#DIV/0!");
@@ -186,7 +191,27 @@ static double formula_atom(Formula *f) {
                 if (fabs(y)>308) return formula_error(c,"#NUM!");
                 double scale=pow(10,trunc(y));
                 value=round(x*scale)/scale;
-            } else return formula_error(c,"#NAME?");
+            } else if (EQ(name,"ROUNDUP") || EQ(name,"ROUNDDOWN")) {
+                if (fabs(y)>308) return formula_error(c,"#NUM!");
+                double scale=pow(10,trunc(y));
+                double scaled=x*scale;
+                value=(EQ(name,"ROUNDUP")?copysign(ceil(fabs(scaled)-1e-12),scaled):trunc(scaled))/scale;
+            } else if (EQ(name,"EXP")) value=exp(x);
+            else if (EQ(name,"LN")) value=x<=0?formula_error(c,"#NUM!"):log(x);
+            else if (EQ(name,"LOG10")) value=x<=0?formula_error(c,"#NUM!"):log10(x);
+            else if (EQ(name,"SIGN")) value=(x>0)-(x<0);
+            else if (EQ(name,"TRUNC")) value=trunc(x);
+            else if (EQ(name,"CEILING")) value=ceil(x);
+            else if (EQ(name,"FLOOR")) value=floor(x);
+            else if (EQ(name,"SIN")) value=sin(x);
+            else if (EQ(name,"COS")) value=cos(x);
+            else if (EQ(name,"TAN")) value=tan(x);
+            else if (EQ(name,"ASIN")) value=fabs(x)>1?formula_error(c,"#NUM!"):asin(x);
+            else if (EQ(name,"ACOS")) value=fabs(x)>1?formula_error(c,"#NUM!"):acos(x);
+            else if (EQ(name,"ATAN")) value=atan(x);
+            else if (EQ(name,"RADIANS")) value=x*G_PI/180.;
+            else if (EQ(name,"DEGREES")) value=x*180./G_PI;
+            else return formula_error(c,"#NAME?");
             return isfinite(value)?value:formula_error(c,"#NUM!");
         }
         double result=0;

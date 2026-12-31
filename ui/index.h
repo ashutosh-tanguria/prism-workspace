@@ -85,13 +85,27 @@ static int build_index(const char *folder, gboolean tree) {
         return 1;
     if (sqlite3_exec(ix,
                      "PRAGMA max_page_count=12288; CREATE VIRTUAL TABLE IF NOT EXISTS docs USING "
-                     "fts5(path UNINDEXED,stamp UNINDEXED,body);BEGIN IMMEDIATE",
+                     "fts5(path UNINDEXED,stamp UNINDEXED,body);"
+                     "CREATE TABLE IF NOT EXISTS failed(path TEXT PRIMARY KEY,stamp TEXT);BEGIN IMMEDIATE",
                      NULL, NULL, NULL))
         return 1;
-    sqlite3_stmt *insert = NULL, *del = NULL;
+    sqlite3_stmt *insert = NULL, *del = NULL, *mark_failed = NULL, *clear_failed = NULL;
     if (sqlite3_prepare_v2(ix, "INSERT INTO docs VALUES(?,?,?)", -1, &insert, NULL) ||
-        sqlite3_prepare_v2(ix, "DELETE FROM docs WHERE rowid=?", -1, &del, NULL))
+        sqlite3_prepare_v2(ix, "DELETE FROM docs WHERE rowid=?", -1, &del, NULL) ||
+        sqlite3_prepare_v2(ix, "INSERT INTO failed(path,stamp) VALUES(?,?)"
+                               " ON CONFLICT(path) DO UPDATE SET stamp=excluded.stamp", -1, &mark_failed, NULL) ||
+        sqlite3_prepare_v2(ix, "DELETE FROM failed WHERE path=?", -1, &clear_failed, NULL))
         return 1;
+    g_autoptr(GHashTable) failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    sqlite3_stmt *prior_failed = NULL;
+    if (sqlite3_prepare_v2(ix, "SELECT path,stamp FROM failed", -1, &prior_failed, NULL) == SQLITE_OK) {
+        while (sqlite3_step(prior_failed) == SQLITE_ROW) {
+            const char *fp = (const char *)sqlite3_column_text(prior_failed, 0);
+            const char *fs = (const char *)sqlite3_column_text(prior_failed, 1);
+            if (fp && fs) g_hash_table_insert(failed, g_strdup(fp), g_strdup(fs));
+        }
+        sqlite3_finalize(prior_failed);
+    }
     // Prefix includes a separator so a refresh of /work never touches /work-old.
     S(prefix) = g_strconcat(folder,EQ(folder,"/") ? "" : "/",NULL);
     sqlite3_stmt *old = NULL;
@@ -108,7 +122,7 @@ static int build_index(const char *folder, gboolean tree) {
         GStatBuf st;
         if (!g_lstat(file, &st) && S_ISREG(st.st_mode) && st.st_size <= 64 * 1024 * 1024 &&
             st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec == sqlite3_column_int64(old,2) &&
-            (!tree || g_str_has_suffix((const char *)sqlite3_column_text(old,2),":v2"))) {
+            (!tree || g_str_has_suffix((const char *)sqlite3_column_text(old,2),":v3"))) {
             g_hash_table_add(unchanged, g_strdup(file));
         } else {
             sqlite3_int64 id = sqlite3_column_int64(old, 0);
@@ -152,35 +166,55 @@ static int build_index(const char *folder, gboolean tree) {
                                   "java|kt|go|log|py|docx|pptx|xlsx|odt|odp|ods)$",
                                   ext, 0, 0))
             continue;
-        count++;
         sqlite3_int64 stamp = st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
+        S(version) = F("%" G_GINT64_FORMAT ":v3:%" G_GINT64_FORMAT ":%lu", (gint64)stamp,
+                        (gint64)st.st_dev, (unsigned long)st.st_ino);
+        const char *last_failed = g_hash_table_lookup(failed, p);
+        if (last_failed && EQ(last_failed, version)) continue;
+        count++;
         int fd = g_open(p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
-        if (fd < 0) continue;
-        GStatBuf pinned;
-        if (fstat(fd, &pinned) || !S_ISREG(pinned.st_mode) || pinned.st_dev != st.st_dev ||
-            pinned.st_ino != st.st_ino || pinned.st_size != st.st_size) {
-            close(fd);
-            continue;
+        gboolean indexed = FALSE;
+        if (fd >= 0) {
+            GStatBuf pinned;
+            if (!fstat(fd, &pinned) && S_ISREG(pinned.st_mode) && pinned.st_dev == st.st_dev &&
+                pinned.st_ino == st.st_ino && pinned.st_size == st.st_size) {
+                S(t) = extract_text(fd);
+                close(fd);
+                fd = -1;
+                if (t && *t && !g_lstat(p, &pinned) && pinned.st_dev == st.st_dev &&
+                    pinned.st_ino == st.st_ino && pinned.st_size == st.st_size &&
+                    pinned.st_mtim.tv_sec == st.st_mtim.tv_sec && pinned.st_mtim.tv_nsec == st.st_mtim.tv_nsec) {
+                    S(body) = g_utf8_make_valid(t, -1);
+                    sqlite3_bind_text(insert, 1, p, -1, SQLITE_TRANSIENT);
+                    // SQLite integer reads retain the nanosecond prefix for older clients.
+                    sqlite3_bind_text(insert, 2, version, -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_text(insert, 3, body, -1, SQLITE_TRANSIENT);
+                    if (sqlite3_step(insert) != SQLITE_DONE)
+                        return 1;
+                    sqlite3_reset(insert);
+                    indexed = TRUE;
+                }
+            }
+            if (fd >= 0) close(fd);
         }
-        S(t) = extract_text(fd);
-        close(fd);
-        if (!t || !*t || g_lstat(p, &pinned) || pinned.st_dev != st.st_dev ||
-            pinned.st_ino != st.st_ino || pinned.st_size != st.st_size ||
-            pinned.st_mtim.tv_sec != st.st_mtim.tv_sec || pinned.st_mtim.tv_nsec != st.st_mtim.tv_nsec)
-            continue;
-        S(body) = g_utf8_make_valid(t, -1);
-        sqlite3_bind_text(insert, 1, p, -1, SQLITE_TRANSIENT);
-        // SQLite integer reads retain the nanosecond prefix for older clients.
-        S(version) = F("%" G_GINT64_FORMAT ":v2", (gint64)stamp);
-        sqlite3_bind_text(insert, 2, version, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(insert, 3, body, -1, SQLITE_TRANSIENT);
-        if (sqlite3_step(insert) != SQLITE_DONE)
-            return 1;
-        sqlite3_reset(insert);
+        if (indexed) {
+            sqlite3_bind_text(clear_failed, 1, p, -1, SQLITE_TRANSIENT);
+            sqlite3_step(clear_failed);
+            sqlite3_reset(clear_failed);
+            g_hash_table_remove(failed, p);
+        } else {
+            sqlite3_bind_text(mark_failed, 1, p, -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(mark_failed, 2, version, -1, SQLITE_TRANSIENT);
+            sqlite3_step(mark_failed);
+            sqlite3_reset(mark_failed);
+            g_hash_table_insert(failed, g_strdup(p), g_strdup(version));
+        }
       }
     }
     sqlite3_finalize(insert);
     sqlite3_finalize(del);
+    sqlite3_finalize(mark_failed);
+    sqlite3_finalize(clear_failed);
     int rc = sqlite3_exec(ix, "COMMIT", NULL, NULL, NULL);
     sqlite3_close(ix);
     return rc;

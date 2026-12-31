@@ -74,6 +74,8 @@ static gboolean valid_project(J *root) {
             !json_object_is_type(cells, json_type_object))
             return FALSE;
         if (field(p,"gridStep") && !ordinal(p,"gridStep",160)) return FALSE;
+        if ((field(p,"guideX") && !numeric(p,"guideX",0,2000)) ||
+            (field(p,"guideY") && !numeric(p,"guideY",0,2000))) return FALSE;
         if (field(p,"pageWidth") || field(p,"pageHeight") || field(p,"inset")) {
             if ((integer(root,"kind")!=DOCUMENT && integer(root,"kind")!=ART) ||
                 !ordinal(p,"pageWidth",1600) || integer(p,"pageWidth")<180 ||
