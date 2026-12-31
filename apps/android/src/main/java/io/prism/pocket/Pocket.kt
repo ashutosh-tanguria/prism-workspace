@@ -118,6 +118,27 @@ class Pocket:ComponentActivity(){
                 catch(e:Exception){status=e.message?.take(110)?:"Cannot access this file"}
             }
         }
+        val wireless = remember { Wireless(applicationContext) }
+        var paired by remember { mutableStateOf(wireless.code.isNotEmpty()) }
+        var syncing by remember { mutableStateOf(false) }
+        var library by remember { mutableStateOf(emptyList<File>()) }
+        var cycle by remember { mutableIntStateOf(0) }
+        val chooseSync = rememberLauncherForActivityResult(OpenDocumentTree()) { tree ->
+            if (tree!=null) runCatching { wireless.select(tree); cycle++ }.onFailure { status="Folder permission unavailable" }
+        }
+        LaunchedEffect(paired,cycle) {
+            if (paired) {
+                syncing=true
+                try {
+                    status = withContext(Dispatchers.IO) { runCatching { wireless.run() }.getOrElse { wireless.status } }
+                } finally {
+                    syncing=false
+                    if (wireless.code.isNotEmpty()) library=withContext(Dispatchers.IO) {
+                        wireless.library.walkTopDown().filter { it.isFile && !it.name.startsWith('.') }.toList()
+                    }
+                }
+            } else library=emptyList()
+        }
         var recent by remember { mutableStateOf(prefs.getString("recent.reader", null)) }
         var bundleFiles by remember { mutableStateOf(emptyList<Uri>()) }
         var bundleTree by remember { mutableStateOf<Uri?>(null) }
@@ -287,7 +308,7 @@ class Pocket:ComponentActivity(){
                     if (slides != null) Text("PPTX preview · simplified layouts", Modifier.padding(horizontal = 16.dp),
                         style = MaterialTheme.typography.labelSmall)
                     if (status.isNotEmpty()) Text(status, Modifier.padding(horizontal = 16.dp))
-                    ContinuousPdf(currentUri.toString(), pages, page,
+                    ContinuousPdf(currentUri.toString(), prefs, pages, page,
                         renderPage = { index -> slides?.render(index, 1100) ?: render(currentUri, index, 1100).first },
                         openPage = { index -> if (index != page) bitmap = null; page = index; pure = true },
                         rememberPage = { prefs.edit().putInt("reader.page.$currentUri", it).apply() },
@@ -355,6 +376,20 @@ class Pocket:ComponentActivity(){
                         items.filter{it.name.contains(search,true)}.forEach{f->TextButton(onClick={uri=Uri.fromFile(f);tab=1}){Text(f.name)}}
                     }
                     1->{
+                        if (library.isNotEmpty()) {
+                            Text("Paired library",style=MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(search,{search=it},label={Text("Find a synced file")})
+                            library.filter { it.name.contains(search,true) }.take(50).forEach { file ->
+                                TextButton(onClick={
+                                    val next=Uri.fromFile(file)
+                                    if (uri==next && pages>0) {
+                                        page=prefs.getInt("reader.page.$next",page).coerceIn(0,pages-1)
+                                        pure=true
+                                    }
+                                    uri=next
+                                }) { Text(file.relativeTo(wireless.library).path,maxLines=2,overflow=TextOverflow.Ellipsis) }
+                            }
+                        }
                         OutlinedButton(onClick={pick.launch(arrayOf("*/*"))}){Text("Choose file")}
                         val u=uri
                         if(u!=null){
@@ -380,6 +415,26 @@ class Pocket:ComponentActivity(){
                     2->{Notebook(prefs);Sketch(prefs)}
                     3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text(if (images.size == 1) "Export 1 page" else "Export ${images.size} pages")}}
                     4->{
+                        Surface(shape=RoundedCornerShape(22.dp),color=colors.primary.copy(alpha=.09f)) {
+                            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Text("Wireless library",style=MaterialTheme.typography.titleLarge)
+                                if (paired) {
+                                    Text(if (syncing) "Syncing…" else wireless.status)
+                                    Text("Files appear in Files. A selected phone folder is copied to Phone on desktop. Originals stay untouched. Sync can use mobile data.")
+                                    OutlinedButton(enabled=!syncing,onClick={chooseSync.launch(null)}) { Text("Select phone folder") }
+                                    Row {
+                                        Button(enabled=!syncing,onClick={cycle++}) { Text("Sync now") }
+                                        TextButton(enabled=!syncing,onClick={wireless.forget(); paired=false; status="Pairing removed"}) { Text("Forget") }
+                                    }
+                                } else {
+                                    Text("Choose Wireless in PRISM Sync on desktop. Scan or paste its private code below to sync automatically, including on mobile data.")
+                                    Button(enabled=invitation.startsWith("PS3|"),onClick={
+                                        runCatching { wireless.pair(invitation); invitation=""; paired=true }
+                                            .onFailure { status="Invalid library code" }
+                                    }) { Text("Trust desktop and sync") }
+                                }
+                            }
+                        }
                         var nearby by remember { mutableStateOf("") }
                         LaunchedEffect(Unit) {
                             withContext(Dispatchers.IO) {

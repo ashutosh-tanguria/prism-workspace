@@ -36,7 +36,7 @@ import org.json.JSONArray
 import java.security.MessageDigest
 import kotlin.math.roundToInt
 
-private data class Mark(val highlight: Boolean, val points: List<Offset>)
+internal data class Mark(val highlight: Boolean, val points: List<Offset>)
 
 // Keep markup local. Scope each layer to the grant, page and a small preview fingerprint.
 internal fun layerKey(source: String, page: Int, image: Bitmap): String {
@@ -51,7 +51,7 @@ internal fun layerKey(source: String, page: Int, image: Bitmap): String {
     return "marks." + digest.digest().joinToString("") { "%02x".format(it) }
 }
 
-private fun loadMarks(store: SharedPreferences, key: String): List<Mark> {
+internal fun loadMarks(store: SharedPreferences, key: String): List<Mark> {
     val rows = JSONArray(store.getString(key, "[]"))
     return List(rows.length()) { index ->
         val row = rows.getJSONArray(index)
@@ -60,6 +60,9 @@ private fun loadMarks(store: SharedPreferences, key: String): List<Mark> {
         })
     }
 }
+
+internal fun readerLayer(store: SharedPreferences, source: String, page: Int, image: Bitmap): String =
+    store.getString("identity.$source",null)?.let { "paired.$it.${page+1}" } ?: layerKey(source,page,image)
 
 private fun saveMarks(store: SharedPreferences, key: String, marks: List<Mark>) {
     if (marks.isEmpty()) {
@@ -90,7 +93,10 @@ internal fun PureReader(
     source: String, name: String, bitmap: Bitmap?, page: Int, pages: Int,
     store: SharedPreferences, turn: (Int) -> Unit, exit: () -> Unit
 ) {
-    val key = remember(source, bitmap, page) { bitmap?.let { layerKey(source, page, it) } }
+    val key = remember(source, bitmap, page) { bitmap?.let { readerLayer(store,source,page,it) } }
+    LaunchedEffect(key) {
+        if (key!=null) store.edit().putString("preview.$source.$page",key).apply()
+    }
     val marks = remember(key) { mutableStateListOf<Mark>().apply {
         if (key != null) addAll(loadMarks(store, key))
     } }
@@ -197,16 +203,19 @@ internal fun PureReader(
                         if (!draw) return@pointerInput
                         if (erase) {
                             detectTapGestures { tap ->
-                                val radius = 18.dp.toPx()
-                                val index = marks.indexOfLast { mark ->
-                                    mark.points.zipWithNext().any { (a, b) ->
+                                val radius = 12.dp.toPx() / transform.zoom + size.width * .002f
+                                var best = radius
+                                var index = -1
+                                marks.forEachIndexed { i,mark ->
+                                    mark.points.zipWithNext { a, b ->
                                         val ax = a.x * size.width
                                         val ay = a.y * size.height
                                         val dx = (b.x - a.x) * size.width
                                         val dy = (b.y - a.y) * size.height
                                         val t = (((tap.x-ax)*dx + (tap.y-ay)*dy) /
                                             (dx*dx + dy*dy).coerceAtLeast(.001f)).coerceIn(0f,1f)
-                                        (tap - Offset(ax+t*dx,ay+t*dy)).getDistance() <= radius
+                                        val distance = (tap - Offset(ax+t*dx,ay+t*dy)).getDistance()
+                                        if (distance <= best) { best = distance; index = i }
                                     }
                                 }
                                 if (index >= 0) {

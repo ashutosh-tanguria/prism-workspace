@@ -19,6 +19,7 @@ export SOURCE_DATE_EPOCH
 version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
 install -Dm755 "$binary_input" "$stage/usr/bin/prism"
 install -Dm755 scripts/prism-sync "$stage/usr/bin/prism-sync"
+install -Dm755 scripts/prism-wireless "$stage/usr/bin/prism-wireless"
 install -Dm644 packaging/io.prism.Sync.desktop "$stage/usr/share/applications/io.prism.Sync.desktop"
 scripts/icons
 for size in 16 24 32 48 64 128 256 512; do
@@ -41,7 +42,7 @@ Architecture: amd64
 Maintainer: PRISM contributors <prism@localhost.invalid>
 Installed-Size: $(du -sk "$stage/usr"|cut -f1)
 Depends: libpoppler-glib8t64, libgcc-s1, libgtk-4-1 (>= 4.14), libgtksourceview-5-0, libarchive13t64, libjson-c5, libsqlite3-0, libcairo2, libglib2.0-0t64, libssl3t64, libc6 (>= 2.42), libgdk-pixbuf-2.0-0, libpango-1.0-0, libpangocairo-1.0-0
-Recommends: poppler-utils, qpdf
+Recommends: poppler-utils, qpdf, python3 (>= 3.11), zenity, libqrencode4, openssl, python3-gi, gir1.2-gtk-4.0
 Suggests: adb, zenity, python3 (>= 3.11), libreoffice, bubblewrap, ffmpeg, tesseract-ocr
 Description: Native local file workspace and viewer (experimental)
  GTK desktop viewer, editor, canvas and conversion tools.

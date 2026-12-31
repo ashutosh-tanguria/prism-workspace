@@ -1,0 +1,345 @@
+#!/usr/bin/python3
+"""Single-library Pocket peer. TLS terminates here even through a TCP forward."""
+import fcntl
+import contextlib
+import ctypes as ct
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import socketserver
+import sqlite3
+import ssl
+import subprocess
+import sys
+import shutil
+import tempfile
+import threading
+import time
+
+HOME = Path(os.getenv('XDG_DATA_HOME', Path.home()/'.local/share'))/'prism'
+STATE = HOME/'wireless'
+PORT = 39471
+LIMIT = 2 << 30
+
+
+def check(ok):
+    if not ok:
+        raise ValueError('Invalid or stale sync request')
+
+
+def digest(p):
+    with p.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def safe(name):
+    parts = name.split('/')
+    return (len(parts) <= 24 and len(name.encode()) <= 2048 and
+            all(p and not p.startswith('.') and len(p.encode()) <= 255 and
+                not any(c in '\\:*?"<>|' or ord(c)<32 for c in p) for p in parts))
+
+
+def target(root, name):
+    check(safe(name))
+    p = root
+    for part in name.split('/'):
+        p = p/part
+        check(not p.is_symlink())
+    check(not p.exists() or p.is_file())
+    return p
+
+
+def manifest(root):
+    result = {}
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith('.')]
+        for name in files:
+            p = Path(folder)/name
+            key = p.relative_to(root).as_posix()
+            if safe(key) and not p.is_symlink() and p.is_file() and p.stat().st_size <= LIMIT:
+                result[key] = digest(p)
+                check(len(result) <= 8192)
+    return result
+
+
+def reading(path, request):
+    """Merge normalized freehand strokes without rewriting native shape metadata."""
+    check(path.suffix.lower() in ('.pdf','.pptx'))
+    st = path.stat()
+    key = f'reading:{int(st.st_mtime)}:{st.st_size}:{path}'
+    prefix = f'ink:{path}:{st.st_size}:{int(st.st_mtime)}:'
+    page = request['page']
+    check(type(page) is int and 0 <= page <= 100000)
+    with contextlib.closing(sqlite3.connect(f'{HOME.as_uri()}/workspace.sqlite?mode=rw', uri=True)) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        def write(k, v):
+            db.execute('INSERT OR REPLACE INTO state VALUES(?,?,unixepoch())', (k,str(v)))
+        row = db.execute('SELECT v FROM state WHERE k=?',(key,)).fetchone()
+        desktop = int(row[0]) if row else 0
+        if page and (not desktop or desktop == request['previous']):
+            if desktop != page:
+                write(key, page)
+            desktop = page
+        layers = {}
+        for k,v in db.execute('SELECT k,v FROM state WHERE k>=? AND k<?',(prefix,prefix+';')):
+            n = k[len(prefix):]
+            if n.isdigit():
+                layers[n] = json.loads(v)
+        out = {}
+        for n in layers.keys() | request['ink'].keys():
+            check(n.isdigit() and 1 <= int(n) <= 100000)
+            lines = layers.get(n, [])
+            before = len(lines)
+            marks = []
+            for line in lines:
+                tool = line[0].get('tool',1) if isinstance(line[0],dict) else (3 if line[0] else 1)
+                if tool in (1,2,3):
+                    marks.append([tool==3]+[max(0,min(10000,round(x*10000))) for x in line[1:]])
+            seen = {tuple(m) for m in marks}
+            for m in request['ink'].get(n,[]):
+                check(isinstance(m,list) and 3<=len(m)<=16385 and len(m)%2 and type(m[0]) is bool
+                      and all(type(x) is int and 0<=x<=10000 for x in m[1:]))
+                if tuple(m) not in seen:
+                    seen.add(tuple(m))
+                    marks.append(m)
+                    lines.append([{'tool':3 if m[0] else 1}]+[x/10000 for x in m[1:]])
+            if len(lines) > before:
+                write(prefix+n,json.dumps(lines,separators=(',',':')))
+            if marks:
+                out[n] = marks
+        return {'page':desktop,'ink':out}
+
+
+class Peer(socketserver.StreamRequestHandler):
+    def send(self, data):
+        self.wfile.write(json.dumps(data,separators=(',',':')).encode()+b'\n')
+
+    def read(self):
+        line = self.rfile.readline(4<<20)
+        check(line.endswith(b'\n'))
+        return json.loads(line)
+
+    def handle(self):
+        server = self.server
+        auth = self.read()
+        with server.lock:
+            trust = STATE/'peer'
+            token = auth['token']
+            client = auth['client']
+            check(re.fullmatch('[0-9a-f]{64}',client))
+            check(re.fullmatch('[0-9a-f]{64}',token))
+            if not trust.exists():
+                check(time.monotonic() < server.expiry and hmac.compare_digest(token,server.invite))
+                with trust.open('x') as f:
+                    f.write(client)
+            check(hmac.compare_digest(client,trust.read_text()))
+            root = server.root
+            self.send(manifest(root))
+            while True:
+                r = self.read()
+                check(trust.exists() and hmac.compare_digest(client,trust.read_text()))
+                if r['op']=='done':
+                    self.send(True)
+                    return
+                p = target(root,r['name'])
+                current = digest(p) if p.exists() else ''
+                check(current == r['base'])
+                if r['op']=='get':
+                    size = p.stat().st_size
+                    check(0<=r['offset']<=size<=LIMIT)
+                    self.send(size)
+                    with p.open('rb') as src:
+                        src.seek(r['offset'])
+                        left = size-r['offset']
+                        while left:
+                            chunk = src.read(min(left,65536))
+                            check(chunk)
+                            self.wfile.write(chunk)
+                            left -= len(chunk)
+                elif r['op']=='read':
+                    self.send(reading(p,r))
+                else:
+                    check(r['op']=='put' and re.fullmatch('[0-9a-f]{64}',r['hash']))
+                    size = r['size']
+                    check(0 <= size <= LIMIT)
+                    p.parent.mkdir(parents=True,exist_ok=True)
+                    part = p.with_name('.prism-'+r['hash'])
+                    check(not part.is_symlink())
+                    with part.open('ab') as dst:
+                        offset = dst.tell()
+                        check(offset<=size)
+                        self.send(offset)
+                        while offset<size:
+                            data = self.rfile.read(min(size-offset,65536))
+                            check(data)
+                            dst.write(data)
+                            offset+=len(data)
+                        dst.flush()
+                        os.fsync(dst.fileno())
+                    if digest(part)!=r['hash']:
+                        part.unlink()
+                        raise ValueError('Invalid file')
+                    check(target(root,r['name'])==p)
+                    if current:
+                        check(digest(p)==current)
+                        backup = p.parent/'.prism-history'
+                        check(not backup.is_symlink())
+                        backup.mkdir(exist_ok=True)
+                        shutil.copyfile(p,backup/secrets.token_hex(16))
+                        check(digest(p)==current)
+                        os.replace(part,p)
+                    else:
+                        os.link(part,p)
+                        part.unlink()
+                    self.send(True)
+
+
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+    lock = threading.Lock()
+    slots = threading.BoundedSemaphore(6)
+
+    def process_request(self, sock, addr):
+        if self.slots.acquire(False):
+            super().process_request(sock,addr)
+        else:
+            sock.close()
+
+    def process_request_thread(self,sock,addr):
+        try:
+            sock.settimeout(30)
+            with self.tls.wrap_socket(sock,server_side=True) as channel:
+                self.finish_request(channel,addr)
+        except (OSError,ValueError,KeyError,TypeError,sqlite3.Error):
+            pass
+        finally:
+            self.slots.release()
+
+
+def serve(root):
+    cert, key = STATE/'cert.pem', STATE/'key.pem'
+    if not cert.exists():
+        subprocess.run(['openssl','req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256',
+                        '-nodes','-days','3650','-subj','/CN=PRISM','-keyout',key,'-out',cert],check=True)
+    server = Server(('',PORT),Peer)
+    server.root = root
+    server.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    server.tls.load_cert_chain(cert,key)
+    server.pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+    server.invite = secrets.token_hex(32)
+    server.expiry = time.monotonic()+300
+    def discover():
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as udp:
+            udp.bind(('',PORT))
+            while True:
+                data,addr = udp.recvfrom(128)
+                if data == ('PRISM?'+server.pin[:16]).encode():
+                    udp.sendto(data,addr)
+    for fn in (discover,server.serve_forever):
+        threading.Thread(target=fn,daemon=True).start()
+    return server
+
+
+def qr(text, path):
+    class Code(ct.Structure):
+        _fields_ = [('version',ct.c_int),('width',ct.c_int),('data',ct.POINTER(ct.c_ubyte))]
+    lib = ct.CDLL('libqrencode.so.4')
+    encode = lib.QRcode_encodeString8bit
+    encode.restype = ct.POINTER(Code)
+    code = encode(text.encode(),0,0)
+    width = code.contents.width
+    scale = 6
+    size = (width+8)*scale
+    with path.open('wb') as f:
+        f.write(f'P5\n{size} {size}\n255\n'.encode())
+        for j in range(-4,width+4):
+            row = bytes(0 if 0<=i<width and 0<=j<width and code.contents.data[j*width+i]&1 else 255
+                        for i in range(-4,width+4) for _ in range(scale))
+            f.write(row*scale)
+    lib.QRcode_free(code)
+
+
+def dialog(*args):
+    return subprocess.check_output(['zenity','--title=PRISM Wireless',*args]).decode().strip()
+
+
+def pairing_window(code, image, trust):
+    import gi
+    gi.require_version('Gtk','4.0')
+    from gi.repository import Gtk, GLib, GdkPixbuf
+    loop = GLib.MainLoop()
+    window = Gtk.Window(title='PRISM Wireless')
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12)
+    for edge in ('top','bottom','start','end'):
+        getattr(box,'set_margin_'+edge)(20)
+    box.append(Gtk.Label(label='Scan in Pocket → Connect within five minutes'))
+    box.append(Gtk.Picture.new_for_pixbuf(GdkPixbuf.Pixbuf.new_from_file(str(image))))
+    copy = Gtk.Button(label='Copy private pairing code')
+    copy.connect('clicked',lambda *_: window.get_clipboard().set(code))
+    box.append(copy)
+    window.set_child(box)
+    window.connect('close-request',lambda *_: loop.quit())
+    def poll():
+        if trust.exists() or time.monotonic()>=deadline:
+            loop.quit()
+            return False
+        return True
+    deadline = time.monotonic()+300
+    GLib.timeout_add(500,poll)
+    window.present()
+    loop.run()
+    window.destroy()
+
+
+def main():
+    os.umask(0o077)
+    STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    lock = (STATE/'lock').open('a')
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    config = STATE/'library'
+    trust = STATE/'peer'
+    if config.exists():
+        choice = dialog('--list','--column=Wireless library', 'Start sync','Forget pairing')
+        if choice=='Forget pairing':
+            trust.unlink(missing_ok=True)
+            config.unlink()
+            for name in ('key.pem','cert.pem'):
+                (STATE/name).unlink(missing_ok=True)
+            return
+        root,relay = json.loads(config.read_text())
+        root = Path(root)
+    else:
+        root = Path(dialog('--file-selection','--directory')).resolve()
+        check(root!=Path.home() and not STATE.is_relative_to(root))
+        relay = dialog('--entry','--text=Optional encrypted TCP forward (host:port). Leave blank for direct only.')
+        check(not relay or re.fullmatch(r'[a-zA-Z0-9.-]+:[0-9]{1,5}',relay))
+        dialog('--question','--no-markup','--text=Allow Pocket to read and write visible files and reading layers in '+str(root)+'?')
+        config.write_text(json.dumps([str(root),relay]))
+    check(root.is_dir())
+    server = serve(root)
+    with tempfile.TemporaryDirectory() as tmp:
+        if not trust.exists():
+            host = next((ip for ip in subprocess.check_output(['hostname','-I']).decode().split() if ':' not in ip),'127.0.0.1')
+            code = '|'.join(['PS3',host,server.pin,server.invite,relay])
+            image = Path(tmp)/'pair.pgm'
+            qr(code,image)
+            pairing_window(code,image,trust)
+            if not trust.exists():
+                return
+        dialog('--info','--no-markup','--text=Wireless sync active for '+str(root)+'\nClose to disconnect. Restart PRISM Sync to revoke trust.')
+
+
+if __name__=='__main__':
+    try:
+        main()
+    except subprocess.CalledProcessError:
+        sys.exit(1)
+    except Exception as error:
+        dialog('--error','--no-markup','--text='+str(error))

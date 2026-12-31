@@ -26,7 +26,7 @@ internal fun ContentResolver.identity(uri: Uri): String {
 }
 
 internal fun readingPacket(store: SharedPreferences, uri: Uri, hash: String, page: Int, image: Bitmap): ByteArray {
-    val marks = JSONArray(store.getString(layerKey(uri.toString(), page, image), "[]"))
+    val marks = JSONArray(store.getString(readerLayer(store,uri.toString(), page, image), "[]"))
     return JSONObject().put("version",1).put("sha256",hash).put("page",page+1)
         .put("marks",marks).toString().toByteArray()
 }
@@ -41,15 +41,8 @@ internal fun restorePacket(store: SharedPreferences, uri: Uri, hash: String, fol
     val index = doc.getInt("page") - 1
     require(index in 0 until pages)
     val marks = doc.getJSONArray("marks")
-    var points = 0
-    repeat(marks.length()) { i ->
-        val line = marks.getJSONArray(i)
-        require(line.length() >= 3 && line.length()%2==1 && line.get(0) is Boolean)
-        points += line.length()/2
-        require(points<=8192)
-        for (k in 1 until line.length()) require(line.get(k) is Int && line.getInt(k) in 0..10000)
-    }
-    val key = layerKey(uri.toString(),index,render(index))
+    validateMarks(marks,8192)
+    val key = readerLayer(store,uri.toString(),index,render(index))
     val conflict = marks.length()>0 && store.contains(key)
     val edit = store.edit().putInt("reader.page.$uri", index)
     if (!conflict && marks.length()>0) edit.putString(key,marks.toString())
@@ -107,5 +100,16 @@ internal fun ContentResolver.bundle(target: File, files: List<Uri>, tree: Uri?) 
             }
         }
         require(count>0)
+    }
+}
+
+internal fun validateMarks(marks: JSONArray, limit: Int) {
+    var points = 0
+    repeat(marks.length()) { i ->
+        val line = marks.getJSONArray(i)
+        require(line.length() >= 3 && line.length()%2==1 && line.get(0) is Boolean)
+        points += line.length()/2
+        require(points<=limit)
+        for (k in 1 until line.length()) require(line.get(k) is Int && line.getInt(k) in 0..10000)
     }
 }

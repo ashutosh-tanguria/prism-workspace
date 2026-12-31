@@ -1,0 +1,302 @@
+package io.prism.pocket
+
+import android.app.job.*
+import android.content.*
+import android.net.Uri
+import android.provider.DocumentsContract as Docs
+import java.io.*
+import java.net.*
+import java.security.MessageDigest
+import java.security.cert.X509Certificate
+import javax.net.ssl.*
+import org.json.*
+import kotlinx.coroutines.*
+
+private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+private fun File.sha(): String {
+    val hash = MessageDigest.getInstance("SHA-256")
+    inputStream().use { input ->
+        val buf = ByteArray(65536)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            hash.update(buf,0,n)
+        }
+    }
+    return hash.digest().hex()
+}
+
+private fun validPath(name: String): Boolean {
+    val parts = name.split('/')
+    return parts.size <= 24 && name.toByteArray().size <= 2048 && parts.all { part ->
+        part.isNotEmpty() && !part.startsWith('.') && part.toByteArray().size <= 255 &&
+            part.none { it.isISOControl() || it in "\\:*?\"<>|" }
+    }
+}
+
+private fun discover(pin: String): String? = runCatching {
+    DatagramSocket().use { udp ->
+        udp.broadcast = true
+        udp.soTimeout = 800
+        val query = ("PRISM?"+pin.take(16)).toByteArray()
+        udp.send(DatagramPacket(query,query.size,InetAddress.getByName("255.255.255.255"),39471))
+        val reply = DatagramPacket(ByteArray(128),128)
+        udp.receive(reply)
+        require(query.contentEquals(reply.data.copyOf(reply.length)))
+        reply.address.hostAddress
+    }
+}.getOrNull()
+
+// The invitation binds the exact leaf certificate before any credential is sent.
+private fun connect(address: String, pin: String): SSLSocket {
+    val trust = object : X509TrustManager {
+        override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+        override fun checkClientTrusted(chain: Array<X509Certificate>, auth: String) = error("Client only")
+        override fun checkServerTrusted(chain: Array<X509Certificate>, auth: String) {
+            val leaf = chain.first()
+            leaf.checkValidity()
+            if (MessageDigest.getInstance("SHA-256").digest(leaf.encoded).hex()!=pin)
+                throw java.security.cert.CertificateException("Untrusted desktop")
+        }
+    }
+    val tls = SSLContext.getInstance("TLS").apply { init(null,arrayOf<TrustManager>(trust),null) }
+    val socket = tls.socketFactory.createSocket() as SSLSocket
+    try {
+        socket.soTimeout = 60000
+        socket.connect(InetSocketAddress(address.substringBefore(':'),address.substringAfter(':',"39471").toInt()),4000)
+        socket.startHandshake()
+        return socket
+    } catch (e: Exception) {
+        socket.close()
+        throw e
+    }
+}
+
+private class Channel(socket: SSLSocket) {
+    val input = socket.inputStream.buffered()
+    val output = socket.outputStream.buffered()
+    fun send(obj: JSONObject) {
+        output.write((obj.toString()+"\n").toByteArray())
+        output.flush()
+    }
+    fun line(): String {
+        val bytes = ByteArrayOutputStream()
+        while (bytes.size() < 4194304) {
+            val b = input.read()
+            if (b < 0) throw EOFException("Peer disconnected")
+            if (b==10) return bytes.toString("UTF-8")
+            bytes.write(b)
+        }
+        error("Library response too large")
+    }
+    fun upload(request: JSONObject, file: File, hash: String) {
+        send(request.put("op","put").put("hash",hash).put("size",file.length()))
+        val offset = line().toLong()
+        require(offset in 0..file.length())
+        file.inputStream().use { it.channel.position(offset); it.copyTo(output,65536) }
+        output.flush()
+        check(line()=="true")
+    }
+    fun download(request: JSONObject, file: File, hash: String, local: String) {
+        file.parentFile!!.mkdirs()
+        val part = File(file.parentFile,".part-$hash")
+        val offset = part.length()
+        send(request.put("op","get").put("offset",offset))
+        var remaining = line().toLong().also { require(it in offset..(2L shl 30)) } - offset
+        part.outputStreamAppend().use { out ->
+            val buf = ByteArray(65536)
+            while (remaining>0) {
+                val n = input.read(buf,0,minOf(remaining,buf.size.toLong()).toInt())
+                if (n<0) throw EOFException()
+                out.write(buf,0,n)
+                remaining-=n
+            }
+            out.fd.sync()
+        }
+        if (part.sha()!=hash) { part.delete(); error("Transfer interrupted. Retry to restart.") }
+        check(if (local.isEmpty()) !file.exists() else file.sha()==local)
+        check(part.renameTo(file))
+    }
+    private fun File.outputStreamAppend() = FileOutputStream(this,true)
+}
+
+internal class Wireless(private val context: Context) {
+    private val prefs = context.getSharedPreferences("local",0)
+    private val config = context.getSharedPreferences("wireless",0)
+    val code get() = config.getString("peer","").orEmpty()
+    val library get() = File(context.filesDir,"Libraries/"+code.split('|').getOrNull(2).orEmpty())
+    val status get() = config.getString("status","Waiting for desktop").orEmpty()
+    private val scheduler get() = context.getSystemService(JobScheduler::class.java)
+
+    fun pair(value: String) {
+        val parts = value.trim().split('|')
+        require(parts.size==5 && parts[0]=="PS3" && parts.slice(2..3).all { it.matches(Regex("[a-f0-9]{64}")) })
+        require(parts[1].isNotBlank() && value.length<=300)
+        check(code.isEmpty())
+        val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        check(config.edit().putString("peer",value.trim()).putString("client",key.hex()).commit())
+        scheduler.schedule(JobInfo.Builder(39471,ComponentName(context,WirelessJob::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000L).build())
+    }
+
+    fun forget() {
+        scheduler.cancel(39471)
+        config.edit().clear().apply()
+    }
+
+    fun select(tree: Uri) {
+        context.contentResolver.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        config.edit().putString("tree",tree.toString()).apply()
+    }
+
+    // Import a read-only SAF tree. Never modify the provider or follow a remote URI.
+    private fun collect(tree: Uri, root: File) {
+        val cr = context.contentResolver
+        var count = 0
+        fun walk(id: String, prefix: String, depth: Int) {
+            require(depth<=22)
+            val children = Docs.buildChildDocumentsUriUsingTree(tree,id)
+            requireNotNull(cr.query(children,arrayOf("document_id","_display_name","mime_type","last_modified","_size"),null,null,null)).use { c ->
+                while(c.moveToNext()) {
+                    require(++count<=8192)
+                    val child = c.getString(0)
+                    val name = c.getString(1) ?: continue
+                    val path = prefix+name
+                    if ('/' in name || !validPath(path)) continue
+                    if (c.getString(2)==Docs.Document.MIME_TYPE_DIR) { walk(child,"$path/",depth+1); continue }
+                    val file = File(root,path)
+                    val stamp = "$tree/$child/${c.getLong(3)}/${c.getLong(4)}"
+                    if (c.getLong(3)>0 && config.getString("source:$path",null)==stamp && file.exists()) continue
+                    file.parentFile!!.mkdirs()
+                    val temp = File.createTempFile(".import",null,file.parentFile)
+                    try {
+                        requireNotNull(cr.openInputStream(Docs.buildDocumentUriUsingTree(tree,child))).use { src ->
+                            temp.outputStream().use { dst ->
+                                val buf = ByteArray(65536)
+                                var total = 0L
+                                while(true) {
+                                    val n = src.read(buf)
+                                    if (n<0) break
+                                    total+=n
+                                    require(total<=(2L shl 30))
+                                    dst.write(buf,0,n)
+                                }
+                            }
+                        }
+                        val hash = temp.sha()
+                        if (hash!=config.getString("import:$path",null) || !file.exists()) {
+                            if (file.exists() && file.sha()!=config.getString("import:$path",null) && file.sha()!=hash)
+                                preserve(file,file.sha())
+                            check(temp.renameTo(file))
+                        }
+                        config.edit().putString("source:$path",stamp).putString("import:$path",hash).apply()
+                    } finally { temp.delete() }
+                }
+            }
+        }
+        walk(Docs.getTreeDocumentId(tree),"Phone/",0)
+    }
+
+    private fun preserve(file: File, hash: String) {
+        val copy = File(file.parentFile,"Pocket-$hash"+file.extension.take(12).let { if (it.isEmpty()) "" else ".$it" })
+        if (!copy.exists()) file.copyTo(copy)
+        check(copy.sha()==hash)
+    }
+
+    private fun reading(channel: Channel, request: JSONObject, file: File, hash: String) {
+        val uri = Uri.fromFile(file)
+        val pageKey = "reader.page.$uri"
+        val prefix = "paired.$hash."
+        val ink = JSONObject()
+        val snapshot = prefs.all
+        for ((key,value) in snapshot) if (key.startsWith(prefix) && value is String)
+            ink.put(key.removePrefix(prefix),JSONArray(value))
+        val page = prefs.getInt(pageKey,-1)+1
+        channel.send(request.put("op","read").put("page",page).put("previous",config.getInt("page:$hash",0)).put("ink",ink))
+        val result = JSONObject(channel.line())
+        val next = result.getInt("page")
+        val edit = prefs.edit().putString("identity.$uri",hash)
+        if (next in 1..100000 && prefs.getInt(pageKey,-1)+1==page) edit.putInt(pageKey,next-1)
+        val layers = result.getJSONObject("ink")
+        for (n in layers.keys()) {
+            require(n.toInt() in 1..100000)
+            val marks = layers.getJSONArray(n)
+            validateMarks(marks, 250000)
+            if (prefs.all[prefix+n]==snapshot[prefix+n]) edit.putString(prefix+n,marks.toString())
+        }
+        check(edit.commit())
+        config.edit().putInt("page:$hash",next).apply()
+    }
+
+    fun run(): String = synchronized(lock) {
+        val session = code
+        if (session.isEmpty()) return "No paired library"
+        val (_,host,pin,token,relay) = session.split('|')
+        val root = library.apply { mkdirs() }
+        try {
+            config.getString("tree",null)?.let { collect(Uri.parse(it),root) }
+            val addresses = sequence { yield(host); yield(discover(pin)); yield(relay) }.filterNotNull().filter { it.isNotBlank() }.distinct()
+            val (address,socket) = addresses.mapNotNull { addr -> runCatching { addr to connect(addr,pin) }.getOrNull() }
+                .firstOrNull() ?: error("Offline · retry scheduled")
+            socket.use {
+                check(code==session)
+                val peer = Channel(socket)
+                peer.send(JSONObject().put("token",token).put("client",config.getString("client",null)))
+                val remote = JSONObject(peer.line())
+                val names = remote.keys().asSequence().toMutableSet()
+                root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.filter(::validPath).forEach { names.add(it) }
+                require(names.size<=8192)
+                var changed = 0
+                for (name in names) {
+                    check(code==session && validPath(name))
+                    val file = File(root,name)
+                    val local = if (file.exists()) file.sha() else ""
+                    val other = remote.optString(name,"")
+                    require(other.isEmpty() || other.matches(Regex("[0-9a-f]{64}")))
+                    val base = config.getString("base:$name",null)
+                    val request = JSONObject().put("name",name).put("base",other)
+                    val hash = when {
+                        local==other -> local
+                        other.isEmpty() || (base==other && local.isNotEmpty()) -> {
+                            peer.upload(request,file,local)
+                            changed++
+                            local
+                        }
+                        else -> {
+                            if (local.isNotEmpty() && local!=base) preserve(file,local)
+                            peer.download(request,file,other,local)
+                            changed++
+                            other
+                        }
+                    }
+                    config.edit().putString("base:$name",hash).apply()
+                    if (file.extension.lowercase() in setOf("pdf","pptx"))
+                        reading(peer,request.put("base",hash),file,hash)
+                }
+                peer.send(JSONObject().put("op","done"))
+                check(peer.line()=="true")
+                val route = if (address==relay) "Forward" else "Direct"
+                "$route · $changed transferred · ${names.size} files"
+            }.also { config.edit().putString("status",it).apply() }
+        } catch (e: Exception) {
+            config.edit().putString("status",e.message?.take(96) ?: "Disconnected · retry scheduled").apply()
+            throw e
+        }
+    }
+    companion object { private val lock = Any() }
+}
+
+class WirelessJob: JobService() {
+    private var job: Job? = null
+    override fun onStartJob(params: JobParameters): Boolean {
+        job = CoroutineScope(Dispatchers.IO).launch {
+            val retry = runCatching { Wireless(applicationContext).run() }.isFailure
+            if (isActive) jobFinished(params,retry)
+        }
+        return true
+    }
+    override fun onStopJob(params: JobParameters): Boolean {
+        job?.cancel()
+        return true
+    }
+}

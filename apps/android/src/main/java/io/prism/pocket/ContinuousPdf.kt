@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun ContinuousPdf(
-    source: String, pages: Int, initialPage: Int,
+    source: String, store: android.content.SharedPreferences, pages: Int, initialPage: Int,
     renderPage: (Int) -> Bitmap, openPage: (Int) -> Unit, rememberPage: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -81,10 +81,17 @@ internal fun ContinuousPdf(
                             failed = true
                         }
                     }
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                         Column(Modifier.fillMaxWidth()) {
                             val image = bitmap
-                            if (image != null) ZoomPage(image, page)
+                            if (image != null) {
+                                val marks = remember(source,page) {
+                                    val layer = store.getString("identity.$source",null)?.let { "paired.$it.${page+1}" }
+                                        ?: store.getString("preview.$source.$page",null)
+                                    layer?.let { loadMarks(store,it) }.orEmpty()
+                                }
+                                ZoomPage(image, page, marks)
+                            }
                             else Box(Modifier.fillMaxWidth().aspectRatio(.707f).background(MaterialTheme.colorScheme.surface),
                                 contentAlignment = Alignment.Center) {
                                 if (failed) TextButton(onClick = { retry++ }) { Text("Retry page ${page + 1}") }

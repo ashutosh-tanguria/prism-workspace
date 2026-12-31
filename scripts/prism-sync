@@ -119,6 +119,8 @@ def sync(source):
 
 
 def main():
+    if len(sys.argv)==1 and run("zenity","--list","--title=PRISM Sync","--column=Connection","Wireless","USB").strip()==b"Wireless":
+        os.execv(str(Path(__file__).with_name("prism-wireless")),["prism-wireless"])
     devices = [line.split()[0].decode() for line in run('adb','devices').splitlines()[1:]
                if line.split()[1:2] == [b'device']]
     if len(devices)!=1:
