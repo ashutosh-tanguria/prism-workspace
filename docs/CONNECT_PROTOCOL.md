@@ -7,3 +7,9 @@ After host sends ASCII Y, sender writes unsigned 64-bit big-endian length, unsig
 A copied invitation is a bearer credential. Confirm both displays. Closing the host panel terminates the worker. Forced termination can leave a hidden partial or temporary QR until cleanup. No independent security audit.
 
 Use a basename of 1–255 UTF-8 bytes. Reject leading dots, control characters and either path separator. An absolute path is never a resource identity. Incompatible framing requires a distinct version.
+
+## Provider contract
+
+The portable Rust Transport interface receives an explicit wire protocol, role and direction. Only an approved duplex stream reaches the PR1 transfer engine. The provider owns discovery, identity, trust, credentials, channel security and pairing UI. The engine owns file access, progress, validation and publication. Local destinations never enter the provider interface. The built-in LanTls provider remains the only runtime provider.
+
+A future Nexus-ARK provider must explicitly support SingleFileV1 or reject the request. Never silently downgrade to PR1. Durable identity, revocation, resumable batches, workspace conflict handling and handoff require separately negotiated capabilities. A PR1 invitation grants no persistent trust or sync scope. PRISM has no ARK runtime dependency.

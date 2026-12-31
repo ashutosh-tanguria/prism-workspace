@@ -1,5 +1,10 @@
 # PRISM — Engineering Progress
 
+## Daily driver · 2026-12-31
+
+Current priorities supersede the old sequence. P0 PDF and academic presentations, desktop polish, Android and trusted continuity. P1 Spaces, files and search. P2 advanced authoring and spreadsheet compatibility retained. Keep sandboxed Office fallback until native fidelity gates pass.
+7897d9e Pocket recovery installed with certificate and APK match. bcb7034 native slide timing and interruption verified in GTK. Connect now injects approved channels through src/transport.rs. Cargo tests checked truncated and corrupt streams, duplicate preservation and receipt. Optimized local 32 MiB transfers passed in both directions including pin mismatch, replay and approval disconnect checks. PR1 remains single-file LAN only. Next address continuous PDF selection and scroll latency.
+
 ## Active · 2026-12-31 · resumed from 118a263
 
 STOP revoked. Origin main already contained 118a263. Continuous annotation history now uses bounded page and file-version keys, rolls back cancelled gestures and clears stale surfaces during single-page loading. Ubuntu GTK on Xvfb reopened the prior two strokes, edited both columns, undid page 1 independently after page 2, cancelled a drag, zoomed and scrolled to page 3, then drew and undid/redid in single-page mode. SQLite counts checked after edits. tests/ink_history.c passed. Weighted implementation 3.57%, verification 3.22%. Reader commit 8df325e. ADB reconnected. Board view, slide motion and sheet range C checks passed. Native shared XLSX formula expansion passed tests/typed_sheets.py with openpyxl and PATH disabled for PRISM. Origin main confirmed push through 5acd61a. Calendar styles now preserve 1900 and 1904 serials and format selected cells. Both calendars passed independent two-sheet reopen, mixed epochs rejected. C checks covered leap boundaries and format switching. Next integrate motion and recovery builds. No public release.

@@ -1,4 +1,5 @@
 //! Portable PRISM formats and wire rules. No dependency on the native shell.
+pub mod transport;
 use serde_json::Value;
 use std::{
     fs::{self, File},

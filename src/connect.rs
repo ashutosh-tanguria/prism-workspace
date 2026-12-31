@@ -9,6 +9,7 @@ use openssl::{
     ssl::*,
     x509::{X509, X509Name},
 };
+use prism::transport::{Direction, Protocol, Role, Transport};
 use qrcodegen::{QrCode, QrCodeEcc};
 use std::{
     io::{self, Read},
@@ -64,7 +65,8 @@ fn stream(ctx: &SslContext, t: TcpStream, host: bool) -> Result<SslStream<TcpStr
     }
     Ok(s)
 }
-fn transfer(mut s: SslStream<TcpStream>, send: bool, path: &Path) -> Result<()> {
+fn transfer(mut s: impl Read + Write, send: bool, path: &Path) -> Result<()> {
+    #[cfg(not(test))]
     platform::deadline(7200);
     let mut hash = Sha256::new();
     let mut buf = [0u8; 65536];
@@ -105,7 +107,7 @@ fn transfer(mut s: SslStream<TcpStream>, send: bool, path: &Path) -> Result<()> 
     let mut count = 0;
     let mut last = Instant::now();
     while count < size {
-        let b = &mut buf[..65536.min((size - count) as usize)];
+        let b = &mut buf[..(size - count).min(65536) as usize];
         if let Some(f) = &mut input {
             f.read_exact(b)?;
             s.write_all(b)?;
@@ -144,107 +146,181 @@ fn transfer(mut s: SslStream<TcpStream>, send: bool, path: &Path) -> Result<()> 
     Ok(())
 }
 pub fn start(a: &[String]) -> Result<()> {
-    platform::deadline(120);
-    let host = a[0] == "host";
-    let send = a[1] == "send";
-    let path = Path::new(&a[2]);
-    let (ctx, pin) = tls(host)?;
-    let s = if host {
-        let bind: IpAddr = a[3].parse()?;
-        if !local(bind) {
-            return Err("Choose a private IPv4 address".into());
-        }
-        let l = TcpListener::bind((bind, 0))?;
-        let mut random = [0u8; 24];
-        rand_bytes(&mut random)?;
-        let token = hex(&random);
-        let code = format!(
-            "PR1|{}|{pin}|{token}|{}",
-            l.local_addr()?,
-            if send { "S" } else { "R" }
-        );
-        if let Some(file) = a.get(4) {
-            let qr = QrCode::encode_text(&code, QrCodeEcc::Medium).map_err(|_| "QR too long")?;
-            let mut f = File::create_new(file)?;
-            let w = (qr.size() + 8) * 4;
-            writeln!(f, "P5\n{w} {w}\n255")?;
-            let mut data = Vec::new();
-            for y in 0..w {
-                for x in 0..w {
-                    data.push(if qr.get_module(x / 4 - 4, y / 4 - 4) {
-                        0
-                    } else {
-                        255
-                    })
-                }
-            }
-            f.write_all(&data)?;
-        }
-        println!("Invite {code}");
-        let mut peer = None;
-        for _ in 0..6 {
-            let (t, addr) = l.accept()?;
-            if !local(addr.ip()) {
-                continue;
-            }
-            if let Ok(mut c) = stream(&ctx, t, true) {
-                let mut secret = [0; 48];
-                if c.read_exact(&mut secret).is_ok()
-                    && openssl::memcmp::eq(&secret, token.as_bytes())
-                {
-                    peer = Some(c);
-                    break;
-                }
-            }
-        }
-        let mut s = peer.ok_or("Too many attempts")?;
-        let mut rnd = [0; 4];
-        rand_bytes(&mut rnd)?;
-        s.write_all(&rnd)?;
-        println!("Approve {:06}", u32::from_be_bytes(rnd) % 1000000);
-        platform::wait_for_input(s.get_ref())?;
-        if line()? != "yes" {
-            return Err("Declined".into());
-        }
-        s.write_all(b"Y")?;
-        s
-    } else {
-        let code = line()?;
-        let p: Vec<_> = code.split('|').collect();
-        if p.len() != 5
-            || p[0] != "PR1"
-            || p[3].len() != 48
-            || p[4] != (if send { "R" } else { "S" })
-        {
-            return Err("Invitation or direction mismatch".into());
-        }
-        let addr: SocketAddr = p[1].parse()?;
-        if !local(addr.ip()) {
-            return Err("LAN only".into());
-        }
-        let mut s = stream(
-            &ctx,
-            TcpStream::connect_timeout(&addr, Duration::from_secs(8))?,
-            false,
-        )?;
-        let cert = s.ssl().peer_certificate().ok_or("No certificate")?;
-        if hex(&cert.digest(MessageDigest::sha256())?) != p[2] {
-            return Err("Peer certificate mismatch".into());
-        }
-        s.write_all(p[3].as_bytes())?;
-        let mut rnd = [0; 4];
-        s.read_exact(&mut rnd)?;
-        println!("Compare {:06}", u32::from_be_bytes(rnd) % 1000000);
-        s.get_ref()
-            .set_read_timeout(Some(Duration::from_secs(120)))?;
-        let mut ok = [0];
-        s.read_exact(&mut ok)?;
-        if ok != *b"Y" {
-            return Err("Declined".into());
-        }
-        s
+    let role = match a.first().map(String::as_str) {
+        Some("host") if matches!(a.len(), 4 | 5) => Role::Host {
+            bind: a[3].parse()?,
+            qr: a.get(4).map(Path::new),
+        },
+        Some("join") if a.len() == 3 => Role::Join,
+        _ => return Err("Invalid Connect role or arguments".into()),
     };
-    s.get_ref()
-        .set_read_timeout(Some(Duration::from_secs(30)))?;
-    transfer(s, send, path)
+    let direction = match a[1].as_str() {
+        "send" => Direction::Send,
+        "receive" => Direction::Receive,
+        _ => return Err("Invalid transfer direction".into()),
+    };
+    run(&LanTls, role, direction, Path::new(&a[2]))
+}
+
+fn run(provider: &impl Transport, role: Role<'_>, direction: Direction, path: &Path) -> Result<()> {
+    let channel = provider.approve(Protocol::SingleFileV1, role, direction)?;
+    transfer(channel, direction == Direction::Send, path)
+}
+
+struct LanTls;
+impl Transport for LanTls {
+    type Channel = SslStream<TcpStream>;
+    fn approve(
+        &self,
+        Protocol::SingleFileV1: Protocol,
+        role: Role<'_>,
+        direction: Direction,
+    ) -> Result<Self::Channel> {
+        platform::deadline(120);
+        let send = direction == Direction::Send;
+        let (ctx, pin) = tls(matches!(role, Role::Host { .. }))?;
+        let s = if let Role::Host { bind, qr } = role {
+            if !local(bind) {
+                return Err("Choose a private IPv4 address".into());
+            }
+            let l = TcpListener::bind((bind, 0))?;
+            let mut random = [0u8; 24];
+            rand_bytes(&mut random)?;
+            let token = hex(&random);
+            let code = format!(
+                "PR1|{}|{pin}|{token}|{}",
+                l.local_addr()?,
+                if send { "S" } else { "R" }
+            );
+            if let Some(file) = qr {
+                let qr =
+                    QrCode::encode_text(&code, QrCodeEcc::Medium).map_err(|_| "QR too long")?;
+                let mut f = File::create_new(file)?;
+                let w = (qr.size() + 8) * 4;
+                writeln!(f, "P5\n{w} {w}\n255")?;
+                let mut data = Vec::new();
+                for y in 0..w {
+                    for x in 0..w {
+                        data.push(if qr.get_module(x / 4 - 4, y / 4 - 4) {
+                            0
+                        } else {
+                            255
+                        })
+                    }
+                }
+                f.write_all(&data)?;
+            }
+            println!("Invite {code}");
+            let mut peer = None;
+            for _ in 0..6 {
+                let (t, addr) = l.accept()?;
+                if !local(addr.ip()) {
+                    continue;
+                }
+                if let Ok(mut c) = stream(&ctx, t, true) {
+                    let mut secret = [0; 48];
+                    if c.read_exact(&mut secret).is_ok()
+                        && openssl::memcmp::eq(&secret, token.as_bytes())
+                    {
+                        peer = Some(c);
+                        break;
+                    }
+                }
+            }
+            let mut s = peer.ok_or("Too many attempts")?;
+            let mut rnd = [0; 4];
+            rand_bytes(&mut rnd)?;
+            s.write_all(&rnd)?;
+            println!("Approve {:06}", u32::from_be_bytes(rnd) % 1000000);
+            platform::wait_for_input(s.get_ref())?;
+            if line()? != "yes" {
+                return Err("Declined".into());
+            }
+            s.write_all(b"Y")?;
+            s
+        } else {
+            let code = line()?;
+            let p: Vec<_> = code.split('|').collect();
+            if p.len() != 5
+                || p[0] != "PR1"
+                || p[3].len() != 48
+                || p[4] != (if send { "R" } else { "S" })
+            {
+                return Err("Invitation or direction mismatch".into());
+            }
+            let addr: SocketAddr = p[1].parse()?;
+            if !local(addr.ip()) {
+                return Err("LAN only".into());
+            }
+            let mut s = stream(
+                &ctx,
+                TcpStream::connect_timeout(&addr, Duration::from_secs(8))?,
+                false,
+            )?;
+            let cert = s.ssl().peer_certificate().ok_or("No certificate")?;
+            if hex(&cert.digest(MessageDigest::sha256())?) != p[2] {
+                return Err("Peer certificate mismatch".into());
+            }
+            s.write_all(p[3].as_bytes())?;
+            let mut rnd = [0; 4];
+            s.read_exact(&mut rnd)?;
+            println!("Compare {:06}", u32::from_be_bytes(rnd) % 1000000);
+            s.get_ref()
+                .set_read_timeout(Some(Duration::from_secs(120)))?;
+            let mut ok = [0];
+            s.read_exact(&mut ok)?;
+            if ok != *b"Y" {
+                return Err("Declined".into());
+            }
+            s
+        };
+        s.get_ref()
+            .set_read_timeout(Some(Duration::from_secs(30)))?;
+        Ok(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    struct Replay(Vec<u8>);
+    impl Transport for Replay {
+        type Channel = Cursor<Vec<u8>>;
+        fn approve(
+            &self,
+            protocol: Protocol,
+            role: Role<'_>,
+            direction: Direction,
+        ) -> Result<Self::Channel> {
+            assert_eq!(
+                (protocol, role, direction),
+                (Protocol::SingleFileV1, Role::Join, Direction::Receive)
+            );
+            Ok(Cursor::new(self.0.clone()))
+        }
+    }
+
+    #[test]
+    fn receive_publication_requires_complete_verified_unique_file() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dest = root.path().join("data");
+        let mut frame = 3u64.to_be_bytes().to_vec();
+        frame.extend_from_slice(b"\x04dataabc");
+        let receive = |bytes| run(&Replay(bytes), Role::Join, Direction::Receive, root.path());
+        assert!(receive(frame.clone()).is_err());
+        let mut broken = frame.clone();
+        broken.extend_from_slice(&[0; 32]);
+        assert!(receive(broken).is_err());
+        assert_eq!(root.path().read_dir()?.count(), 0);
+        frame.extend_from_slice(&openssl::sha::sha256(b"abc"));
+        receive(frame.clone())?;
+        assert_eq!(fs::read(&dest)?, b"abc");
+        fs::write(&dest, b"existing")?;
+        assert!(receive(frame).is_err());
+        assert_eq!(fs::read(&dest)?, b"existing");
+        assert_eq!(root.path().read_dir()?.count(), 1);
+        Ok(())
+    }
 }

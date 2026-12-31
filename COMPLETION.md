@@ -3,6 +3,8 @@
 Baseline da2a784. Each section shares its implementation or target path and prior evidence in PROGRESS.md. An open row requires finishing the named behavior and demonstrating it end to end on representative inputs. In progress includes partial coverage. A dash means no sufficient evidence recorded. Verified counts toward implementation alongside Implemented but unverified. Each section splits its weight equally across its rows. Run python3 scripts/coverage.py for totals. Release requires all security, device, packaging, license and compatibility gates. Preserve compatibility paths and GPL-3.0-or-later. No stable release or public APK until gates pass.
 
 
+Execution priority changed to daily reading, presentation, interface, Pocket and continuity (P0), then Spaces, files and search (P1), then advanced authoring (P2). All original requirements remain.
+
 ### Engineering snapshot · 2026-12-31
 
 All 366 rows retain their original names and weights. Each row below has one disposition. Partial means In progress. Pending means Not implemented. Built includes Verified and Implemented but unverified only. Partial work receives no completion credit. Percentages within a subsystem use its own row count. Overall scores use the original section weights.
@@ -34,7 +36,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Portable Rust core. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
-Clean boundaries between UI, engines and platform services. | In progress | ARCHITECTURE.md · host library check passed. More services need extraction
+Clean boundaries between UI, engines and platform services. | In progress | src/transport.rs approved PR1 channel contract, standalone LAN adapter. ARCHITECTURE.md · host library check passed. More services need extraction
 Portable document and workspace schemas. | In progress | —
 Shared resource identities. | In progress | tests/project_assets.c · compressed SHA-256 resources shared across projects and prior revisions, GC, rollback and corrupt blobs tested. Other engines pending.
 Efficient native rendering coordination. | In progress | —
@@ -377,7 +379,7 @@ Folder transfers. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles si
 Streaming large files. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Transfer cancellation. | In progress | —
 Resume after interruption. | Not implemented | —
-Integrity verification. | In progress | —
+Integrity verification. | In progress | PR1 digest and truncation rejection, no-clobber publication and loopback verified. Resumable batches pending.
 Safe receive destinations. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
 Transfer history. | Not implemented | docs/CONNECT_PROTOCOL.md · PR1 handles single files only
 Duplicate handling. | In progress | —
