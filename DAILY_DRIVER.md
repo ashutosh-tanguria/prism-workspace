@@ -117,3 +117,5 @@ Desktop Sheets now supports references such as =SUM('Actual cost'!A1:A8), explic
 Sheet chart controls are on the scrollable formatting toolbar. A new selection replaces the current chart on that sheet. One adjacent label/value series is supported. Unverified.
 
 Wireless → Transfers and previous versions on desktop and Connect → Transfer history on Pocket show paired changes. Restored copies do not rewind the live folder. New Pocket PDF and editor interactions are source-only, without device acceptance.
+
+Spaces exchange (unverified) — Export a Space containing notes, files and strokes, transfer the .prismspace, then import a local copy. Pocket supports Share with files and Send with files. Check links, page targets, connectors, drawing and offline reopening on both platforms during qualification. Snapshots include the linked file contents.

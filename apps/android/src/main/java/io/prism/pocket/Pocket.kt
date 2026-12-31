@@ -61,7 +61,7 @@ internal fun motionAllowed(): Boolean {
 private sealed interface PocketRoute {
     data class Scanner(val sessionId: String? = null) : PocketRoute
     data class PdfStudio(val bytes: ByteArray? = null, val name: String = "Document.pdf") : PocketRoute
-    data class Spaces(val card: String? = null) : PocketRoute
+    data class Spaces(val card: String? = null, val board: String? = null) : PocketRoute
     data object Files : PocketRoute
     data object Search : PocketRoute
     data object Transfers : PocketRoute
@@ -267,6 +267,7 @@ class Pocket:ComponentActivity(){
                         }
                         type.startsWith("image/") -> Preview(n,type,image(u))
                         type.startsWith("audio/")||type.startsWith("video/") -> Preview(n,type)
+                        ext=="prismspace" -> Preview(n,type,text="Portable Space • Import to open a local copy")
                         ext=="zip" -> Preview(n,type,text=java.util.zip.ZipInputStream(cr.openInputStream(u)).use {
                             it.nextEntry?.name?.let { name -> "First entry • $name" } ?: "Empty ZIP"
                         })
@@ -339,7 +340,7 @@ class Pocket:ComponentActivity(){
                     onBack = { route = null }
                 )
                 is PocketRoute.Spaces -> SpacesScreen(
-                    initialCard = activeRoute.card,
+                    initialCard = activeRoute.card, initialBoard = activeRoute.board,
                     onBack = { route = null },
                     onOpenUri = ::openTarget,
                     onOpenScan = { id -> route = PocketRoute.Scanner(id) }
@@ -589,6 +590,12 @@ class Pocket:ComponentActivity(){
                             val ext = filename.substringAfterLast('.', "").lowercase()
                             Text(filename,style=MaterialTheme.typography.titleMedium)
                             ChipRow {
+                                if (ext == "prismspace") ActionButton("Import Space copy") {
+                                    work {
+                                        val imported = SpaceBundle.unpack(applicationContext, u, filename)
+                                        withContext(Dispatchers.Main) { route = PocketRoute.Spaces(board = imported.id) }
+                                    }
+                                }
                                 if (ext == "pdf" || mime == "application/pdf") {
                                     ActionButton("Edit in PDF Studio", primary = true) {
                                         work {

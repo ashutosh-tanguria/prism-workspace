@@ -109,6 +109,31 @@ static void add_card(Doc *d, const char *p, double x, double y) {
     persist(b);
 }
 typedef struct { GWeakRef owner; } BoardPicker;
+static void bundle_destination(GtkNativeDialog *dialog, int response, BoardPicker *picker) {
+    g_autoptr(GObject) owner = g_weak_ref_get(&picker->owner);
+    Board *b = owner ? g_object_get_data(owner,"board") : NULL;
+    if (b && response == GTK_RESPONSE_ACCEPT) {
+        g_autoptr(GFile) file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(dialog));
+        S(path) = file ? g_file_get_path(file) : NULL;
+        S(snapshot) = scratch("json");
+        if (path && g_file_set_contents_full(snapshot,encode(b->root),-1,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL)) {
+            S(dest) = g_str_has_suffix(path,".prismspace") ? g_strdup(path) : F("%s.prismspace",path);
+            job(b->d->s,NULL,"space-pack",dest,(char *[]){snapshot,NULL},NULL);
+        } else msg(b->d->s,"Choose a local destination with enough space");
+    }
+    g_weak_ref_clear(&picker->owner);
+    g_free(picker);
+    g_object_unref(dialog);
+}
+static void board_bundle(W *w, Board *b) {
+    GtkFileChooserNative *picker = gtk_file_chooser_native_new("Save Space including all linked files",
+        GTK_WINDOW(b->d->s->win), GTK_FILE_CHOOSER_ACTION_SAVE, "Save copy", "Cancel");
+    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(picker),"Workspace.prismspace");
+    BoardPicker *data = g_new0(BoardPicker,1);
+    g_weak_ref_init(&data->owner,b->d->root);
+    ON(picker,"response",bundle_destination,data);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(picker));
+}
 static void board_pick_done(GtkNativeDialog *dialog, int response, BoardPicker *picker) {
     g_autoptr(GObject) owner = g_weak_ref_get(&picker->owner);
     Board *b = owner ? g_object_get_data(owner, "board") : NULL;
@@ -741,6 +766,7 @@ static void board_open(Shell *s, const char *name) {
     btn(controls, "zoom-in-symbolic", "Zoom in", board_zoom, b);
     btn(controls, "zoom-fit-best-symbolic", "Fit Space", board_zoom, b);
     collection_button(controls,b);
+    btn(controls,"document-save-as-symbolic","Export Space with linked files",board_bundle,b);
     btn(controls, "view-grid-symbolic", "Toggle minimap", board_map_toggle, b);
     b->map = gtk_drawing_area_new();
     gtk_widget_set_size_request(b->map, 164, 105);

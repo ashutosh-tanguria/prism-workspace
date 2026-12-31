@@ -42,8 +42,8 @@ internal data class SpaceCard(
             reference = o.optString("reference", ""),
             page = o.optInt("page", 0).coerceAtLeast(0),
             x = o.optDouble("x", 0.0).toFloat(), y = o.optDouble("y", 0.0).toFloat(),
-            width = o.optDouble("w", 1.6).toFloat().coerceIn(.5f, 8f),
-            height = o.optDouble("h", .9).toFloat().coerceIn(.4f, 9f),
+            width = o.optDouble("w", 1.6).toFloat().coerceIn(1f/140, 72f),
+            height = o.optDouble("h", .9).toFloat().coerceIn(1f/110, 91f),
             color = o.optInt("color", 0xFF675394.toInt()),
             locked = o.optBoolean("locked", false),
             groupId = o.optString("group", ""),
@@ -56,7 +56,9 @@ internal data class SpaceBoard(
     val id: String,
     var name: String,
     var cards: List<SpaceCard>,
-    val parentId: String = ""
+    val parentId: String = "",
+    val links: List<CardLink> = emptyList(),
+    val ink: List<JSONObject> = emptyList()
 )
 
 /**
@@ -83,7 +85,11 @@ internal class SpacesStore(private val context: Context) {
             val ca = b.optJSONArray("cards") ?: JSONArray()
             for (j in 0 until ca.length()) ca.optJSONObject(j)?.let { cards.add(SpaceCard.fromJson(it)) }
             out.add(SpaceBoard(b.optString("id", UUID.randomUUID().toString()),
-                b.optString("name", "Space"), cards, b.optString("parent", "")))
+                b.optString("name", "Space"), cards, b.optString("parent", ""),
+                (b.optJSONArray("edges") ?: JSONArray()).let { edges ->
+                    List(edges.length()) { edges.getJSONObject(it).run { CardLink(getString("fromNode"), getString("toNode")) } }
+                },
+                (b.optJSONArray("ink") ?: JSONArray()).let { ink -> List(ink.length()) { ink.getJSONObject(it) } }))
         }
         if (out.isEmpty()) out.add(SpaceBoard("root", "My Space", emptyList()))
         out
@@ -94,11 +100,27 @@ internal class SpacesStore(private val context: Context) {
         val arr = JSONArray()
         for (b in boards) {
             arr.put(JSONObject().put("id", b.id).put("name", b.name).put("parent", b.parentId)
+                .put("edges", JSONArray().also { edges -> b.links.forEach { edges.put(it.json()) } })
+                .put("ink", JSONArray(b.ink))
                 .put("cards", JSONArray().also { ca -> b.cards.forEach { ca.put(it.toJson()) } }))
         }
         root.put("boards", arr)
         root.put("version", 1)
         LocalFiles.replace(file, root.toString().toByteArray())
+    }
+
+    fun importBoard(board: SpaceBoard) = synchronized(lock) {
+        val all = readBoards()
+        require(all.none { it.id == board.id })
+        writeBoards(all + board)
+    }
+
+    fun editBoard(id: String, change: (SpaceBoard) -> SpaceBoard) = synchronized(lock) {
+        val all = readBoards()
+        val index = all.indexOfFirst { it.id == id }
+        require(index >= 0)
+        all[index] = change(all[index])
+        writeBoards(all)
     }
 
     fun boards(): List<SpaceBoard> = readBoards().toList()
@@ -146,7 +168,8 @@ internal class SpacesStore(private val context: Context) {
         val index = boards.indexOfFirst { it.id == boardId }
         if (index < 0) return@synchronized
         val board = boards[index]
-        boards[index] = board.copy(cards = board.cards.filterNot { it.id == cardId })
+        boards[index] = board.copy(cards = board.cards.filterNot { it.id == cardId },
+            links = board.links.filterNot { it.from == cardId || it.to == cardId })
         writeBoards(boards)
     }
 

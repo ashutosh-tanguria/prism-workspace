@@ -163,3 +163,6 @@ Select two adjacent columns of labels and numeric values, up to 256 rows. The to
 
 ### Continuity history and Pocket editing
 Desktop Wireless and Pocket now maintain local paired-transfer journals with previous versions. Recovery creates separate files after digest verification. A synthetic desktop restore preserved the active version. Kotlin compile passed after resolving a type collision with SlideDeck. Pocket now guards unsaved navigation, preserves applied sheet edits, updates quoted references on rename, distinguishes literal spreadsheet text, rejects oversized CSV rectangles, shifts bookmarks, supports bounded PDF undo/redo and user-selected annotation/overlay regions. Engine and interface behavior unverified. Next implement portable Space sharing.
+
+### Space snapshot exchange
+Desktop and Android compile checks passed. Synthetic Rust pack/unpack preserved asset contents, removed the linked absolute file path and refused traversal. Pocket adds fit, drawn strokes, undo stroke and connector editing. Import, share and paired delivery need functional verification. No acceptance change. Next connect file search to document contents and finish bulk library operations.

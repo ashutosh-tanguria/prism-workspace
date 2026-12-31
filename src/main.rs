@@ -1,4 +1,5 @@
 mod bundle;
+mod space_bundle;
 mod resume;
 mod connect;
 mod pdf_crop;
@@ -96,6 +97,8 @@ fn worker(a: &[String]) -> Result<()> {
     let arg = a.get(3).map(String::as_str).unwrap_or("1");
     match op {
         "format-json" | "csv-json" | "json-csv" => prism::data(op, &file, &staged)?,
+        "space-pack" => space_bundle::pack(&file,&staged)?,
+        "space-unpack" => space_bundle::unpack(&file,&staged,dest)?,
         "bundle" => bundle::pack(&a[2..], &staged)?,
         "redact-preview" => {
             let page = arg.parse::<u32>()?.to_string();

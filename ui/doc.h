@@ -477,10 +477,12 @@ static void picture(Doc *d) {
         job(d->s, d, "png", out, (char *[]){d->path, "3200", NULL}, show_pic);
     }
 }
+#include "space_exchange.h"
 static const char *detect(const char *p, guchar *h, int n) {
     gboolean uncertain;
     S(m) = g_content_type_guess(p, h, n, &uncertain);
     S(low) = g_ascii_strdown(p, -1);
+    if (g_str_has_suffix(low,".prismspace")) return "Space bundle";
     if (n >= 5 && !memcmp(h, "%PDF-", 5))
         return "PDF";
     if (g_regex_match_simple("\\.(docx?|pptx?|xlsx?|od[pts]|rtf)$", low, 0, 0))
@@ -547,7 +549,10 @@ static void open_path(Shell *s, const char *path) {
     fclose(f);
     const char *k = detect(p, h, n);
     Doc *d = tab(s, p, k);
-    if (EQ(k, "Text"))
+    if (EQ(k,"Space bundle")) {
+        APP(d->root, label("Import this Space and embedded resources into a new private workspace."));
+        btn(d->root,NULL,"Import a copy",import_space,d);
+    } else if (EQ(k, "Text"))
         read_editor(d, p);
     else if (EQ(k, "Media")) {
         W *v = gtk_video_new_for_filename(p);

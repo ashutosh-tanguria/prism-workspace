@@ -1,6 +1,12 @@
 package io.prism.pocket
 
 import android.net.Uri
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import org.json.JSONArray
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
@@ -34,6 +40,7 @@ import kotlin.math.max
 
 @Composable
 internal fun SpacesScreen(
+    initialBoard: String? = null,
     initialCard: String? = null,
     onBack: () -> Unit,
     onOpenUri: (Uri, Int) -> Unit,
@@ -42,7 +49,7 @@ internal fun SpacesScreen(
     val context = LocalContext.current
     val store = remember { SpacesStore(context) }
     var boards by remember { mutableStateOf(store.boards()) }
-    var boardId by remember { mutableStateOf(boards.first().id) }
+    var boardId by remember { mutableStateOf(initialBoard ?: boards.first().id) }
     val board = boards.firstOrNull { it.id == boardId } ?: boards.first()
     var message by remember { mutableStateOf("") }
     var selectedId by remember { mutableStateOf<String?>(null) }
@@ -52,7 +59,7 @@ internal fun SpacesScreen(
     var showBoards by remember { mutableStateOf(false) }
     var newBoardName by remember { mutableStateOf("") }
     var focus by remember { mutableStateOf<SpaceCard?>(null) }
-    val viewport = remember { Viewport() }
+    val viewport = remember(boardId) { Viewport() }
     var editing by remember { mutableStateOf<SpaceCard?>(null) }
     var relink by remember { mutableStateOf<SpaceCard?>(null) }
     var pageCard by remember { mutableStateOf<SpaceCard?>(null) }
@@ -94,9 +101,72 @@ internal fun SpacesScreen(
         }
     }
 
-    BackHandler { onBack() }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var drawing by remember(boardId) { mutableStateOf(false) }
+    var linking by remember(boardId) { mutableStateOf<String?>(null) }
+    var area by remember { mutableStateOf(IntSize.Zero) }
+    val stroke = remember(boardId) { mutableStateListOf<Offset>() }
+    fun fit() {
+        if (area.width == 0 || area.height == 0) return
+        val points = board.cards.flatMap {
+            listOf(Offset(it.x*140,it.y*110),Offset((it.x+it.width)*140,(it.y+it.height)*110))
+        }.toMutableList()
+        board.ink.forEach { ink ->
+            val origin = ink.origin()
+            val a = ink.getJSONArray("prismInk")
+            for (i in 0 until a.length() step 2) points.add(origin + a.point(i))
+        }
+        if (points.isEmpty()) return
+        val min = Offset(points.minOf { it.x },points.minOf { it.y })
+        val max = Offset(points.maxOf { it.x },points.maxOf { it.y })
+        val size = Offset(area.width.toFloat(),area.height.toFloat())
+        viewport.scale = (.85f * minOf(size.x/(max.x-min.x),size.y/(max.y-min.y))).coerceIn(.05f,4f)
+        viewport.offset = (size - (min+max)*viewport.scale)/2f
+    }
+    LaunchedEffect(boardId, area) { fit() }
+    fun exchange(operation: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try { operation() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = e.message ?: "Space exchange failed" }
+            finally { busy = false }
+        }
+    }
+    val importSpace = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri != null) exchange {
+            val imported = withContext(Dispatchers.IO) {
+                SpaceBundle.unpack(context,uri,uri.lastPathSegment?.substringAfterLast('/') ?: "Imported")
+            }
+            reload()
+            boardId = imported.id
+            selectedId = null
+            message = "Imported a local copy"
+        }
+    }
+    fun export(send: Boolean) = exchange {
+        message = "Preparing Space with linked files…"
+        val file = withContext(Dispatchers.IO) { SpaceBundle.pack(context,board) }
+        if (send) {
+            message = withContext(Dispatchers.IO) {
+                val wireless = Wireless(context)
+                try { wireless.queueCopy(file) } finally { file.delete() }
+                runCatching { wireless.run() }.getOrElse { "Queued for Connect • ${it.message}" }
+            }
+        } else {
+            val uri = androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".files",file)
+            launchShare(context,uri,"application/zip")
+            message = ""
+        }
+    }
+    BackHandler { if (drawing || linking != null) { drawing = false; linking = null } else onBack() }
 
     ToolScreen("Spaces", "${board.name} · ${board.cards.size} cards", onBack, actions = {
+        TextButton(enabled = !busy,onClick = { importSpace.launch(arrayOf("*/*")) }) { Text("Import") }
+        TextButton(enabled = !busy,onClick = { export(false) }) { Text("Share with files") }
+        TextButton(enabled = !busy,onClick = { export(true) }) { Text("Send with files") }
         TextButton(onClick = { showBoards = !showBoards }) { Text("Boards") }
         TextButton(onClick = { editing = null; noteTitle = ""; noteBody = ""; showNewNote = true }) { Text("+ Note") }
         TextButton(onClick = { relink = null; pickFile.launch(arrayOf("*/*")) }) { Text("+ File") }
@@ -125,10 +195,31 @@ internal fun SpacesScreen(
             }
         }
         val colors = MaterialTheme.colorScheme
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            Canvas(Modifier.fillMaxSize().pointerInput(boardId) {
+        Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().onSizeChanged { area = it }) {
+            Canvas(Modifier.fillMaxSize().pointerInput(boardId,drawing) {
+                fun world(position: Offset) = (position - viewport.offset)/viewport.scale
+                if (drawing) detectDragGestures(
+                    onDragStart = { stroke.clear(); stroke.add(world(it)) },
+                    onDragCancel = { stroke.clear() },
+                    onDragEnd = {
+                        if (stroke.size >= 2) {
+                            val start = stroke.first()
+                            val points = JSONArray()
+                            stroke.forEach { points.put(it.x-start.x).put(it.y-start.y) }
+                            val item = JSONObject().put("type","text").put("text","").put("width",1).put("height",1)
+                                .put("id",java.util.UUID.randomUUID().toString()).put("prismInk",points)
+                                .put("x",start.x).put("y",start.y)
+                            store.editBoard(boardId) { it.copy(ink=it.ink+item) }
+                            reload()
+                        }
+                        stroke.clear()
+                    }) { change,_ ->
+                        change.consume()
+                        if (stroke.size < 32768) stroke.add(world(change.position))
+                    }
+                else
                 detectTransformGestures { centroid, pan, zoom, _ ->
-                    val next = (viewport.scale * zoom).coerceIn(.25f, 4f)
+                    val next = (viewport.scale * zoom).coerceIn(.05f, 4f)
                     viewport.offset = centroid - (centroid - viewport.offset) * (next / viewport.scale) + pan
                     viewport.scale = next
                 }
@@ -144,6 +235,26 @@ internal fun SpacesScreen(
                     }
                     x += grid
                 }
+                fun screen(o: Offset) = o*viewport.scale + viewport.offset
+                val centers = board.cards.associate { card ->
+                    val c = dragging?.takeIf { it.id == card.id } ?: card
+                    c.id to screen(Offset((c.x+c.width/2)*140,(c.y+c.height/2)*110))
+                }
+                board.links.forEach { edge ->
+                    val a = centers[edge.from]
+                    val b = centers[edge.to]
+                    if (a != null && b != null) drawLine(colors.primary,a,b,4f)
+                }
+                board.ink.forEach { ink ->
+                    val origin = ink.origin()
+                    val a = ink.getJSONArray("prismInk")
+                    val marker = ink.optInt("marker") != 0
+                    for (i in 2 until a.length() step 2) {
+                        drawLine(colors.primary.copy(alpha=if (marker) .45f else 1f),
+                            screen(origin+a.point(i-2)),screen(origin+a.point(i)),viewport.scale*if (marker) 16 else 3)
+                    }
+                }
+                for (i in 1 until stroke.size) drawLine(colors.primary,screen(stroke[i-1]),screen(stroke[i]),3*viewport.scale)
             }
             for (stored in board.cards) key(stored.id) {
                 val card = dragging?.takeIf { it.id == stored.id } ?: stored
@@ -182,7 +293,17 @@ internal fun SpacesScreen(
                         }
                     }
                     .clickable {
-                        if (selectedId == card.id) focus = card else selectedId = card.id
+                        val from = linking
+                        if (from != null) {
+                            linking = null
+                            if (from != card.id) {
+                                store.editBoard(boardId) { current ->
+                                    val remaining = current.links.filterNot { setOf(it.from,it.to) == setOf(from,card.id) }
+                                    current.copy(links=if (remaining.size == current.links.size) remaining+CardLink(from,card.id) else remaining)
+                                }
+                                reload()
+                            }
+                        } else if (selectedId == card.id) focus = card else selectedId = card.id
                     }.padding(10.dp)) {
                     Text(when (card.kind) {
                         SpaceCardKind.NOTE -> "Note"
@@ -204,6 +325,16 @@ internal fun SpacesScreen(
         val chosen = board.cards.firstOrNull { it.id == selectedId }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SmallChip("Draw", drawing) { drawing = !drawing; linking = null; stroke.clear() }
+            if (board.ink.isNotEmpty()) ActionButton("Undo stroke") {
+                store.editBoard(boardId) { it.copy(ink=it.ink.dropLast(1)) }
+                reload()
+            }
+            ActionButton("Fit") { fit() }
+            if (chosen != null) SmallChip(if (linking == null) "Connect" else "Tap target to toggle", linking != null) {
+                linking = if (linking == null) chosen.id else null
+                drawing = false
+            }
             SmallChip("Snap", snap) { snap = !snap }
             ActionButton("Home") { viewport.scale = 1f; viewport.offset = Offset.Zero }
             if (chosen != null) {
@@ -310,3 +441,6 @@ private class Viewport {
     var offset by mutableStateOf(Offset.Zero)
     var scale by mutableStateOf(1f)
 }
+
+private fun JSONObject.origin() = Offset(getDouble("x").toFloat(),getDouble("y").toFloat())
+private fun JSONArray.point(i: Int) = Offset(getDouble(i).toFloat(),getDouble(i+1).toFloat())
