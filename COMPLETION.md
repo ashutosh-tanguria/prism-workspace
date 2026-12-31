@@ -7,7 +7,13 @@ Execution priority changed to daily reading, presentation, interface, Pocket and
 
 Daily-driver continuation is tracked in [DAILY_DRIVER.md](DAILY_DRIVER.md). Of 59 equally weighted daily requirements, 59 are implemented (100.0%) and 31 have representative verification (52.5%). No item is partial; 28 implemented items remain in I because representative device, cross-network or fidelity evidence is still missing. The earlier daily-driver delivery added extended native slide shapes/connectors/arrowheads/italic/equations and layout backgrounds on desktop and Pocket, bounded legacy `.ppt` text import on desktop and Pocket, STUN mapping discovery with a configured TCP-port candidate, a self-hosted opaque relay with challenge-response v2 control authentication and desktop reconnect, Android network-change resync, durable interrupted provider-write recovery, Android reduced-motion snapping, reliable reader-page persistence across continuous/Pure transitions, and JobScheduler re-registration after updates or force-stop. Local focused checks, release builds, DEB extraction and signed in-place APK installation passed. On the final APK, physical phone checks inspected legacy `.ppt` text view and simple `.pptx` rendering; an untethered same-LAN pinned TLS session from `192.168.1.7` to isolated desktop peer `192.168.1.9` restored desktop page `2 / 3` and returned phone page `3 / 3` plus a new ink stroke to desktop SQLite. Earlier physical tests used an ADB forward; the final handoff used direct LAN. Real WAN relay/NAT traversal, interrupted provider-write recovery on device, rich paired-object rendering on the phone, divergent-conflict qualification, physical network-change resync and timed unattended periodic sync remain open. See PROGRESS.md for the current handoff.
 
-### Paused at `4e35b12` (desktop source `6e2f129`) · 31 December 2026
+### Phase I stopped by request · 31 December 2026 · source `4c44392`
+
+**Phase I functional completion estimate is 4.29% (12/280).** No separate Phase I baseline was defined. For reproducibility this is an unweighted count of existing rows in A–J, M, N, O and Q, excluding the dedicated UI, motion, performance and release sections K, L, P and R. Mixed-scope rows and three blocked gestures stay in the denominator. Eight rows have verification, four are implemented without verification, 265 are partial and three are blocked. This scope estimate does not change acceptance criteria.
+
+**Full roadmap implementation is 5.27% weighted and verification is 3.51% weighted.** Of 366 rows, 15 are verified, eight implemented but unverified, 311 partial, 29 unimplemented and three blocked. Since `359221f`, 17 pending rows moved to partial, including recognition of pre-existing drag-and-drop support. No new full-row acceptance credit. Evidence and continuation are in PROGRESS.md. The separate daily-driver scope remains unchanged.
+
+### Historical packaging pause at `4e35b12` (desktop source `6e2f129`) · 31 December 2026
 
 The full ledger includes recent PDF, Office, Sheets, Pocket, library and continuity work. Desktop connector editing advances a partial Spaces row. No acceptance changes or new functional checks in this packaging pass. The three blocked rows require physical pinch input. WAN, provider recovery and fidelity checks remain pending.
 
@@ -145,10 +151,10 @@ Templates and master layouts. | In progress | tests/slides.py and tests/slides.c
 Text boxes and typography. | In progress | —
 Image and shape editing. | In progress | tests/slides.py and tests/slides.c · editable text, rectangles, ellipses, four layouts and independent PPTX reopen. Masters and complex shapes pending.
 Tables, charts and equations. | In progress | Editable table matrices and single-series column charts with PPTX exchange. Equation authoring and richer chart types pending.
-Custom backgrounds. | In progress | —
-Object layers and grouping. | In progress | —
-Alignment and distribution. | In progress | ui/create · test representative multi-page projects and exports
-Snap guides. | In progress | —
+Custom backgrounds. | In progress | Page colour picker and persisted slideBackground. Interchange and visual checks pending.
+Object layers and grouping. | In progress | Named groups and motion by dragging in the desktop editor. PPTX grouping pending.
+Alignment and distribution. | In progress | Group edges, centres and spacing on both axes. Interaction unverified.
+Snap guides. | In progress | Configurable page grid and drag snapping. Smart alignment guides pending.
 Speaker notes. | In progress | tests/native_office.py · imported, changed and independently reopened. Presenter workflow pending
 Presenter mode. | In progress | ui/create · test representative multi-page projects and exports
 Fullscreen presentation. | In progress | ui/create · test representative multi-page projects and exports
@@ -187,17 +193,17 @@ Requirement | Status | Evidence and remaining work
 Native artboards. | In progress | —
 Custom canvas dimensions. | In progress | Current or all pages, 180–1600 points. PDF and PNG use page dimensions. Pointer and output verification pending.
 Text, images and vector objects. | In progress | —
-Layers and grouping. | In progress | —
+Layers and grouping. | In progress | Named groups, group movement and lock checks. Group resizing and interaction checks pending.
 Object locking. | In progress | Art object lock prevents transforms, text edits, stacking and deletion. Interaction pending.
 Crop, rotate, resize and flip. | In progress | —
 Image opacity. | In progress | —
 Brightness and contrast. | In progress | Project parameters, Cairo preview and Office PNG export. Colour fidelity pending.
 Non-destructive effects. | In progress | Source pixels retained for grayscale, opacity, crop and tone changes. Reopen and export evidence pending.
-Custom backgrounds. | In progress | —
-Rulers, guides and snapping. | In progress | —
+Custom backgrounds. | In progress | Page colour picker and persisted slideBackground. Interchange and visual checks pending.
+Rulers, guides and snapping. | In progress | Page grid interval, coordinate labels and drag snapping. Movable guides pending.
 Reliable transformations. | In progress | ui/create · test representative multi-page projects and exports
 Templates. | In progress | —
-PNG, SVG and PDF exports where appropriate. | In progress | —
+PNG, SVG and PDF exports where appropriate. | In progress | SVG current artboard added alongside PNG and PDF. Output fidelity unverified.
 
 ## H. PDF Studio Pro (6) · `ui/studio.h`
 
@@ -214,7 +220,7 @@ Text and image overlays. | In progress | —
 Watermarks and backgrounds. | In progress | —
 Page numbering. | Implemented but unverified | Desktop position and prefix export, unverified.
 Metadata and bookmarks. | In progress | Desktop Info and Pocket metadata and bookmark editing, unverified.
-Links. | In progress | PDF Studio adds internal page or HTTPS regions to a copy. Sequential additions retained both annotations in qpdf JSON. Reader interaction pending.
+Links. | In progress | PDF Studio adds internal page or HTTPS regions to a copy. Worker added, listed, retargeted and removed links on a copy, rejected a stale revision and preserved a second HTTPS link. GTK navigation and other destination types pending.
 Password protection. | In progress | Desktop qpdf and Pocket PDFBox AES-256. Interoperability and security review outstanding.
 Forms and form filling. | In progress | Pocket AcroForm text, choices and buttons. XFA excluded. Unverified.
 Offline OCR where supported. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads

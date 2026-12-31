@@ -1,6 +1,18 @@
 # PRISM — Engineering Progress
 
-## Phase I · 31 December 2026
+## STOPPED by user · Phase I only · 31 December 2026
+
+Branch `development/prism-integration-1231`. Start `359221f`, last implementation `4c44392`. Resume from the branch tip including this handoff. Earlier pauses and installation notes are historical. Leave existing untracked Python caches alone.
+
+- Phase I estimate **4.29%** (12/280 rows across A–J, M–O and Q, including three blockers). Eight verified, four implemented without verification, 265 partial. The earlier 5.27% response used the full roadmap figure. See COMPLETION.md for the scope assumption.
+- Full roadmap **5.27% implemented / 3.51% verified** by weight. 23 implemented including 15 verified, 311 partial, 29 unimplemented, three blocked. Delivery of individual functions below does not close their broader rows.
+- Last checkpoints before this stop were `87c9a11` for PDF navigation, retargeting and removal, and `4c44392` for arrangements, backgrounds, grid controls and SVG. Before the stop the PDF worker retained a second link and rejected a stale edit. The final arrangement changes passed cargo check only. No runtime evidence for those controls or SVG, no device or WAN qualification and no new release artifacts.
+
+**Exact continuation** — Work stopped after connecting the arrangement dialog to the authoring sidebar. Start in `ui/create/arrange.h` (save_geometry), `ui/create/render.h` (type 2 text) and `src/office/slides.rs` (object and TextBox). Make text style changes apply consistently to new and imported objects, preserve styles and groups through PPTX, and complete reusable templates and equation authoring. Check grouped transforms against locked members and page bounds. Keep the outstanding changes intact.
+
+Remaining Phase I work includes independent PDF reading and advanced editing beyond the current Poppler/qpdf paths, Office fidelity and unsupported objects, full Docs and Sheets feature coverage, nested portable boards, file recovery and search coverage, Pocket scanning and sync parity, interrupted transfers, network traversal and native platform hosts. Follow the individual open rows. Keep premium UI, motion, performance, comprehensive tests, devices, packaging and installation deferred. No development or checks after the stop request beyond Git and record keeping.
+
+### Phase I implementation and evidence
 
 Resumed from 359221f. Directed labels and IDs survive Pocket JSON and portable remapping in code. Repeat Connect in the same direction to edit or remove. Reciprocal links render separately. Desktop adds connector handles and one replaceable SQLite snapshot per board with undoable restore. Existing local drop support recorded. Kotlin and native compilation passed. No device, exchange or restore verification.
 
@@ -14,9 +26,9 @@ The shared Rust dispatcher now serves the Linux worker and the optional prism-co
 
 Pocket scanner supports per-line corrections, stale-page protection, accurate recognized page counts and text sharing. Kotlin compilation passed. OCR accuracy and device workflow unverified. Desktop Edit + keep original embeds the complete Office file, including hidden content, in PRISM up to the combined 32 MiB limit. Extracted DOCX matched input bytes. Native build passed. Relay password storage now uses Secret Service with session-only fallback for new configs. Old plaintext is removed on successful interactive migration. Temporary configuration check confirmed private permissions and password omission. Real vault and daemon behavior unverified. PR2W adds explicit Internet transfer consent on desktop and Pocket with a preconfigured TCP forward. Pocket pairing uses an Android Keystore key and migrates older stored credentials at sync. Kotlin and desktop compilation passed. No connection, credential or device qualification. The portable CLI now imports and lists projects using per-platform user roots. Linux temporary library creation and repeat-import refusal passed. Windows and macOS target builds remain pending.
 
-Sheets adds arithmetic comparisons, lazy IF, logical functions, rounding, powers, mixed range and scalar aggregates, updated XLSX and OpenFormula handling. Ten focused numeric, cycle and error examples passed. Docs and Art support custom dimensions per page and uniform margins. Native build passed. A two-page DOCX sample preserved comments and text and recovered a 35.5 point inset. Mixed PDF and UI checks pending. Folder copy now stages a tree and atomically publishes it. Temporary filesystem checks covered nested contents, descendants, collisions and symlink refusal. Desktop also lists and restores system Trash through GIO. SQLite samples located project text, notes, objects, sheet cells and a Space edge target. Desktop compilation passed. GTK and trash backend behavior unverified. Continue with PDF link navigation.
+Sheets adds arithmetic comparisons, lazy IF, logical functions, rounding, powers, mixed range and scalar aggregates, updated XLSX and OpenFormula handling. Ten focused numeric, cycle and error examples passed. Docs and Art support custom dimensions per page and uniform margins. Native build passed. A two-page DOCX sample preserved comments and text and recovered a 35.5 point inset. Mixed PDF and UI checks pending. Folder copy now stages a tree and atomically publishes it. Temporary filesystem checks covered nested contents, descendants, collisions and symlink refusal. Desktop also lists and restores system Trash through GIO. SQLite samples located project text, notes, objects, sheet cells and a Space edge target. Desktop compilation passed. GTK and trash backend behavior unverified. PDF link navigation was subsequently added in 87c9a11.
 
-## Paused · 31 December 2026 · development/prism-integration-1231
+## Historical pause · 31 December 2026 · development/prism-integration-1231
 
 Source `6e2f129` includes the outstanding desktop connector editor. Repeating a directed link opens label editing or removal. Recent work also covers PDF certificate and pixel tools, OpenDocument copies, workbook formulas and charts, paired revision recovery, portable boards and Pocket search, scanning and batch operations.
 
