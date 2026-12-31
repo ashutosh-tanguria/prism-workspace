@@ -158,8 +158,27 @@ pub fn link(src: &str, staged: &Path, spec: &str, target: &str) -> Result<()> {
 }
 
 fn link_action(target: &str, pages: &[Value]) -> Result<Value> {
-    if let Some(n) = target.strip_prefix('#') {
-        let page = n
+    if let Some(rest) = target.strip_prefix('#') {
+        if let Some((pstr, spec)) = rest.split_once(':') {
+            let page = pstr
+                .parse::<usize>()?
+                .checked_sub(1)
+                .and_then(|i| pages.get(i))
+                .ok_or("Invalid destination page")?;
+            let pref = page["object"].as_str().ok_or("Missing destination")?;
+            if spec.eq_ignore_ascii_case("fitw") {
+                return Ok(json!({"/S":"/GoTo","/D":[pref,"/FitH",null]}));
+            }
+            let parts: Vec<&str> = spec.split(',').collect();
+            if parts.len() == 3 {
+                let x = parts[0].trim().parse::<f64>().ok();
+                let y = parts[1].trim().parse::<f64>().ok();
+                let z = parts[2].trim().parse::<f64>().ok().filter(|v| *v > 0.0 && *v <= 16.0);
+                return Ok(json!({"/S":"/GoTo","/D":[pref,"/XYZ",x,y,z]}));
+            }
+            return Err("Use #page, #page:fitw, or #page:x,y,zoom".into());
+        }
+        let page = rest
             .parse::<usize>()?
             .checked_sub(1)
             .and_then(|i| pages.get(i))
@@ -167,6 +186,26 @@ fn link_action(target: &str, pages: &[Value]) -> Result<Value> {
         return Ok(
             json!({"/S":"/GoTo","/D":[page["object"].as_str().ok_or("Missing destination")?,"/Fit"]}),
         );
+    }
+    if let Some(named) = target.strip_prefix('@') {
+        if named.is_empty() || named.len() > 256 || named.chars().any(char::is_control) {
+            return Err("Invalid named destination".into());
+        }
+        return Ok(json!({"/S":"/GoTo","/D":format!("u:{named}")}));
+    }
+    if let Some(addr) = target.strip_prefix("mailto:") {
+        let Some((user, host)) = addr.split_once('@') else {
+            return Err("Invalid mailto address".into());
+        };
+        if user.is_empty()
+            || host.is_empty()
+            || !host.contains('.')
+            || target.len() > 254
+            || !target.bytes().all(|c| c.is_ascii_graphic() && c != 92)
+        {
+            return Err("Invalid mailto address".into());
+        }
+        return Ok(json!({"/S":"/URI","/URI":format!("u:{target}")}));
     }
     let host = target
         .strip_prefix("https://")
@@ -179,7 +218,7 @@ fn link_action(target: &str, pages: &[Value]) -> Result<Value> {
         || target.len() > 2048
         || !target.bytes().all(|c| c.is_ascii_graphic() && c != 92)
     {
-        return Err("Use an HTTPS URL or #page number".into());
+        return Err("Use an HTTPS URL, mailto: address, #page[:fitw|x,y,zoom] or @named dest".into());
     }
     Ok(json!({"/S":"/URI","/URI":format!("u:{target}")}))
 }
@@ -293,12 +332,21 @@ fn destination(objects: &Value, entry: &Value, pages: &[Value]) -> Option<String
     } else {
         return None;
     };
-    let page = resolve(objects, target)
-        .ok()?
-        .as_array()?
-        .first()?
-        .as_str()?;
+    let resolved = resolve(objects, target).ok()?;
+    if let Some(named) = resolved.as_str() {
+        let clean = named.strip_prefix("u:").unwrap_or(named);
+        return (!clean.is_empty()).then(|| format!("@{clean}"));
+    }
+    let arr = resolved.as_array()?;
+    let page = arr.first()?.as_str()?;
     let index = pages.iter().position(|p| p["object"] == page)?;
+    if arr.get(1).and_then(Value::as_str) == Some("/XYZ") && arr.len() >= 5 {
+        let fmt = |v: &Value| v.as_f64().map(|x| format!("{x:.2}")).unwrap_or_default();
+        return Some(format!("#{}:{},{},{}", index + 1, fmt(&arr[2]), fmt(&arr[3]), fmt(&arr[4])));
+    }
+    if arr.get(1).and_then(Value::as_str) == Some("/FitH") {
+        return Some(format!("#{}:fitw", index + 1));
+    }
     Some(format!("#{}", index + 1))
 }
 

@@ -179,6 +179,145 @@ static void pdf_pro_run_split(W *w, Doc *d) {
     const char *chunk = *TXT(chunk_w) ? TXT(chunk_w) : "1";
     job(d->s, NULL, "split", dest, (char *[]){d->pdf, (char *)chunk, NULL}, NULL);
 }
+static void pdf_pro_run_pages(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    W *spec_w = g_object_get_data(G_OBJECT(box), "page_spec");
+    if (!*TXT(out_w) || !*TXT(spec_w)) { msg(d->s, "Enter an output PDF path and page order"); return; }
+    job(d->s, NULL, "pages", TXT(out_w), (char *[]){d->pdf, (char *)TXT(spec_w), NULL}, NULL);
+}
+static void pdf_pro_run_insert(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    W *ins_w = g_object_get_data(G_OBJECT(box), "insert_pdf");
+    if (!*TXT(out_w) || !*TXT(ins_w)) { msg(d->s, "Enter an output PDF path and PDF to append"); return; }
+    job(d->s, NULL, "merge", TXT(out_w), (char *[]){d->pdf, (char *)TXT(ins_w), NULL}, NULL);
+}
+static void pdf_pro_pick_insert(W *w, Doc *d) {
+    (void)d;
+    W *ins = g_object_get_data(G_OBJECT(gtk_widget_get_parent(w)), "insert_pdf");
+    GtkFileChooserNative *n = gtk_file_chooser_native_new(
+        "Choose PDF to insert/append", GTK_WINDOW(gtk_widget_get_root(w)),
+        GTK_FILE_CHOOSER_ACTION_OPEN, "Use PDF", "Cancel");
+    ON(n, "response", pdf_pro_pick_done, ins);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(n));
+}
+static void pdf_pro_save_form(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out_w = g_object_get_data(G_OBJECT(box), "out");
+    const char *rev = g_object_get_data(G_OBJECT(box), "revision");
+    GPtrArray *controls = g_object_get_data(G_OBJECT(box), "controls");
+    if (!*TXT(out_w) || !rev || !controls) { msg(d->s, "Enter a new output PDF path"); return; }
+    J *patch = json_object_new_object();
+    json_object_object_add(patch, "revision", json_object_new_string(rev));
+    J *vals = json_object_new_array();
+    for (guint i = 0; i < controls->len; i++) {
+        W *cw = g_ptr_array_index(controls, i);
+        const char *ref = g_object_get_data(G_OBJECT(cw), "ref");
+        const char *kind = g_object_get_data(G_OBJECT(cw), "kind");
+        const char *on_state = g_object_get_data(G_OBJECT(cw), "onState");
+        if (!ref || !kind) continue;
+        S(v) = NULL;
+        if (EQ(kind, "checkbox"))
+            v = g_strdup(gtk_check_button_get_active(GTK_CHECK_BUTTON(cw)) ? "1" : "0");
+        else if (EQ(kind, "choice") && GTK_IS_DROP_DOWN(cw)) {
+            GObject *item = gtk_drop_down_get_selected_item(GTK_DROP_DOWN(cw));
+            v = item ? g_strdup(gtk_string_object_get_string(GTK_STRING_OBJECT(item))) : g_strdup("");
+        } else
+            v = g_strdup(TXT(cw));
+        J *row = json_object_new_object();
+        json_object_object_add(row, "ref", json_object_new_string(ref));
+        json_object_object_add(row, "kind", json_object_new_string(kind));
+        json_object_object_add(row, "value", json_object_new_string(v));
+        if (on_state) json_object_object_add(row, "onState", json_object_new_string(on_state));
+        json_object_array_add(vals, row);
+    }
+    json_object_object_add(patch, "values", vals);
+    S(tmp) = scratch("json");
+    gboolean saved = pdf_pro_write_private(tmp, json_object_to_json_string(patch));
+    json_object_put(patch);
+    if (!saved) { msg(d->s, "Could not stage form values"); return; }
+    job(d->s, NULL, "pdf-fill", TXT(out_w), (char *[]){d->pdf, tmp, NULL}, NULL);
+    dismiss(w);
+}
+static void pdf_pro_forms_ready(Doc *d, const char *path) {
+    J *data = json_object_from_file(path);
+    g_unlink(path);
+    if (!data) return;
+    J *fields = json_object_object_get(data, "fields");
+    const char *rev = json_object_get_string(json_object_object_get(data, "revision"));
+    W *host = dialog(d->s, "Fill PDF form fields (AcroForm)", 560, 520);
+    W *b = pad(box(1, 8), 16);
+    APP(host, grow(scroll(b)));
+    W *out = entry("New output PDF path (never overwrites original)");
+    if (d->export && *TXT(d->export)) gtk_editable_set_text(GTK_EDITABLE(out), TXT(d->export));
+    APP(b, out);
+    GPtrArray *controls = g_ptr_array_new();
+    g_object_set_data_full(G_OBJECT(b), "controls", controls, (GDestroyNotify)g_ptr_array_unref);
+    g_object_set_data_full(G_OBJECT(b), "revision", g_strdup(rev ? rev : ""), g_free);
+    g_object_set_data(G_OBJECT(b), "out", out);
+    size_t n = fields ? json_object_array_length(fields) : 0;
+    if (!n) {
+        APP(b, cl(label("No editable AcroForm fields found in this PDF."), "muted"));
+    } else {
+        for (size_t i = 0; i < n; i++) {
+            J *f = json_object_array_get_idx(fields, i);
+            const char *name = json_object_get_string(json_object_object_get(f, "name"));
+            const char *kind = json_object_get_string(json_object_object_get(f, "kind"));
+            const char *value = json_object_get_string(json_object_object_get(f, "value"));
+            const char *ref = json_object_get_string(json_object_object_get(f, "ref"));
+            const char *on_state = json_object_get_string(json_object_object_get(f, "onState"));
+            gboolean ro = json_object_get_boolean(json_object_object_get(f, "readonly"));
+            W *cw = NULL;
+            if (EQ(kind, "checkbox")) {
+                cw = gtk_check_button_new_with_label(name ? name : "Checkbox");
+                gtk_check_button_set_active(GTK_CHECK_BUTTON(cw), value && on_state && EQ(value, on_state));
+                gtk_widget_set_sensitive(cw, !ro);
+                APP(b, cw);
+            } else if (EQ(kind, "choice")) {
+                APP(b, cl(label(name ? name : "Choice"), "muted"));
+                J *opts = json_object_object_get(f, "options");
+                size_t no = opts ? json_object_array_length(opts) : 0;
+                if (no > 0) {
+                    GtkStringList *sl = gtk_string_list_new(NULL);
+                    guint sel = 0;
+                    for (size_t j = 0; j < no; j++) {
+                        const char *s = json_object_get_string(json_object_array_get_idx(opts, j));
+                        gtk_string_list_append(sl, s ? s : "");
+                        if (value && s && EQ(value, s)) sel = j;
+                    }
+                    cw = gtk_drop_down_new(G_LIST_MODEL(sl), NULL);
+                    gtk_drop_down_set_selected(GTK_DROP_DOWN(cw), sel);
+                } else {
+                    cw = entry(name ? name : "Choice");
+                    if (value) gtk_editable_set_text(GTK_EDITABLE(cw), value);
+                }
+                gtk_widget_set_sensitive(cw, !ro);
+                APP(b, cw);
+            } else {
+                APP(b, cl(label(name ? name : "Text"), "muted"));
+                cw = entry(name ? name : "Text field");
+                if (value) gtk_editable_set_text(GTK_EDITABLE(cw), value);
+                gtk_widget_set_sensitive(cw, !ro);
+                APP(b, cw);
+            }
+            if (cw && !ro) {
+                g_object_set_data_full(G_OBJECT(cw), "ref", g_strdup(ref ? ref : ""), g_free);
+                g_object_set_data_full(G_OBJECT(cw), "kind", g_strdup(kind ? kind : "text"), g_free);
+                if (on_state) g_object_set_data_full(G_OBJECT(cw), "onState", g_strdup(on_state), g_free);
+                g_ptr_array_add(controls, cw);
+            }
+        }
+        cl(btn(b, NULL, "Save filled PDF copy", pdf_pro_save_form, d), "suggested-action");
+    }
+    json_object_put(data);
+}
+static void pdf_pro_open_forms(W *w, Doc *d) {
+    (void)w;
+    if (!d->pdf) return;
+    S(path) = scratch("json");
+    job(d->s, d, "pdf-forms", path, (char *[]){d->pdf, NULL}, pdf_pro_forms_ready);
+}
 static void pdf_pro_open(W *w, Doc *d) {
     (void)w;
     if (!d->pdf) return;
@@ -219,7 +358,7 @@ static void pdf_pro_open(W *w, Doc *d) {
 
     APP(b, cl(label("Link region • page and percentages from top left"), "section"));
     W *region = entry("page:left,top,width,height  e.g. 1:10,20,40,5");
-    W *target = entry("https://example.org or #2 for page 2");
+    W *target = entry("https://…, mailto:…, #2, #2:fitw, #2:x,y,z or @dest");
     APP(b,region);
     APP(b,target);
     g_object_set_data(G_OBJECT(b),"region",region);
@@ -269,11 +408,26 @@ static void pdf_pro_open(W *w, Doc *d) {
     btn(ov_buttons, NULL, "Choose image…", pdf_pro_pick_image, d);
     btn(ov_buttons, NULL, "Add image / drawn signature overlay", pdf_pro_run_overlay_image, d);
 
+    APP(b, cl(label("Forms (AcroForm)"), "section"));
+    btn(b, NULL, "Inspect & fill PDF form fields…", pdf_pro_open_forms, d);
+
+    APP(b, cl(label("Extract, reorder, duplicate & insert pages"), "section"));
+    W *page_spec = entry("Pages e.g. 1,3,2,2,4-z");
+    APP(b, page_spec);
+    g_object_set_data(G_OBJECT(b), "page_spec", page_spec);
+    btn(b, NULL, "Export selected / reordered pages", pdf_pro_run_pages, d);
+    W *insert_pdf = entry("PDF path to insert / append");
+    APP(b, insert_pdf);
+    W *ins_row = box(0, 6); APP(b, ins_row);
+    g_object_set_data(G_OBJECT(ins_row), "out", out);
+    g_object_set_data(G_OBJECT(ins_row), "insert_pdf", insert_pdf);
+    btn(ins_row, NULL, "Choose PDF…", pdf_pro_pick_insert, d);
+    btn(ins_row, NULL, "Append to output PDF", pdf_pro_run_insert, d);
+
     APP(b, cl(label("Split into page PDFs"), "section"));
     W *split_out = entry("New destination folder path (must not exist)");
     W *split_chunk = entry("Pages per file (1)");
     gtk_editable_set_text(GTK_EDITABLE(split_chunk), "1");
-    APP(b, split_out);
     W *split_row = box(0, 6); APP(b, split_row); APP(split_row, split_chunk);
     APP(split_row, split_out);
     g_object_set_data(G_OBJECT(b), "split_out", split_out);

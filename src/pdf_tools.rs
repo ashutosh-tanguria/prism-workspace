@@ -417,3 +417,260 @@ pub fn report(src: &str, staged: &Path, list: bool) -> Result<()> {
     }
     Ok(())
 }
+
+fn qpdf_resolve<'a>(objects: &'a Value, v: &'a Value) -> Option<&'a Value> {
+    match v.as_str() {
+        Some(r) if r.ends_with(" R") => objects.get(format!("obj:{r}")).and_then(|o| o.get("value")),
+        _ => Some(v),
+    }
+}
+
+fn qpdf_str(v: &Value) -> String {
+    match v.as_str() {
+        Some(s) => s.strip_prefix("u:").or_else(|| s.strip_prefix("b:")).unwrap_or(s).to_owned(),
+        None => String::new(),
+    }
+}
+
+fn collect_fields(
+    objects: &Value,
+    node_ref: &str,
+    prefix: &str,
+    depth: usize,
+    out: &mut Vec<Value>,
+) {
+    if depth > 16 || out.len() >= 500 {
+        return;
+    }
+    let Some(dict) = objects.get(format!("obj:{node_ref}")).and_then(|o| o.get("value")) else {
+        return;
+    };
+    let part = dict.get("/T").map(qpdf_str).unwrap_or_default();
+    let full = if prefix.is_empty() {
+        part
+    } else if part.is_empty() {
+        prefix.to_owned()
+    } else {
+        format!("{prefix}.{part}")
+    };
+    let ft = dict.get("/FT").and_then(Value::as_str);
+    let kids = dict.get("/Kids").and_then(|k| qpdf_resolve(objects, k)).and_then(Value::as_array);
+    let is_field = ft.is_some();
+    if let Some(children) = kids {
+        // Recurse into non-terminal parent nodes or containers whose children are fields.
+        let child_has_name = children.iter().any(|c| {
+            c.as_str()
+                .and_then(|r| objects.get(format!("obj:{r}")))
+                .and_then(|o| o.get("value"))
+                .and_then(|d| d.get("/T"))
+                .is_some()
+        });
+        if !is_field || child_has_name {
+            for c in children {
+                if let Some(r) = c.as_str().filter(|s| s.ends_with(" R")) {
+                    collect_fields(objects, r, &full, depth + 1, out);
+                }
+            }
+            if !is_field {
+                return;
+            }
+        }
+    }
+    let Some(ft) = ft else { return; };
+    let ff = dict.get("/Ff").and_then(Value::as_u64).unwrap_or(0);
+    let readonly = (ff & 1) != 0;
+    let kind = match ft {
+        "/Tx" => "text",
+        "/Btn" if (ff & (1 << 16)) != 0 => "pushbutton",
+        "/Btn" if (ff & (1 << 15)) != 0 => "radio",
+        "/Btn" => "checkbox",
+        "/Ch" => "choice",
+        _ => return,
+    };
+    if kind == "pushbutton" {
+        return;
+    }
+    let value = match dict.get("/V") {
+        Some(v) => {
+            if let Some(s) = v.as_str() {
+                if s.starts_with('/') {
+                    s[1..].to_owned()
+                } else {
+                    qpdf_str(v)
+                }
+            } else {
+                String::new()
+            }
+        }
+        None => String::new(),
+    };
+    let mut options = Vec::new();
+    if kind == "choice" {
+        if let Some(arr) = dict.get("/Opt").and_then(|o| qpdf_resolve(objects, o)).and_then(Value::as_array) {
+            for item in arr.iter().take(200) {
+                if let Some(pair) = item.as_array() {
+                    if let Some(v) = pair.first() {
+                        options.push(qpdf_str(v));
+                    }
+                } else {
+                    options.push(qpdf_str(item));
+                }
+            }
+        }
+    }
+    let mut on_state = "Yes".to_owned();
+    if kind == "checkbox" {
+        let mut ap_dict = dict.get("/AP").and_then(|v| qpdf_resolve(objects, v));
+        if ap_dict.is_none() {
+            if let Some(first_kid) = kids.and_then(|k| k.first()).and_then(Value::as_str) {
+                ap_dict = objects
+                    .get(format!("obj:{first_kid}"))
+                    .and_then(|o| o.get("value"))
+                    .and_then(|d| d.get("/AP"))
+                    .and_then(|v| qpdf_resolve(objects, v));
+            }
+        }
+        if let Some(n) = ap_dict.and_then(|a| a.get("/N")).and_then(|v| qpdf_resolve(objects, v)).and_then(Value::as_object) {
+            if let Some(k) = n.keys().find(|k| k.starts_with('/') && *k != "/Off") {
+                on_state = k[1..].to_owned();
+            }
+        }
+    }
+    out.push(json!({
+        "ref": node_ref,
+        "name": if full.is_empty() { node_ref } else { &full },
+        "kind": kind,
+        "value": value,
+        "readonly": readonly,
+        "options": options,
+        "onState": on_state,
+    }));
+}
+
+fn forms_snapshot(src: &str, staged: &Path) -> Result<(std::path::PathBuf, Value, String)> {
+    if fs::metadata(src)?.len() > 512 << 20 {
+        return Err("PDF exceeds 512 MiB".into());
+    }
+    let source = staged.with_extension("form-src.pdf");
+    fs::copy(src, &source)?;
+    let meta = staged.with_extension("form-meta.json");
+    run(Command::new("qpdf")
+        .args(["--json=2", "--json-key=qpdf", "--json-stream-data=none"])
+        .arg(&source)
+        .stdout(File::create(&meta)?))?;
+    if fs::metadata(&meta)?.len() > 32 << 20 {
+        return Err("PDF metadata exceeds 32 MiB".into());
+    }
+    let bytes = fs::read(&meta)?;
+    let revision = openssl::sha::sha256(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let doc: Value = serde_json::from_slice(&bytes)?;
+    if !doc["qpdf"][1]["trailer"]["value"]["/Encrypt"].is_null() {
+        return Err("Encrypted documents require an unlocked copy first".into());
+    }
+    Ok((source, doc, revision))
+}
+
+/// Inspect interactive AcroForm fields (XFA excluded) into a JSON manifest.
+pub fn list_forms(src: &str, staged: &Path) -> Result<()> {
+    let (_source, doc, revision) = forms_snapshot(src, staged)?;
+    let objects = &doc["qpdf"][1];
+    let root_ref = objects["trailer"]["value"]["/Root"].as_str();
+    let acro_ref = root_ref
+        .and_then(|r| objects.get(format!("obj:{r}")))
+        .and_then(|o| o.get("value"))
+        .and_then(|d| d.get("/AcroForm"));
+    let mut fields = Vec::new();
+    if let Some(af) = acro_ref.and_then(|v| qpdf_resolve(objects, v)) {
+        if let Some(list) = af.get("/Fields").and_then(|v| qpdf_resolve(objects, v)).and_then(Value::as_array) {
+            for item in list {
+                if let Some(r) = item.as_str().filter(|s| s.ends_with(" R")) {
+                    collect_fields(objects, r, "", 0, &mut fields);
+                }
+            }
+        }
+    }
+    serde_json::to_writer(
+        File::create(staged)?,
+        &json!({"revision": revision, "fields": fields}),
+    )?;
+    Ok(())
+}
+
+/// Fill interactive AcroForm fields from a JSON patch `{revision, values: [{ref, kind, value, onState}]}`.
+pub fn fill_forms(src: &str, staged: &Path, patch_path: &str) -> Result<()> {
+    if fs::metadata(patch_path)?.len() > 1 << 20 {
+        return Err("Form data exceeds 1 MiB".into());
+    }
+    let patch_doc: Value = serde_json::from_slice(&fs::read(patch_path)?)?;
+    let (source, mut doc, revision) = forms_snapshot(src, staged)?;
+    let expected = patch_doc["revision"].as_str().unwrap_or("");
+    if expected != revision {
+        return Err("PDF changed since form was opened. Reopen the form dialog.".into());
+    }
+    let values = patch_doc["values"].as_array().ok_or("Missing form values")?;
+    let mut updates = json!({});
+    let objects = &doc["qpdf"][1];
+    for item in values.iter().take(500) {
+        let Some(r) = item["ref"].as_str().filter(|s| s.ends_with(" R")) else {
+            continue;
+        };
+        let key = format!("obj:{r}");
+        let Some(mut entry) = objects.get(&key).cloned() else {
+            continue;
+        };
+        let kind = item["kind"].as_str().unwrap_or("text");
+        let val = item["value"].as_str().unwrap_or("");
+        if val.len() > 4096 || val.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+            return Err("Invalid form field value".into());
+        }
+        let dict = entry["value"].as_object_mut().ok_or("Invalid form object")?;
+        if kind == "checkbox" {
+            let on = item["onState"].as_str().filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')).unwrap_or("Yes");
+            let state = if val == "1" || val.eq_ignore_ascii_case("true") || val == on {
+                format!("/{on}")
+            } else {
+                "/Off".to_owned()
+            };
+            dict.insert("/V".into(), json!(state));
+            dict.insert("/AS".into(), json!(state));
+        } else {
+            dict.insert("/V".into(), json!(format!("u:{val}")));
+            // Drop stale appearance stream so viewers regenerate from /V via /NeedAppearances.
+            dict.remove("/AP");
+        }
+        updates[key] = entry;
+    }
+    // Set /NeedAppearances true on /AcroForm so readers draw updated field text.
+    if let Some(root_ref) = objects["trailer"]["value"]["/Root"].as_str() {
+        let root_val = objects.get(format!("obj:{root_ref}")).and_then(|o| o.get("value"));
+        if let Some(af_val) = root_val.and_then(|d| d.get("/AcroForm")) {
+            if let Some(af_ref) = af_val.as_str().filter(|s| s.ends_with(" R")) {
+                let af_key = format!("obj:{af_ref}");
+                if let Some(mut af_entry) = objects.get(&af_key).cloned() {
+                    if let Some(m) = af_entry["value"].as_object_mut() {
+                        m.insert("/NeedAppearances".into(), json!(true));
+                    }
+                    updates[af_key] = af_entry;
+                }
+            } else if af_val.is_object() {
+                let root_key = format!("obj:{root_ref}");
+                if let Some(mut root_entry) = objects.get(&root_key).cloned() {
+                    if let Some(m) = root_entry["value"]["/AcroForm"].as_object_mut() {
+                        m.insert("/NeedAppearances".into(), json!(true));
+                    }
+                    updates[root_key] = root_entry;
+                }
+            }
+        }
+    }
+    doc["qpdf"][1] = updates;
+    let update_file = staged.with_extension("form-patch.json");
+    serde_json::to_writer(File::create(&update_file)?, &doc)?;
+    run(Command::new("qpdf")
+        .arg(&source)
+        .arg(format!("--update-from-json={}", update_file.display()))
+        .arg(staged))
+}

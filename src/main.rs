@@ -160,6 +160,8 @@ fn worker(a: &[String]) -> Result<()> {
         "pdf-links" => pdf_crop::page_links(src,&staged,arg,None)?,
         "pdf-link-edit" => pdf_crop::page_links(src,&staged,arg,Some(a.get(4).ok_or("Missing target")?))?,
         "pdf-link" => pdf_crop::link(src, &staged, arg, a.get(4).ok_or("Missing target")?)?,
+        "pdf-forms" => pdf_tools::list_forms(src, &staged)?,
+        "pdf-fill" => pdf_tools::fill_forms(src, &staged, arg)?,
         "crop" => pdf_crop::export(src, &staged, arg)?,
         "stamp-text" => {
             let av = |i: usize| a.get(i).map(String::as_str).ok_or("Missing argument");

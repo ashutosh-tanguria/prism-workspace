@@ -5,8 +5,10 @@ static void follow_pdf_link(W *w,Doc *d) {
         Flow *f=d->flow;
         if (f && f->columns) flow_jump(f,n);
         else {d->number=n;render(d);}
-    } else if (g_str_has_prefix(target,"https://")) {
+    } else if (g_str_has_prefix(target,"https://") || g_str_has_prefix(target,"mailto:")) {
         gtk_show_uri(GTK_WINDOW(gtk_widget_get_root(w)),target,GDK_CURRENT_TIME);
+    } else if (target[0]=='@') {
+        msg(d->s,"Named destination: search bookmarks or document outline");
     }
     dismiss(w);
 }
