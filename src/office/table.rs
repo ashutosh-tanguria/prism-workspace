@@ -5,41 +5,54 @@ pub(super) fn read(table: Node, body: &mut String) -> Result<()> {
     if table.descendants().skip(1).any(|n| {
         matches!(
             n.tag_name().name(),
-            "tbl"
-                | "gridSpan"
-                | "vMerge"
-                | "hMerge"
-                | "drawing"
-                | "pict"
-                | "object"
-                | "br"
-                | "fldChar"
-                | "oMath"
+            "tbl" | "drawing" | "pict" | "object" | "fldChar" | "oMath"
         )
     }) {
-        return Err("Nested, merged or rich table needs compatibility preview".into());
+        return Err("Nested or embedded-object table needs compatibility preview".into());
     }
-    let mut columns = None;
-    for (i, row) in table.children().filter(|n| named(*n, "tr")).enumerate() {
+    let mut rows_out: Vec<Vec<String>> = Vec::new();
+    let mut max_cols = 0usize;
+    for row in table.children().filter(|n| named(*n, "tr")) {
+        let mut cells = Vec::new();
+        for cell in row.children().filter(|n| named(*n, "tc")) {
+            let value = paragraphs(cell, 4096)?
+                .replace(['\n', '\r'], " ")
+                .replace('|', "/")
+                .replace("[[image:", "[image:");
+            let span = cell
+                .children()
+                .find(|n| named(*n, "tcPr"))
+                .and_then(|p| p.children().find(|n| named(*n, "gridSpan")))
+                .and_then(|g| g.attributes().find(|a| a.name() == "val"))
+                .and_then(|a| a.value().parse::<usize>().ok())
+                .unwrap_or(1)
+                .clamp(1, 12);
+            cells.push(value);
+            for _ in 1..span {
+                cells.push(String::new());
+            }
+            if cells.len() > 12 {
+                return Err("Table exceeds 12 columns".into());
+            }
+        }
+        if cells.is_empty() {
+            continue;
+        }
+        max_cols = max_cols.max(cells.len());
+        rows_out.push(cells);
+    }
+    for (i, mut row) in rows_out.into_iter().enumerate() {
+        row.resize(max_cols, String::new());
         if i > 0 {
-            body.push('\n')
+            body.push('\n');
         }
         body.push('|');
-        let mut count = 0;
-        for cell in row.children().filter(|n| named(*n, "tc")) {
-            let value = paragraphs(cell, 4096)?;
-            if value.contains(['|', '\n']) || value.contains("[[image:") {
-                return Err("Unsupported multi-paragraph or delimited table cell".into());
-            }
-            body.push_str(&value);
+        for cell in row {
+            body.push_str(&cell);
             body.push('|');
-            count += 1;
-            if body.len() > 65536 {
-                return Err("Document table exceeds page budget".into());
-            }
         }
-        if !(1..=12).contains(&count) || columns.replace(count).is_some_and(|old| old != count) {
-            return Err("Expected rectangular table with at most 12 columns".into());
+        if body.len() > 65536 {
+            return Err("Document table exceeds page budget".into());
         }
     }
     Ok(())

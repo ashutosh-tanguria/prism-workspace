@@ -35,6 +35,8 @@ static void save_slide_data(W *w,Studio *s) {
     setj(l,"text",js(text));
     if (chart) {
         setj(l,"barChart",jd(1));
+        W *kind_w=g_object_get_data(G_OBJECT(w),"chart-kind");
+        if (kind_w) setj(l,"chartKind",jd((double)gtk_drop_down_get_selected(GTK_DROP_DOWN(kind_w))));
         setj(l,"align",jd(1));
     } else {
         slide_set_weights(l,"tableRows",rows);
@@ -49,8 +51,14 @@ static void slide_data_editor(W *w,Studio *s) {
     gboolean chart=EQ(gtk_widget_get_tooltip_text(w),"Chart");
     J *l=slide_selected(s);
     gboolean edit=l && (chart ? integer(l,"barChart") : field(l,"tableCols")!=NULL);
-    W *body=dialog(s->d->s,chart ? "Column chart" : "Slide table",510,380);
-    APP(body,gtk_label_new(chart ? "One label and number per row, separated by Tab" : "Tab for next column, Enter for next row"));
+    W *body=dialog(s->d->s,chart ? "Slide chart" : "Slide table",510,410);
+    APP(body,gtk_label_new(chart ? "Label, Tab, then 1–6 numbers per row (multi-series)" : "Tab for next column, Enter for next row"));
+    W *kind_w=NULL;
+    if (chart) {
+        kind_w=gtk_drop_down_new_from_strings((const char *[]){"Column chart","Horizontal bar chart","Line chart","Pie chart",NULL});
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(kind_w),edit ? (guint)CLAMP(integer(l,"chartKind"),0,3) : 0);
+        APP(body,kind_w);
+    }
     W *input=gtk_text_view_new();
     gtk_text_view_set_accepts_tab(GTK_TEXT_VIEW(input),TRUE);
     gtk_widget_set_vexpand(input,TRUE);
@@ -67,6 +75,7 @@ static void slide_data_editor(W *w,Studio *s) {
     W *apply=btn(body,NULL,edit ? "Update selected" : "Insert",save_slide_data,s);
     g_object_set_data(G_OBJECT(apply),"editor",input);
     g_object_set_data(G_OBJECT(apply),"header",header);
+    g_object_set_data(G_OBJECT(apply),"chart-kind",kind_w);
     g_object_set_data(G_OBJECT(apply),"error",error);
     g_object_set_data(G_OBJECT(apply),"edit",GINT_TO_POINTER(edit));
     gtk_widget_grab_focus(input);
