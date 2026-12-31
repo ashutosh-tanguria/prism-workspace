@@ -129,13 +129,14 @@ class Pocket:ComponentActivity(){
         }
         LaunchedEffect(paired,cycle) {
             if (paired) {
+                library=withContext(Dispatchers.IO) { wireless.files() }
                 syncing=true
                 try {
                     status = withContext(Dispatchers.IO) { runCatching { wireless.run() }.getOrElse { wireless.status } }
                 } finally {
                     syncing=false
                     if (wireless.code.isNotEmpty()) library=withContext(Dispatchers.IO) {
-                        wireless.library.walkTopDown().filter { it.isFile && !it.name.startsWith('.') }.toList()
+                        wireless.files()
                     }
                 }
             } else library=emptyList()
@@ -310,7 +311,7 @@ class Pocket:ComponentActivity(){
                     }
                     if (slides != null) Text("PPTX preview · simplified layouts", Modifier.padding(horizontal = 16.dp),
                         style = MaterialTheme.typography.labelSmall)
-                    if (status.isNotEmpty()) Text(status, Modifier.padding(horizontal = 16.dp))
+                    if (status.isNotEmpty() && status!=wireless.status) Text(status, Modifier.padding(horizontal = 16.dp))
                     ContinuousPdf(currentUri.toString(), prefs, pages, page,
                         renderPage = { index -> slides?.render(index, 1440) ?: render(currentUri, index, 1440).first },
                         openPage = { index -> if (index != page) bitmap = null; page = index; pure = true },
@@ -422,11 +423,12 @@ class Pocket:ComponentActivity(){
                     2->{Notebook(prefs);Sketch(prefs)}
                     3->{Text("Images to PDF");Button(onClick={select.launch(arrayOf("image/*"))}){Text("Select images • up to 24")};if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text(if (images.size == 1) "Export 1 page" else "Export ${images.size} pages")}}
                     4->{
-                        Surface(shape=RoundedCornerShape(22.dp),color=colors.primary.copy(alpha=.09f)) {
+                        Surface(shape=RoundedCornerShape(22.dp),color=colors.primary.copy(alpha=.09f),contentColor=colors.onSurface) {
                             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Text("Wireless library",style=MaterialTheme.typography.titleLarge)
                                 if (paired) {
                                     Text(if (syncing) "Syncing…" else wireless.status)
+                                    if (!wireless.scheduled) Text("Automatic sync unavailable. Use Sync now.",color=colors.error)
                                     Text("Files appear in Files. A selected phone folder is copied to Phone on desktop. Originals stay untouched. Sync can use mobile data.")
                                     OutlinedButton(enabled=!syncing,onClick={chooseSync.launch(null)}) { Text("Select phone folder") }
                                     Row {
@@ -437,7 +439,7 @@ class Pocket:ComponentActivity(){
                                     Text("Choose Wireless in PRISM Sync on desktop. Scan or paste its private code below to sync automatically, including on mobile data.")
                                     Button(enabled=invitation.startsWith("PS3|"),onClick={
                                         runCatching { wireless.pair(invitation); invitation=""; paired=true }
-                                            .onFailure { status="Invalid library code" }
+                                            .onFailure { status=if (it is IllegalArgumentException) "Invalid library code" else "Could not save pairing" }
                                     }) { Text("Trust desktop and sync") }
                                 }
                             }

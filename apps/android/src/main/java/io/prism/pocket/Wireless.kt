@@ -128,6 +128,9 @@ internal class Wireless(private val context: Context) {
     val status get() = config.getString("status","Waiting for desktop").orEmpty()
     private val scheduler get() = context.getSystemService(JobScheduler::class.java)
 
+    val scheduled get() = scheduler.getPendingJob(39471)!=null
+    fun files() = library.walkTopDown().filter { it.isFile && !it.name.startsWith('.') }.sortedBy { it.path }.toList()
+
     fun pair(value: String) {
         val parts = value.trim().split('|')
         require(parts.size==5 && parts[0]=="PS3" && parts.slice(2..3).all { it.matches(Regex("[a-f0-9]{64}")) })
@@ -135,8 +138,11 @@ internal class Wireless(private val context: Context) {
         check(code.isEmpty())
         val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         check(config.edit().putString("peer",value.trim()).putString("client",key.hex()).commit())
-        scheduler.schedule(JobInfo.Builder(39471,ComponentName(context,WirelessJob::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000L).build())
+        // An OS scheduling restriction must never invalidate a saved credential.
+        runCatching {
+            scheduler.schedule(JobInfo.Builder(39471,ComponentName(context,WirelessJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000L).build())
+        }
     }
 
     fun forget() {
@@ -211,8 +217,9 @@ internal class Wireless(private val context: Context) {
         val snapshot = prefs.all
         for ((key,value) in snapshot) if (key.startsWith(prefix) && value is String)
             ink.put(key.removePrefix(prefix),JSONArray(value))
+        val prior = JSONObject(config.getString("ink:$hash","{}"))
         val page = if (snapshot["identity.$uri"]==hash) prefs.getInt(pageKey,-1)+1 else 0
-        channel.send(request.put("op","read").put("page",page).put("previous",config.getInt("page:$hash",0)).put("ink",ink))
+        channel.send(request.put("op","read").put("page",page).put("previous",config.getInt("page:$hash",0)).put("ink",ink).put("prior",prior))
         val result = JSONObject(channel.line())
         val next = result.getInt("page")
         val edit = prefs.edit().putString("identity.$uri",hash)
@@ -221,6 +228,9 @@ internal class Wireless(private val context: Context) {
             else if (snapshot["identity.$uri"]!=hash) edit.remove(pageKey)
         }
         val layers = result.getJSONObject("ink")
+        for (n in prior.keys()) {
+            if (!layers.has(n) && prefs.all[prefix+n]==snapshot[prefix+n]) edit.remove(prefix+n)
+        }
         for (n in layers.keys()) {
             require(n.toInt() in 1..100000)
             val marks = layers.getJSONArray(n)
@@ -228,7 +238,7 @@ internal class Wireless(private val context: Context) {
             if (prefs.all[prefix+n]==snapshot[prefix+n]) edit.putString(prefix+n,marks.toString())
         }
         check(edit.commit())
-        config.edit().putInt("page:$hash",next).apply()
+        config.edit().putInt("page:$hash",next).putString("ink:$hash",layers.toString()).apply()
     }
 
     fun run(): String = synchronized(lock) {
@@ -237,7 +247,7 @@ internal class Wireless(private val context: Context) {
         val (_,host,pin,token,relay) = session.split('|')
         val root = library.apply { mkdirs() }
         try {
-            config.getString("tree",null)?.let { collect(Uri.parse(it),root) }
+            val treeError = runCatching { config.getString("tree",null)?.let { collect(Uri.parse(it),root) } }.isFailure
             val addresses = sequence { yield(host); yield(discover(pin)); yield(relay) }.filterNotNull().filter { it.isNotBlank() }.distinct()
             val (address,socket) = addresses.mapNotNull { addr -> runCatching { addr to connect(addr,pin) }.getOrNull() }
                 .firstOrNull() ?: error("Offline · retry scheduled")
@@ -279,7 +289,7 @@ internal class Wireless(private val context: Context) {
                 peer.send(JSONObject().put("op","done"))
                 check(peer.line()=="true")
                 val route = if (address==relay) "Forward" else "Direct"
-                "$route · $changed transferred · ${names.size} files"
+                "$route · $changed transferred · ${names.size} files" + if (treeError) " · Check phone folder grant" else ""
             }.also { config.edit().putString("status",it).apply() }
         } catch (e: Exception) {
             config.edit().putString("status",e.message?.take(96) ?: "Disconnected · retry scheduled").apply()

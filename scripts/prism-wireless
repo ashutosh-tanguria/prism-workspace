@@ -93,22 +93,34 @@ def reading(path, request):
         out = {}
         for n in layers.keys() | request['ink'].keys():
             check(n.isdigit() and 1 <= int(n) <= 100000)
-            lines = layers.get(n, [])
-            before = len(lines)
-            marks = []
-            for line in lines:
-                tool = line[0].get('tool',1) if isinstance(line[0],dict) else (3 if line[0] else 1)
-                if tool in (1,2,3):
-                    marks.append([tool==3]+[max(0,min(10000,round(x*10000))) for x in line[1:]])
-            seen = {tuple(m) for m in marks}
-            for m in request['ink'].get(n,[]):
+            original = layers.get(n, [])
+            lines, marks = [], []
+            incoming = request['ink'].get(n,[])
+            previous = request.get('prior',{}).get(n,[])
+            for m in incoming + previous:
                 check(isinstance(m,list) and 3<=len(m)<=16385 and len(m)%2 and type(m[0]) is bool
                       and all(type(x) is int and 0<=x<=10000 for x in m[1:]))
+            # Remove only strokes previously acknowledged by both peers. Keep
+            # new concurrent strokes and all native objects, including comments.
+            base = {tuple(m) for m in previous}
+            removed = base - {tuple(m) for m in incoming}
+            for line in original:
+                tool = line[0].get('tool',1) if isinstance(line[0],dict) else (3 if line[0] else 1)
+                if tool in (1,2,3):
+                    m = [tool==3]+[max(0,min(10000,round(x*10000))) for x in line[1:]]
+                    if tuple(m) in removed:
+                        continue
+                    marks.append(m)
+                lines.append(line)
+            seen = base | {tuple(m) for m in marks}
+            for m in incoming:
                 if tuple(m) not in seen:
                     seen.add(tuple(m))
                     marks.append(m)
                     lines.append([{'tool':3 if m[0] else 1}]+[x/10000 for x in m[1:]])
-            if len(lines) > before:
+            if lines != original:
+                if removed:
+                    write('wireless-backup:'+prefix+n,json.dumps(original,separators=(',',':')))
                 write(prefix+n,json.dumps(lines,separators=(',',':')))
             if marks:
                 out[n] = marks
@@ -120,7 +132,7 @@ class Peer(socketserver.StreamRequestHandler):
         self.wfile.write(json.dumps(data,separators=(',',':')).encode()+b'\n')
 
     def read(self):
-        line = self.rfile.readline(4<<20)
+        line = self.rfile.readline(8<<20)
         check(line.endswith(b'\n'))
         return json.loads(line)
 
@@ -139,6 +151,7 @@ class Peer(socketserver.StreamRequestHandler):
                     f.write(client)
             check(hmac.compare_digest(client,trust.read_text()))
             root = server.root
+            check(root.is_dir() and root.resolve()==root)
             self.send(manifest(root))
             while True:
                 r = self.read()

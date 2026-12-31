@@ -267,7 +267,7 @@ internal fun PureReader(
         AnimatedVisibility(visible = controls && !draw, modifier = Modifier.align(Alignment.TopCenter),
             enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it }) {
             Surface(Modifier.statusBarsPadding().padding(10.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp), color = colors.surface.copy(alpha = .95f),
+                shape = RoundedCornerShape(24.dp), color = colors.surface.copy(alpha = .95f), contentColor = colors.onSurface,
                 border = BorderStroke(1.dp, colors.outline.copy(alpha = .32f))) {
                 Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tool("Exit", action = exit)
@@ -283,7 +283,7 @@ internal fun PureReader(
         AnimatedVisibility(visible = controls || bitmap == null, modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it }) {
             Surface(Modifier.navigationBarsPadding().padding(10.dp),
-                shape = RoundedCornerShape(24.dp), color = colors.surface.copy(alpha = .97f),
+                shape = RoundedCornerShape(24.dp), color = colors.surface.copy(alpha = .97f), contentColor = colors.onSurface,
                 border = BorderStroke(1.dp, colors.outline.copy(alpha = .32f))) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (pages > 1 && !draw) {

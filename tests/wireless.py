@@ -61,6 +61,9 @@ with tempfile.TemporaryDirectory() as tmp:
         for i in range(2):
             send(s,op='read',name=original.name,base=files[original.name],previous=0,page=3,ink={'2':[[False,1,2,3,4]]})
             assert json.loads(s.readline())=={'page':3,'ink':{'2':[[False,1,2,3,4]]}}
+        send(s,op='read',name=original.name,base=files[original.name],previous=3,page=4,
+             prior={'2':[[False,1,2,3,4]]},ink={'2':[[True,5,6,7,8]]})
+        assert json.loads(s.readline())=={'page':4,'ink':{'2':[[True,5,6,7,8]]}}
         send(s,op='get',name='../workspace.sqlite',base='',offset=0)
         assert not s.readline()
     assert (root/put['name']).read_bytes()==data
