@@ -31,6 +31,9 @@ typedef struct {
     double x, y, z, ox, oy;
     W *area, *note, *pen, *eraser, *connect, *marker;
     J *first;
+    GHashTable *selected;
+    gboolean marquee, group_drag;
+    double mq_x0, mq_y0, mq_x1, mq_y1;
     GQueue undo, redo;
     BoardPreview previews[BOARD_PREVIEW_LIMIT];
     guint64 preview_clock;
@@ -61,6 +64,7 @@ static void board_history_push(GQueue *q, const char *value) {
 static void board_free(void *p) {
     Board *b = p;
     if (b->preview_tick) g_source_remove(b->preview_tick);
+    if (b->selected) g_hash_table_destroy(b->selected);
     for (int j = 0; j < BOARD_PREVIEW_LIMIT; j++) board_preview_clear(&b->previews[j]);
     json_object_put(b->root);
     g_queue_clear_full(&b->undo, g_free);
@@ -73,42 +77,268 @@ static void persist(Board *b) {
     board_redraw(b);
     board_schedule_previews(b);
 }
+static void board_open(Shell *s, const char *name);
 static void checkpoint(Board *b) {
     board_history_push(&b->undo, encode(b->root));
     g_queue_clear_full(&b->redo, g_free);
 }
-static void board_snapshot(W *w, Board *b) {
-    S(key) = F("snapshot:%s", b->d->path);
-    if (!g_object_get_data(G_OBJECT(w),"restore")) {
-        msg(b->d->s, put(key,encode(b->root)) ? "Board snapshot saved • linked files stay in place" : "Snapshot failed");
-        return;
+static gboolean board_is_selected(Board *b, J *n) {
+    const char *id = n ? str(n, "id") : NULL;
+    return b->selected && id && g_hash_table_contains(b->selected, id);
+}
+static void board_select_set(Board *b, J *n, gboolean on) {
+    const char *id = n ? str(n, "id") : NULL;
+    if (!id) return;
+    if (!b->selected) b->selected = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    if (on) g_hash_table_add(b->selected, g_strdup(id));
+    else g_hash_table_remove(b->selected, id);
+}
+static void board_select_clear(Board *b) {
+    if (b->selected) g_hash_table_remove_all(b->selected);
+}
+static guint board_select_count(Board *b) {
+    return b->selected ? g_hash_table_size(b->selected) : 0;
+}
+static void board_auto_backup(Board *b, const char *reason) {
+    if (!b || !b->root) return;
+    S(hkey) = F("history:%s", b->d->path);
+    S(raw) = get(hkey, "[]");
+    J *list = json_tokener_parse(raw);
+    if (!list || !json_object_is_type(list, json_type_array)) {
+        if (list) json_object_put(list);
+        list = json_object_new_array();
     }
-    S(saved) = get(key,NULL);
+    J *entry = json_object_new_object();
+    g_autoptr(GDateTime) now = g_date_time_new_now_local();
+    S(ts) = g_date_time_format(now, "%Y-%m-%d %H:%M:%S");
+    setj(entry, "time", js(ts));
+    setj(entry, "reason", js(reason ? reason : "Manual snapshot"));
+    setj(entry, "cards", jd((double)len(b->nodes)));
+    setj(entry, "data", js(encode(b->root)));
+    push(list, entry);
+    while (len(list) > 5) json_object_array_del_idx(list, 0, 1);
+    put(hkey, encode(list));
+    json_object_put(list);
+}
+static void board_restore_payload(Board *b, const char *saved, const char *notice) {
     J *root = saved ? json_tokener_parse(saved) : NULL;
-    if (!root || !json_object_is_type(field(root,"nodes"),json_type_array) ||
-        !json_object_is_type(field(root,"edges"),json_type_array)) {
+    if (!root || !json_object_is_type(field(root, "nodes"), json_type_array) ||
+        !json_object_is_type(field(root, "edges"), json_type_array)) {
         if (root) json_object_put(root);
-        msg(b->d->s,"No usable snapshot for this Space");
+        msg(b->d->s, "No usable snapshot for this Space");
         return;
     }
-    if (strlen(encode(b->root))+1 > BOARD_HISTORY_BYTES) {
+    if (strlen(encode(b->root)) + 1 > BOARD_HISTORY_BYTES) {
         json_object_put(root);
-        msg(b->d->s,"Board exceeds Undo capacity • export a portable copy instead");
+        msg(b->d->s, "Board exceeds Undo capacity • export a portable copy instead");
         return;
     }
-    if (!put(b->d->path,saved)) {
+    board_auto_backup(b, "Before restore");
+    if (!put(b->d->path, saved)) {
         json_object_put(root);
-        msg(b->d->s,"Restore failed");
+        msg(b->d->s, "Restore failed");
         return;
     }
     checkpoint(b);
     json_object_put(b->root);
     b->root = root;
-    b->nodes = field(root,"nodes");
+    b->nodes = field(root, "nodes");
     b->first = b->item = NULL;
+    board_select_clear(b);
     board_redraw(b);
     board_schedule_previews(b);
-    msg(b->d->s,"Snapshot restored • Undo returns to the preceding board");
+    msg(b->d->s, notice);
+}
+static void board_history_restore_click(W *w, Board *b) {
+    const char *data = g_object_get_data(G_OBJECT(w), "snap-data");
+    if (data) board_restore_payload(b, data, "Backup restored • Undo returns to the preceding board");
+    dismiss(w);
+}
+static void board_history_copy_click(W *w, Board *b) {
+    const char *data = g_object_get_data(G_OBJECT(w), "snap-data");
+    if (!data) return;
+    S(id) = g_uuid_string_random();
+    S(copy_key) = F("%s · recovery %.6s", b->d->path, id);
+    if (!put(copy_key, data)) { msg(b->d->s, "Could not save recovered copy"); return; }
+    dismiss(w);
+    board_open(b->d->s, copy_key);
+    msg(b->d->s, "Opened recovered backup as a separate Space");
+}
+static void board_recovery_dialog(W *w, Board *b) {
+    (void)w;
+    S(hkey) = F("history:%s", b->d->path);
+    S(raw) = get(hkey, "[]");
+    J *list = json_tokener_parse(raw);
+    W *body = dialog(b->d->s, "Space recovery history", 480, 380);
+    W *col = box(1, 8);
+    APP(body, grow(scroll(col)));
+    if (!list || !json_object_is_type(list, json_type_array) || !len(list)) {
+        APP(col, cl(label("No automatic or manual backups yet."), "muted"));
+    } else {
+        for (int i = (int)len(list) - 1; i >= 0; i--) {
+            J *e = at(list, i);
+            const char *ts = str(e, "time") ?: "Backup";
+            const char *reason = str(e, "reason") ?: "";
+            const char *data = str(e, "data");
+            S(summary) = F("%s  ·  %s  ·  %.0f cards", ts, reason, val(e, "cards"));
+            APP(col, label(summary));
+            if (data) {
+                W *row = box(0, 6); APP(col, row);
+                W *r1 = btn(row, NULL, "Restore (undoable)", board_history_restore_click, b);
+                W *r2 = btn(row, NULL, "Open as copy", board_history_copy_click, b);
+                g_object_set_data_full(G_OBJECT(r1), "snap-data", g_strdup(data), g_free);
+                g_object_set_data_full(G_OBJECT(r2), "snap-data", g_strdup(data), g_free);
+            }
+        }
+    }
+    if (list) json_object_put(list);
+}
+static void board_new_subboard(W *w, Board *b) {
+    (void)w;
+    S(id) = g_uuid_string_random();
+    S(title) = *TXT(b->note) ? g_strdup(TXT(b->note)) : F("Sub-board %.6s", id);
+    S(key) = F("Space:%s · %.8s", title, id);
+    J *child = json_object_new_object();
+    setj(child, "prismVersion", json_object_new_int(1));
+    setj(child, "parentSpace", js(b->d->path));
+    setj(child, "nodes", json_object_new_array());
+    setj(child, "edges", json_object_new_array());
+    if (!put(key, encode(child))) { json_object_put(child); msg(b->d->s, "Could not create sub-board"); return; }
+    json_object_put(child);
+    checkpoint(b);
+    J *card = json_object_new_object();
+    S(cid) = g_uuid_string_random();
+    setj(card, "id", js(cid));
+    setj(card, "type", js("text"));
+    setj(card, "text", js(title));
+    setj(card, "prismSubBoard", js(key));
+    setj(card, "x", jd(80 + (len(b->nodes) % 3) * 235 / b->z - b->x));
+    setj(card, "y", jd(80 + (len(b->nodes) % 6 / 3) * 140 / b->z - b->y));
+    setj(card, "width", jd(220));
+    setj(card, "height", jd(116));
+    push(b->nodes, card);
+    if (*TXT(b->note)) gtk_editable_set_text(GTK_EDITABLE(b->note), "");
+    persist(b);
+    msg(b->d->s, "Sub-board created • double-click card to enter");
+}
+static void board_open_parent(W *w, Board *b) {
+    (void)w;
+    const char *parent = str(b->root, "parentSpace");
+    if (parent && *parent) board_open(b->d->s, parent);
+}
+static void board_sel_all(W *w, Board *b) {
+    (void)w;
+    for (size_t i = 0; i < len(b->nodes); i++) {
+        J *n = at(b->nodes, i);
+        if (!field(n, "prismInk")) board_select_set(b, n, TRUE);
+    }
+    board_redraw(b);
+    S(m) = F("%u cards selected", board_select_count(b));
+    msg(b->d->s, m);
+}
+static void board_sel_clear(W *w, Board *b) {
+    (void)w;
+    board_select_clear(b);
+    board_redraw(b);
+}
+static void board_sel_lock(W *w, Board *b) {
+    gboolean lock = g_object_get_data(G_OBJECT(w), "lock-val") != NULL;
+    if (!board_select_count(b)) return;
+    checkpoint(b);
+    for (size_t i = 0; i < len(b->nodes); i++) {
+        J *n = at(b->nodes, i);
+        if (board_is_selected(b, n)) setj(n, "locked", json_object_new_boolean(lock));
+    }
+    persist(b);
+    msg(b->d->s, lock ? "Locked selected cards" : "Unlocked selected cards");
+}
+static void board_sel_group(W *w, Board *b) {
+    W *name_w = g_object_get_data(G_OBJECT(gtk_widget_get_parent(w)), "group-name");
+    S(name) = g_strdup(name_w ? TXT(name_w) : "");
+    g_strstrip(name);
+    if (!*name || !board_select_count(b)) return;
+    checkpoint(b);
+    for (size_t i = 0; i < len(b->nodes); i++) {
+        J *n = at(b->nodes, i);
+        if (board_is_selected(b, n)) setj(n, "prismCollection", js(name));
+    }
+    persist(b);
+    dismiss(w);
+    msg(b->d->s, "Grouped selected cards into frame");
+}
+static void board_sel_duplicate(W *w, Board *b) {
+    (void)w;
+    if (!board_select_count(b)) return;
+    checkpoint(b);
+    size_t orig = len(b->nodes);
+    g_autoptr(GHashTable) next = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    for (size_t i = 0; i < orig; i++) {
+        J *n = at(b->nodes, i);
+        if (!board_is_selected(b, n)) continue;
+        J *copy = json_tokener_parse(encode(n));
+        S(id) = g_uuid_string_random();
+        setj(copy, "id", js(id));
+        setj(copy, "x", jd(val(copy, "x") + 28));
+        setj(copy, "y", jd(val(copy, "y") + 28));
+        json_object_object_del(copy, "locked");
+        push(b->nodes, copy);
+        g_hash_table_add(next, g_strdup(id));
+    }
+    if (b->selected) g_hash_table_destroy(b->selected);
+    b->selected = g_steal_pointer(&next);
+    persist(b);
+    msg(b->d->s, "Duplicated selected cards");
+}
+static void board_sel_delete(W *w, Board *b) {
+    if (!board_select_count(b)) return;
+    board_auto_backup(b, "Before deleting selected cards");
+    checkpoint(b);
+    J *edges = field(b->root, "edges");
+    for (int k = (int)len(edges) - 1; k >= 0; k--) {
+        J *e = at(edges, k);
+        if ((b->selected && str(e, "fromNode") && g_hash_table_contains(b->selected, str(e, "fromNode"))) ||
+            (b->selected && str(e, "toNode") && g_hash_table_contains(b->selected, str(e, "toNode"))))
+            json_object_array_del_idx(edges, k, 1);
+    }
+    for (int i = (int)len(b->nodes) - 1; i >= 0; i--) {
+        J *n = at(b->nodes, i);
+        if (board_is_selected(b, n) && !json_object_get_boolean(field(n, "locked")))
+            json_object_array_del_idx(b->nodes, i, 1);
+    }
+    board_select_clear(b);
+    persist(b);
+    dismiss(w);
+    msg(b->d->s, "Deleted selected unlocked cards (auto-backup saved)");
+}
+static void board_selection_dialog(W *w, Board *b) {
+    (void)w;
+    S(hdr) = F("Multi-selection (%u selected)", board_select_count(b));
+    W *body = dialog(b->d->s, hdr, 380, 260);
+    APP(body, cl(label("Shift-click cards or Shift-drag empty space to marquee-select."), "muted"));
+    W *r1 = box(0, 6); APP(body, r1);
+    btn(r1, NULL, "Select all", board_sel_all, b);
+    btn(r1, NULL, "Clear", board_sel_clear, b);
+    btn(r1, NULL, "Duplicate", board_sel_duplicate, b);
+    W *r2 = box(0, 6); APP(body, r2);
+    W *lk = btn(r2, NULL, "Lock selected", board_sel_lock, b);
+    g_object_set_data(G_OBJECT(lk), "lock-val", b);
+    btn(r2, NULL, "Unlock selected", board_sel_lock, b);
+    W *gname = entry("Frame / collection path (e.g. Week 1/Notes)");
+    W *grow_box = box(0, 6); APP(body, grow_box);
+    APP(grow_box, wide(gname));
+    g_object_set_data(G_OBJECT(grow_box), "group-name", gname);
+    btn(grow_box, NULL, "Group", board_sel_group, b);
+    cl(btn(body, NULL, "Delete selected unlocked cards", board_sel_delete, b), "destructive-action");
+}
+static void board_snapshot(W *w, Board *b) {
+    S(key) = F("snapshot:%s", b->d->path);
+    if (!g_object_get_data(G_OBJECT(w),"restore")) {
+        board_auto_backup(b, "Manual snapshot");
+        msg(b->d->s, put(key,encode(b->root)) ? "Board snapshot saved • linked files stay in place" : "Snapshot failed");
+        return;
+    }
+    S(saved) = get(key,NULL);
+    board_restore_payload(b, saved, "Snapshot restored • Undo returns to the preceding board");
 }
 static void history(W *w, Board *b) {
     gboolean undo = EQ(gtk_widget_get_tooltip_text(w), "Undo");
@@ -142,6 +372,26 @@ static void add_card(Doc *d, const char *p, double x, double y) {
     persist(b);
 }
 typedef struct { GWeakRef owner; } BoardPicker;
+static void board_pack_children(J *board, J *bundle, GHashTable *seen, int depth) {
+    if (depth > 8 || !board || !bundle) return;
+    J *nodes = field(board, "nodes");
+    if (!nodes) return;
+    for (size_t i = 0; i < len(nodes); i++) {
+        J *n = at(nodes, i);
+        const char *sub = str(n, "prismSubBoard");
+        if (!sub || !*sub || g_hash_table_contains(seen, sub)) continue;
+        if (g_hash_table_size(seen) >= 32) return;
+        g_hash_table_add(seen, g_strdup(sub));
+        S(raw) = get(sub, NULL);
+        J *child = raw ? json_tokener_parse(raw) : NULL;
+        if (!child || !json_object_is_type(field(child, "nodes"), json_type_array)) {
+            if (child) json_object_put(child);
+            continue;
+        }
+        setj(bundle, sub, child);
+        board_pack_children(child, bundle, seen, depth + 1);
+    }
+}
 static void bundle_destination(GtkNativeDialog *dialog, int response, BoardPicker *picker) {
     g_autoptr(GObject) owner = g_weak_ref_get(&picker->owner);
     Board *b = owner ? g_object_get_data(owner,"board") : NULL;
@@ -149,10 +399,20 @@ static void bundle_destination(GtkNativeDialog *dialog, int response, BoardPicke
         g_autoptr(GFile) file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(dialog));
         S(path) = file ? g_file_get_path(file) : NULL;
         S(snapshot) = scratch("json");
-        if (path && g_file_set_contents_full(snapshot,encode(b->root),-1,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL)) {
+        J *copy = json_tokener_parse(encode(b->root));
+        if (copy) {
+            J *subs = json_object_new_object();
+            g_autoptr(GHashTable) seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+            g_hash_table_add(seen, g_strdup(b->d->path));
+            board_pack_children(copy, subs, seen, 0);
+            if (json_object_object_length(subs) > 0) setj(copy, "subBoards", subs);
+            else json_object_put(subs);
+        }
+        if (path && copy && g_file_set_contents_full(snapshot,encode(copy),-1,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL)) {
             S(dest) = g_str_has_suffix(path,".prismspace") ? g_strdup(path) : F("%s.prismspace",path);
             job(b->d->s,NULL,"space-pack",dest,(char *[]){snapshot,NULL},NULL);
         } else msg(b->d->s,"Choose a local destination with enough space");
+        if (copy) json_object_put(copy);
     }
     g_weak_ref_clear(&picker->owner);
     g_free(picker);
@@ -399,13 +659,24 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
         cairo_set_source_rgba(c, .12, .15, .28, .09);
         cairo_fill(c);
         rounded(c, x, y, cw, ch);
+        const char *subboard = str(n, "prismSubBoard");
         if (dark) {
-            cairo_set_source_rgb(c, f ? .22 : .36, f ? .16 : .21, f ? .21 : .24);
-        } else
-            cairo_set_source_rgb(c, f ? .99 : 1, f ? .99 : .93, f ? .99 : .81);
+            if (subboard && *subboard) cairo_set_source_rgb(c, .16, .22, .32);
+            else cairo_set_source_rgb(c, f ? .22 : .36, f ? .16 : .21, f ? .21 : .24);
+        } else {
+            if (subboard && *subboard) cairo_set_source_rgb(c, .90, .94, 1);
+            else cairo_set_source_rgb(c, f ? .99 : 1, f ? .99 : .93, f ? .99 : .81);
+        }
         cairo_fill_preserve(c);
-        cairo_set_source_rgba(c, .88, .55, .53, .38);
+        if (board_is_selected(b, n)) {
+            cairo_set_line_width(c, 2.6 / z);
+            cairo_set_source_rgba(c, .18, .52, .98, .98);
+        } else {
+            cairo_set_line_width(c, 1. / z);
+            cairo_set_source_rgba(c, .88, .55, .53, .38);
+        }
         cairo_stroke(c);
+        cairo_set_line_width(c, 1.);
         if (z < .28)
             continue;
         S(name) = f ? g_path_get_basename(f) : g_strdup(str(n, "text"));
@@ -422,7 +693,7 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
         else
             cairo_set_source_rgb(c, .53, .24, .31);
         cairo_move_to(c, x + 16, y + 13);
-        const char *kind = "Note";
+        const char *kind = subboard && *subboard ? "Sub-board · Open ↗" : "Note";
         if (f) {
             S(ext) = g_ascii_strdown(strrchr(f, '.') ?: "", -1);
             gboolean folder = g_file_test(f, G_FILE_TEST_IS_DIR);
@@ -508,6 +779,16 @@ static void paint_board(GtkDrawingArea *a, cairo_t *c, int w, int h, void *data)
             cairo_stroke(c);
         }
     }
+    if (b->marquee) {
+        double rx = MIN(b->mq_x0, b->mq_x1), ry = MIN(b->mq_y0, b->mq_y1);
+        double rw = fabs(b->mq_x1 - b->mq_x0), rh = fabs(b->mq_y1 - b->mq_y0);
+        cairo_rectangle(c, rx, ry, rw, rh);
+        cairo_set_source_rgba(c, .18, .52, .98, .12);
+        cairo_fill_preserve(c);
+        cairo_set_line_width(c, 1.4 / z);
+        cairo_set_source_rgba(c, .18, .52, .98, .85);
+        cairo_stroke(c);
+    }
     board_schedule_previews(b);
 }
 static J *hit(Board *b, double x, double y) {
@@ -531,6 +812,9 @@ static void drag_begin(GtkGestureDrag *g, double x, double y, Board *b) {
         return;
     }
     b->resizing = FALSE;
+    b->marquee = FALSE;
+    b->group_drag = FALSE;
+    GdkModifierType mods = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g));
     b->item = hit(b, x, y);
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->pen)) ||
         gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->marker))) {
@@ -559,8 +843,13 @@ static void drag_begin(GtkGestureDrag *g, double x, double y, Board *b) {
     if (b->item) {
         checkpoint(b);
         b->resizing = board_grip(b, b->item, x, y);
+        b->group_drag = !b->resizing && board_is_selected(b, b->item) && board_select_count(b) > 1;
         b->ox = b->resizing ? card_width(b->item) : val(b->item, "x");
         b->oy = b->resizing ? card_height(b->item) : val(b->item, "y");
+    } else if (mods & GDK_SHIFT_MASK) {
+        b->marquee = TRUE;
+        b->mq_x0 = b->mq_x1 = x / b->z - b->x;
+        b->mq_y0 = b->mq_y1 = y / b->z - b->y;
     } else {
         b->ox = b->x;
         b->oy = b->y;
@@ -586,10 +875,18 @@ static void drag_update(GtkGestureDrag *g, double x, double y, Board *b) {
         } else if (b->resizing) {
             board_card_resize(b, x, y);
         } else {
+            double dx = b->ox + x - val(b->item, "x"), dy = b->oy + y - val(b->item, "y");
             const char *group=str(b->item,"prismCollection");
-            if (group && *group && (gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g)) & GDK_SHIFT_MASK)) {
+            if (b->group_drag) {
+                for (size_t j = 0; j < len(b->nodes); j++) {
+                    J *other = at(b->nodes, j);
+                    if (other == b->item || json_object_get_boolean(field(other, "locked")) || !board_is_selected(b, other))
+                        continue;
+                    setj(other, "x", jd(val(other, "x") + dx));
+                    setj(other, "y", jd(val(other, "y") + dy));
+                }
+            } else if (group && *group && (gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g)) & GDK_SHIFT_MASK)) {
                 S(prefix)=F("%s/",group);
-                double dx=b->ox+x-val(b->item,"x"),dy=b->oy+y-val(b->item,"y");
                 for(size_t j=0;j<len(b->nodes);j++) {
                     J *other=at(b->nodes,j);
                     const char *path=str(other,"prismCollection");
@@ -601,6 +898,11 @@ static void drag_update(GtkGestureDrag *g, double x, double y, Board *b) {
             setj(b->item, "x", jd(b->ox + x));
             setj(b->item, "y", jd(b->oy + y));
         }
+    } else if (b->marquee) {
+        double start_x = 0, start_y = 0;
+        gtk_gesture_drag_get_start_point(g, &start_x, &start_y);
+        b->mq_x1 = start_x / b->z - b->x + x;
+        b->mq_y1 = start_y / b->z - b->y + y;
     } else {
         b->x = b->ox + x;
         b->y = b->oy + y;
@@ -608,10 +910,30 @@ static void drag_update(GtkGestureDrag *g, double x, double y, Board *b) {
     board_redraw(b);
 }
 static void drag_end(GtkGestureDrag *g, double x, double y, Board *b) {
+    (void)g; (void)x; (void)y;
+    if (b->marquee) {
+        double rx0 = MIN(b->mq_x0, b->mq_x1), rx1 = MAX(b->mq_x0, b->mq_x1);
+        double ry0 = MIN(b->mq_y0, b->mq_y1), ry1 = MAX(b->mq_y0, b->mq_y1);
+        board_select_clear(b);
+        for (size_t i = 0; i < len(b->nodes); i++) {
+            J *n = at(b->nodes, i);
+            if (field(n, "prismInk")) continue;
+            double nx0 = val(n, "x"), ny0 = val(n, "y");
+            double nx1 = nx0 + card_width(n), ny1 = ny0 + card_height(n);
+            if (nx1 >= rx0 && nx0 <= rx1 && ny1 >= ry0 && ny0 <= ry1)
+                board_select_set(b, n, TRUE);
+        }
+        b->marquee = FALSE;
+        S(m) = F("%u cards selected", board_select_count(b));
+        msg(b->d->s, m);
+        board_redraw(b);
+        return;
+    }
     if (b->item)
         persist(b);
     b->item = NULL;
     b->resizing = FALSE;
+    b->group_drag = FALSE;
 }
 static void dbl(GtkGestureClick *g, int count, double x, double y, Board *b) {
     if (count != 2)
@@ -751,6 +1073,7 @@ static void board_press(GtkGestureClick *g, int count, double x, double y, Board
                     }
                 }
             if (match) {
+                board_auto_backup(b, "Before erasing card");
                 checkpoint(b);
                 b->first = b->item = NULL;
                 J *edges = field(b->root, "edges");
@@ -766,8 +1089,19 @@ static void board_press(GtkGestureClick *g, int count, double x, double y, Board
         }
         return;
     }
+    // Shift-click toggles multi-selection for cards.
+    if (count == 1 && n && (gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g)) & GDK_SHIFT_MASK) &&
+        !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->pen)) &&
+        !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->marker))) {
+        board_select_set(b, n, !board_is_selected(b, n));
+        board_redraw(b);
+        S(m) = F("%u cards selected", board_select_count(b));
+        msg(b->d->s, m);
+        gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
+        return;
+    }
     // Open badge is deliberately separate from the drag surface.
-    if (count == 1 && n && (field(n, "file") || x / b->z - b->x - val(n,"x") >= card_width(n) - 44) &&
+    if (count == 1 && n && (field(n, "file") || field(n, "prismSubBoard") || x / b->z - b->x - val(n,"x") >= card_width(n) - 44) &&
         y / b->z - b->y - val(n, "y") < 35 &&
         !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->pen)) &&
         !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b->marker))) {
@@ -869,6 +1203,10 @@ static void board_open(Shell *s, const char *name) {
     btn(r, "list-add-symbolic", "Add note", add_note, b);
     btn(r, "document-open-symbolic", "Add files to Space", board_pick, b);
     btn(r, "folder-new-symbolic", "Add folder to Space", board_pick_folder, b);
+    btn(r, "view-list-tree-symbolic", "New sub-board card", board_new_subboard, b);
+    if (str(b->root, "parentSpace"))
+        btn(r, "go-up-symbolic", "Open parent Space", board_open_parent, b);
+    btn(r, "edit-select-all-symbolic", "Multi-selection tools", board_selection_dialog, b);
     b->pen = board_toggle(r, "document-edit-symbolic", "Pen", b);
     b->marker = board_toggle(r, "format-text-underline-symbolic", "Highlighter", b);
     b->eraser = board_toggle(r, "edit-clear-symbolic", "Erase stroke or card", b);
@@ -892,6 +1230,7 @@ static void board_open(Shell *s, const char *name) {
     btn(controls,"document-save-symbolic","Save or replace local board snapshot",board_snapshot,b);
     W *restore = btn(controls,"document-revert-symbolic","Restore board snapshot (undoable)",board_snapshot,b);
     g_object_set_data(G_OBJECT(restore),"restore",b);
+    btn(controls,"document-open-recent-symbolic","Space recovery history",board_recovery_dialog,b);
     btn(controls,"document-save-as-symbolic","Export Space with linked files",board_bundle,b);
     btn(controls, "view-grid-symbolic", "Toggle minimap", board_map_toggle, b);
     b->map = gtk_drawing_area_new();

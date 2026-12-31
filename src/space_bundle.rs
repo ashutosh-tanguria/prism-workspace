@@ -62,6 +62,18 @@ fn validate(board: &Value) -> Result<()> {
             }
         }
     }
+    if let Some(subs) = board.get("subBoards") {
+        let map = subs.as_object().ok_or("Invalid nested subBoards")?;
+        if map.len() > 32 {
+            return Err("Too many nested sub-boards".into());
+        }
+        for (k, child) in map {
+            if k.is_empty() || k.len() > 256 || child.get("subBoards").is_some() {
+                return Err("Invalid nested sub-board".into());
+            }
+            validate(child)?;
+        }
+    }
     Ok(())
 }
 

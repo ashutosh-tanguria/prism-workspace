@@ -151,6 +151,8 @@ static void card_options(Board *b, J *n) {
     cl(btn(sheet, NULL, "Apply", card_apply, e), "suggested-action");
 }
 static void card_open(Board *b, J *n) {
+    const char *sub = str(n, "prismSubBoard");
+    if (sub && *sub) { board_open(b->d->s, sub); return; }
     const char *file = str(n, "file");
     if (!file) { card_options(b, n); return; }
     if (g_path_is_absolute(file) && !g_file_test(file, G_FILE_TEST_EXISTS)) {
