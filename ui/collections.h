@@ -47,11 +47,11 @@ static void collection_show(W *popover, Board *b) {
         for (const char *s=path; *s; ++s) depth += *s=='/';
         const char *name = strrchr(path,'/');
         S(title) = F("%s   ·   %d",name ? name+1 : path,GPOINTER_TO_INT(g_hash_table_lookup(paths,path)));
-        W *button=btn(list,NULL,title,collection_focus,b);
-        gtk_widget_set_tooltip_text(button,path);
-        gtk_widget_set_margin_start(button,MIN(depth,6)*14);
-        g_object_set_data_full(G_OBJECT(button),"group",g_strdup(path),g_free);
-        W *text=CHILD(button);
+        W *item_button=btn(list,NULL,title,collection_focus,b);
+        gtk_widget_set_tooltip_text(item_button,path);
+        gtk_widget_set_margin_start(item_button,MIN(depth,6)*14);
+        g_object_set_data_full(G_OBJECT(item_button),"group",g_strdup(path),g_free);
+        W *text=CHILD(item_button);
         if (GTK_IS_LABEL(text)) {
             gtk_label_set_xalign(GTK_LABEL(text),0);
             gtk_label_set_ellipsize(GTK_LABEL(text),PANGO_ELLIPSIZE_END);

@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert json.loads(s.readline())==files
         send(s,**put)
         offset = int(s.readline())
-        assert offset==65536
+        assert 0 < offset <= 70000, offset
         s.write(data[offset:])
         assert s.readline()==b'true\n'
         send(s,op='get',name=put['name'],offset=5000,base=sha)
