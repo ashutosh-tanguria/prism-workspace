@@ -63,6 +63,7 @@ static gboolean valid_project(J *root) {
             !json_object_is_type(layers, json_type_array) || len(layers) > 64 ||
             !json_object_is_type(cells, json_type_object))
             return FALSE;
+        if (field(p,"sourceUrl") && !bounded_text(p,"sourceUrl",2048)) return FALSE;
         if ((field(p, "header") && !bounded_text(p, "header", 512)) ||
             (field(p, "footer") && !bounded_text(p, "footer", 512)) ||
             (field(p, "transition") && !ordinal(p, "transition", 4)) ||

@@ -98,6 +98,17 @@ static void certificate_sign(W *w, Doc *d) {
     job(d->s, NULL, "pdf-sign", TXT(out), (char *[]){d->pdf, (char *)TXT(name), NULL}, NULL);
     gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(w)));
 }
+static void pdf_pro_link(W *w, Doc *d) {
+    W *box = gtk_widget_get_parent(w);
+    W *out = g_object_get_data(G_OBJECT(box),"out");
+    W *region = g_object_get_data(G_OBJECT(box),"region");
+    W *target = g_object_get_data(G_OBJECT(box),"target");
+    if (!*TXT(out) || !*TXT(region) || !*TXT(target)) {
+        msg(d->s,"Provide an output path, region and destination");
+        return;
+    }
+    job(d->s,NULL,"pdf-link",TXT(out),(char *[]){d->pdf,(char *)TXT(region),(char *)TXT(target),NULL},NULL);
+}
 static void pdf_pro_open(W *w, Doc *d) {
     (void)w;
     if (!d->pdf) return;
@@ -125,6 +136,15 @@ static void pdf_pro_open(W *w, Doc *d) {
     g_object_set_data(G_OBJECT(b), "pn_pos", pn_pos);
     g_object_set_data(G_OBJECT(b), "pn_prefix", pn_prefix);
     btn(b, NULL, "Add page numbers", pdf_pro_run_pn, d);
+
+    APP(b, cl(label("Link region • page and percentages from top left"), "section"));
+    W *region = entry("page:left,top,width,height  e.g. 1:10,20,40,5");
+    W *target = entry("https://example.org or #2 for page 2");
+    APP(b,region);
+    APP(b,target);
+    g_object_set_data(G_OBJECT(b),"region",region);
+    g_object_set_data(G_OBJECT(b),"target",target);
+    btn(b,NULL,"Add link to PDF copy",pdf_pro_link,d);
 
     APP(b, cl(label("Metadata (/Info)"), "section"));
     W *m_title = entry("Title");

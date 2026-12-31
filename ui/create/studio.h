@@ -87,10 +87,20 @@ static void edit_body(GtkTextBuffer *b, Studio *s) {
     s->part = 0;
     studio_schedule_save(s);
 }
+static void open_reference(W *w, Studio *s) {
+    const char *url = TXT(s->source_url);
+    g_autoptr(GUri) u = g_uri_parse(url,G_URI_FLAGS_NONE,NULL);
+    if (!u || !g_str_has_prefix(url,"https://") || !g_uri_get_host(u) || !*g_uri_get_host(u) ||
+        g_uri_get_userinfo(u) || strpbrk(url," \t\r\n\\")) {
+        msg(s->d->s,"Use an HTTPS address without credentials");
+        return;
+    }
+    gtk_show_uri(GTK_WINDOW(gtk_widget_get_root(w)),url,GDK_CURRENT_TIME);
+}
 static void page_detail(W *w, Studio *s) {
     if (s->loading)
         return;
-    setj(s->p, w == s->header ? "header" : "footer", js(TXT(w)));
+    setj(s->p, w == s->source_url ? "sourceUrl" : w == s->header ? "header" : "footer", js(TXT(w)));
     studio_schedule_save(s);
 }
 static J *slide_selected(Studio *s) {
@@ -184,6 +194,7 @@ static void studio_load(Studio *s) {
         gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_transition), slide_choice(s->p, "transition", 4));
         gtk_drop_down_set_selected(GTK_DROP_DOWN(s->slide_entrance), slide_choice(s->p, "entrance", 2));
     }
+    if (s->source_url) gtk_editable_set_text(GTK_EDITABLE(s->source_url),str(s->p,"sourceUrl") ?: "");
     if (s->header) {
         gtk_editable_set_text(GTK_EDITABLE(s->header), str(s->p, "header") ?: "");
         gtk_editable_set_text(GTK_EDITABLE(s->footer), str(s->p, "footer") ?: "");
@@ -784,10 +795,17 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         ON(gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->body)), "notify::cursor-position", inline_cursor, s);
     }
     s->notes = author_text(s, 72);
-    W *notes = gtk_expander_new("Speaker notes");
+    W *notes = gtk_expander_new(s->kind == DOCUMENT ? "Page comment and source" : "Speaker notes");
     APP(sidebar, notes);
-    gtk_widget_set_visible(notes, s->kind == SLIDES);
-    gtk_expander_set_child(GTK_EXPANDER(notes), s->notes);
+    if (s->kind == DOCUMENT) {
+        W *review = box(1,4);
+        gtk_expander_set_child(GTK_EXPANDER(notes),review);
+        APP(review,scroll(s->notes));
+        APP(review,s->source_url = entry("HTTPS source for this page"));
+        gtk_entry_set_max_length(GTK_ENTRY(s->source_url),2048);
+        ON(s->source_url,"changed",page_detail,s);
+        btn(review,NULL,"Open source",open_reference,s);
+    } else gtk_expander_set_child(GTK_EXPANDER(notes), s->notes);
     W *layers = box(1, 6);
     APP(sidebar, layers);
     APP(layers, title("Objects", "section"));
@@ -829,7 +847,7 @@ static void studio_open(Shell *shell, const char *k, J *root, const char *saved)
         gtk_widget_hide(notes);
         gtk_widget_hide(s->face);
         gtk_widget_set_visible(s->editor, FALSE);
-    } else if (s->kind != SLIDES)
+    } else if (s->kind == ART)
         gtk_widget_hide(notes);
     studio_load(s);
     if (!d->dirty)

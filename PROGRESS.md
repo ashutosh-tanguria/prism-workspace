@@ -4,7 +4,9 @@
 
 Resumed from 359221f. Directed labels and IDs survive Pocket JSON and portable remapping in code. Repeat Connect in the same direction to edit or remove. Reciprocal links render separately. Desktop adds connector handles and one replaceable SQLite snapshot per board with undoable restore. Existing local drop support recorded. Kotlin and native compilation passed. No device, exchange or restore verification.
 
-Creative Studio now locks art objects and updates text. Picture adjustments persist without replacing source pixels. Desktop rendering and Office PNG export apply crop, grayscale, opacity, brightness and contrast. Native compilation passed. Reopen, undo and export fidelity unverified. Next work is PDF links.
+Creative Studio now locks art objects and updates text. Picture adjustments persist without replacing source pixels. Desktop rendering and Office PNG export apply crop, grayscale, opacity, brightness and contrast. Native compilation passed. Reopen, undo and export fidelity unverified.
+
+PDF Studio writes link regions using the existing qpdf dictionary update path. A six-page sample retained both GoTo and HTTPS actions after two successive conversions and passed qpdf structural checks. Docs page comments and source URLs now have native controls and DOCX exchange. Two-page native export and reimport preserved body, multiline comments and URL including ampersands. Debug build passed. No UI qualification. Next work is slide authoring.
 
 ## Paused · 31 December 2026 · development/prism-integration-1231
 

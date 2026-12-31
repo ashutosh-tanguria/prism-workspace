@@ -137,6 +137,60 @@ pub fn export(src: &str, staged: &Path, spec: &str) -> Result<()> {
         return Err("Invalid crop margins".into());
     }
 
+    update_pages(src, staged, range, margins, None)
+}
+
+pub fn link(src: &str, staged: &Path, spec: &str, target: &str) -> Result<()> {
+    let (page, region) = spec
+        .split_once(':')
+        .ok_or("Expected page:left,top,width,height")?;
+    let page = page.trim().parse::<usize>()?.to_string();
+    let fields = region
+        .split(',')
+        .map(|v| v.trim().parse::<u8>())
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let [x, y, w, h]: [u8; 4] = fields.try_into().map_err(|_| "Expected four percentages")?;
+    if w == 0 || h == 0 || u16::from(x) + u16::from(w) > 100 || u16::from(y) + u16::from(h) > 100 {
+        return Err("Link region must fit on the page".into());
+    }
+    let margins = [y, 100 - x - w, 100 - y - h, x].map(|n| f64::from(n) / 100.);
+    update_pages(src, staged, &page, margins, Some(target.trim()))
+}
+
+fn link_action(target: &str, pages: &[Value]) -> Result<Value> {
+    if let Some(n) = target.strip_prefix('#') {
+        let page = n
+            .parse::<usize>()?
+            .checked_sub(1)
+            .and_then(|i| pages.get(i))
+            .ok_or("Invalid destination page")?;
+        return Ok(
+            json!({"/S":"/GoTo","/D":[page["object"].as_str().ok_or("Missing destination")?,"/Fit"]}),
+        );
+    }
+    let host = target
+        .strip_prefix("https://")
+        .and_then(|v| v.split(['/', '?', '#']).next())
+        .unwrap_or("");
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c))
+        || target.len() > 2048
+        || !target.bytes().all(|c| c.is_ascii_graphic() && c != 92)
+    {
+        return Err("Use an HTTPS URL or #page number".into());
+    }
+    Ok(json!({"/S":"/URI","/URI":format!("u:{target}")}))
+}
+
+fn update_pages(
+    src: &str,
+    staged: &Path,
+    range: &str,
+    margins: [f64; 4],
+    target: Option<&str>,
+) -> Result<()> {
     // Keep the exact input stable across the two qpdf passes. The staging
     // directory is private, automatically removed, and under converter limits.
     let source = staged.with_extension("source.pdf");
@@ -160,6 +214,7 @@ pub fn export(src: &str, staged: &Path, spec: &str) -> Result<()> {
     let mut doc: Value = serde_json::from_slice(&fs::read(metadata)?)?;
     let pages = doc["pages"].as_array().ok_or("Missing PDF page tree")?;
     let selected = selection(range, pages.len())?;
+    let action = target.map(|t| link_action(t, pages)).transpose()?;
     let objects = &doc["qpdf"][1];
     if !objects["trailer"]["value"]["/Encrypt"].is_null() {
         return Err("Encrypted documents require a separate unlocked copy".into());
@@ -182,7 +237,22 @@ pub fn export(src: &str, staged: &Path, spec: &str) -> Result<()> {
         if entry.is_null() {
             return Err("Duplicate page reference".into());
         }
-        entry["value"]["/CropBox"] = json!(rect);
+        if let Some(action) = &action {
+            let annotations = &entry["value"]["/Annots"];
+            let mut existing = if annotations.is_null() {
+                Vec::new()
+            } else {
+                resolve(&doc["qpdf"][1], annotations)?
+                    .as_array()
+                    .ok_or("Invalid annotation list")?
+                    .clone()
+            };
+            existing.push(json!({"/Type":"/Annot","/Subtype":"/Link","/Rect":rect,
+                "/Border":[0,0,1],"/C":[0.12,0.32,0.8],"/A":action}));
+            entry["value"]["/Annots"] = Value::Array(existing);
+        } else {
+            entry["value"]["/CropBox"] = json!(rect);
+        }
         patch[key] = entry;
     }
     doc["qpdf"][1] = patch;

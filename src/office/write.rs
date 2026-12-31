@@ -184,6 +184,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     let mut links = String::new();
     let mut media = HashMap::new();
     let mut drawing_id = 0;
+    let mut comments = String::new();
     let sheet_names: HashSet<String> = pages
         .iter()
         .enumerate()
@@ -211,6 +212,30 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                     &mut links,
                     &mut drawing_id,
                 )?;
+                let comment = p["notes"].as_str().unwrap_or("");
+                let url = p["sourceUrl"].as_str().unwrap_or("");
+                if !comment.is_empty() || !url.is_empty() {
+                    body += r#"<w:p><w:pPr><w:pStyle w:val="PrismReview"/></w:pPr>"#;
+                    if !url.is_empty() {
+                        let host = url.strip_prefix("https://").and_then(|s| s.split(['/','?','#']).next()).unwrap_or("");
+                        if url.len()>2048 || host.is_empty() || host.contains('@') || url.contains('\\') || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                            return Err("Enter a valid HTTPS page source".into());
+                        }
+                        let safe = escape(url)?;
+                        links += &format!(r#"<Relationship Id="source{i}" Type="{REL}/hyperlink" Target="{safe}" TargetMode="External"/>"#);
+                        body += &format!(r#"<w:hyperlink r:id="source{i}"><w:r><w:rPr><w:color w:val="245AAF"/><w:u w:val="single"/></w:rPr><w:t>{safe}</w:t></w:r></w:hyperlink>"#);
+                    }
+                    if !comment.is_empty() {
+                        if comment.len()>16384 { return Err("Comment too long".into()); }
+                        comments += &format!(r#"<w:comment w:id="{i}" w:author="PRISM">"#);
+                        for line in comment.split('\n') {
+                            comments += &format!(r#"<w:p><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,escape(line)?);
+                        }
+                        comments += "</w:comment>";
+                        body += &format!(r#"<w:r><w:commentReference w:id="{i}"/></w:r>"#);
+                    }
+                    body += "</w:p>";
+                }
                 let section = inline::section(
                     &mut w,
                     p,
@@ -316,11 +341,15 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
         }
     };
     if kind == 0 {
+        if !comments.is_empty() {
+            links += &format!(r#"<Relationship Id="comments" Type="{REL}/comments" Target="comments.xml"/>"#);
+            w.part("word/comments.xml","wordprocessingml.comments",&format!(r#"<w:comments xmlns:w="{NS}/wordprocessingml/2006/main">{comments}</w:comments>"#))?;
+        }
         w.links(
             "word/_rels/document.xml.rels",
             &(link(1, "styles", "styles.xml") + &links),
         )?;
-        w.part("word/styles.xml","wordprocessingml.styles",&format!(r#"<w:styles xmlns:w="{NS}/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style></w:styles>"#))?;
+        w.part("word/styles.xml","wordprocessingml.styles",&format!(r#"<w:styles xmlns:w="{NS}/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="PrismReview"><w:name w:val="PRISM page reference"/></w:style></w:styles>"#))?;
     }
     w.part(path, ty, &data)?;
     w.links("_rels/.rels", &link(1, "officeDocument", path))?;

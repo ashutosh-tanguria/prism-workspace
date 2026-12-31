@@ -4,7 +4,7 @@
 typedef struct {
     Doc *d;
     J *root, *pages, *p;
-    W *header, *footer, *margin, *slide_layout, *slide_transition, *slide_entrance;
+    W *source_url, *header, *footer, *margin, *slide_layout, *slide_transition, *slide_entrance;
     W *object_effect, *object_delay, *object_duration;
     int kind, index, selected, part, parts;
     W *chart;

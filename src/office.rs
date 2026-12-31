@@ -169,7 +169,7 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
             let links = if node.descendants().any(|n| {
                 matches!(
                     n.tag_name().name(),
-                    "drawing" | "headerReference" | "footerReference"
+                    "drawing" | "headerReference" | "footerReference" | "commentReference"
                 )
             }) {
                 pkg.links(main)?

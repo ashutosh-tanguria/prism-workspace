@@ -24,6 +24,17 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
     let mut pages = Vec::new();
     let mut body = String::new();
     let mut newline = false;
+    let mut comments = HashMap::new();
+    if let Some(path) = related(links,"comments") {
+        let raw = pkg.part(path)?;
+        for c in xml(&raw)?.root_element().children().filter(|c|named(*c,"comment")) {
+            let lines = c.children().filter(|p|named(*p,"p")).map(|p|
+                p.descendants().filter(|t|named(*t,"t")).filter_map(|t|t.text()).collect::<String>()
+            ).collect::<Vec<_>>().join("\n");
+            comments.insert(attr(c,"id").unwrap_or("").to_owned(),lines);
+        }
+    }
+    let mut reviews: HashMap<usize,(String,String)> = HashMap::new();
     let mut section = Section::default();
     let mut first = 0;
     let layout = layout(doc);
@@ -46,6 +57,24 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
         if props.is_some_and(|n| enabled(n, "pageBreakBefore")) && newline {
             push(&mut pages, &mut body, &mut layers)?;
             newline = false
+        }
+        let review = props.is_some_and(|n|n.children().any(|v|named(v,"pStyle") && attr(v,"val")==Some("PrismReview")));
+        for reference in p.descendants().filter(|n|named(*n,"commentReference")) {
+            if let Some(text)=attr(reference,"id").and_then(|id|comments.get(id)) {
+                let notes = &mut reviews.entry(pages.len()).or_default().0;
+                if !notes.is_empty() { notes.push('\n'); }
+                if notes.len()+text.len()>16384 {return Err("Page comments exceed 16 KiB".into());}
+                notes.push_str(text);
+            }
+        }
+        if review {
+            let text = p.descendants().filter(|n|named(*n,"t")).filter_map(|n|n.text()).collect::<String>();
+            let url = &mut reviews.entry(pages.len()).or_default().1;
+            if text.is_empty() {continue;}
+            if url.is_empty() && text.starts_with("https://") && text.len()<=2048 {
+                *url=text;
+                continue;
+            }
         }
         let boundary = props.and_then(|n| n.children().find(|n| named(*n, "sectPr")));
         if let Some(node) = boundary
@@ -165,6 +194,11 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
         .find(|n| named(*n, "sectPr") && n.parent().is_some_and(|p| named(p, "body")))
     {
         section.apply(node, pkg, links, &mut pages[first..], layout)?;
+    }
+    for (index,(comment,url)) in reviews {
+        let p = pages.get_mut(index).ok_or("Missing comment page")?;
+        p["notes"]=comment.into();
+        p["sourceUrl"]=url.into();
     }
     Ok(pages)
 }

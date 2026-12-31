@@ -20,11 +20,11 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | A. Native foundation | 17 | 11.76% | 11.76% | 2 | 0 | 15 | 0 | 0 |
 | B. Independent PDF engine and reader | 24 | 12.50% | 12.50% | 3 | 0 | 19 | 2 | 0 |
 | C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 1 |
-| D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
+| D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 0 |
 | E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 1 |
 | F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 14 | 0 | 0 |
 | G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 14 | 0 | 0 |
-| H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 16 | 0 | 1 |
+| H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 17 | 0 | 0 |
 | I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 25 | 0 | 1 |
 | J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 24 | 0 | 0 |
 | K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
@@ -35,7 +35,7 @@ All 366 rows retain their original names and weights. Each row below has one dis
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 16 | 0 | 1 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 301 | 3 | 39 |
+| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 303 | 3 | 37 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -126,7 +126,7 @@ Tables, charts and equations. | In progress | tests/word_pictures.py · simple r
 Image insertion and manipulation. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
 Custom backgrounds and image opacity. | In progress | —
 Document templates. | In progress | —
-Comments and links. | Not implemented | —
+Comments and links. | In progress | Page-level comments and HTTPS sources survive two-page DOCX round trip. Inline anchors and threads pending.
 Document outline. | In progress | ui/create/outline.h · GTK heading list inspected. Navigation across overflow pages needs further verification.
 Reliable undo/redo. | In progress | —
 Autosave and recovery. | In progress | ui/create/recovery.h · rollback and stale writes tested. Crash injection and corruption handling pending
@@ -214,7 +214,7 @@ Text and image overlays. | In progress | —
 Watermarks and backgrounds. | In progress | —
 Page numbering. | Implemented but unverified | Desktop position and prefix export, unverified.
 Metadata and bookmarks. | In progress | Desktop Info and Pocket metadata and bookmark editing, unverified.
-Links. | Not implemented | —
+Links. | In progress | PDF Studio adds internal page or HTTPS regions to a copy. Sequential additions retained both annotations in qpdf JSON. Reader interaction pending.
 Password protection. | In progress | Desktop qpdf and Pocket PDFBox AES-256. Interoperability and security review outstanding.
 Forms and form filling. | In progress | Pocket AcroForm text, choices and buttons. XFA excluded. Unverified.
 Offline OCR where supported. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
