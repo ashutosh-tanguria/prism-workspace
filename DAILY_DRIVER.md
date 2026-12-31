@@ -1,45 +1,101 @@
-# PRISM daily-driver checklist · 31 December 2026
+# PRISM daily driver · 31 December 2026
 
-Local evaluation builds from dc8c819. Checked rows describe observed behavior. Open rows include partial implementations. The broader acceptance ledger remains in COMPLETION.md.
+## Current evaluation
 
-## PDF
-- [x] GTK search found and highlighted the final keyword on page 520 after more than 100,000 words. Search advances through 32-page windows in either direction. A failed window reports incomplete search. The generated fixture and selective crop checks are in tests/daily_pdf.py.
-- [x] Ctrl+D added and removed a page in the versioned bookmark collection. The menu lists saved pages. Prior continuous reading, selection, copy, page-specific annotation persistence and undo checks remain recorded in PROGRESS.md.
-- [x] Tested split/reorder, five-page merge, rotation of page two by 90°, selective visual crop and lossless recompression. qpdf validated the outputs. Crop hides content and does not redact it. In PDF Studio choose Crop and enter all:5,5,5,5 for top, right, bottom and left percentages.
-- [ ] Physical pinch latency, HiDPI sharpness, sustained scrolling and unusual page geometry still need hardware qualification. A single text batch over 16 MiB or 100,000 words can fail. Image-only pages require OCR. Selection remains page-local. Ink is workspace state and is not automatically embedded in conversion exports.
+The 59 items below follow the brief’s six feature sections in order. Each bullet has equal weight. **V** means implemented with representative evidence. **I** means implemented but missing representative verification. **P** means partial and earns no implementation credit. Verification counts V only. Delivery is tracked separately. This is a daily-use evaluation, independent of the larger Zenith ledger.
 
-## Lectures
-- [x] Sandboxed Office and independent native preview both emitted two-page PDFs from the lecture deck. tests/academic_slides.py passed table edits and PPTX reopen. F5 showed a centered page, Left stepped back and Escape restored the GTK workspace.
-- [x] Pages provides thumbnail groups and whole-preview PDF export for Office. Edit copy preserves the original. Continuous and single-page modes share reading tools.
-- [ ] Native slide rendering is approximate for equations, SmartArt, grouped diagrams, font substitution, master layouts and complex tables. Keep the sandboxed fallback. Binary PPT requires the desktop compatibility engine. Pocket needs a PPTX or PDF copy. Representative legacy decks and all export paths remain unqualified.
+| Area | V | I | P |
+|---|---:|---:|---:|
+| PDF | 6 | 3 | 0 |
+| Lectures | 3 | 2 | 1 |
+| Wireless | 3 | 7 | 4 |
+| Interface | 6 | 6 | 0 |
+| Pocket | 4 | 3 | 1 |
+| Spaces and files | 6 | 4 | 0 |
+| Total | 28 | 25 | 6 |
 
-## Interface
-- [x] Compact glass shell, independent tab and navigation springs, collapsible sidebar, themed menus, floating reader controls and Pure Mode are included. On the phone both readers entered and left immersive viewing.
-- [ ] Every theme, scale and compact screen combination has not been visually checked. Xvfb uses software rendering and cannot qualify compositor shadows, blur or physical touchpad smoothness.
+**Implementation 53/59 (89.8%) · verification 28/59 (47.5%).** The counts include retained baseline evidence identified below. No score represents a general performance, fidelity or security guarantee.
 
-## Pocket
-- [x] Verified the installed signing certificate before replacement. Used adb install -r without uninstall or data clearing. Pulled the installed APK and compared it byte for byte. Cold launch took 1321 ms on the test phone.
-- [x] Opened synthetic PDF and PPTX on the phone, swiped from page 1 to 2, toggled erase, drew, undid, redid, undid again and returned to continuous reading. Continuous pages use a 24 MiB bitmap cache. Open Document grants support a recent document shortcut.
-- [ ] Real two-finger input, accurate stroke eraser targeting, large lecture decks, orientation changes and provider-specific grant persistence need further checks. Ink editing is in Pure mode.
+### PDF
 
-## Connect and continuity
-- [x] PR1 loopback passed both 32 MiB directions, wrong pin, replay and disconnect checks. PR2 resumed a matching prefix at byte 65536 and restarted a mismatched prefix at zero. tests/connect_resume.py checks both outputs.
-- [x] PR2 over an ADB reverse tunnel restored the matching test PDF on Pocket. The phone sent a 32-point stroke back to Ubuntu. Continue displayed it and stored the page layer in an isolated SQLite profile. tests/handoff.c checks geometry conversion and rejection of out-of-bounds points.
-- [x] PRISM Sync in the Ubuntu app menu copies selected files or folders to and from Android Downloads/PRISM Sync over an authorized ADB connection. A physical test transferred both ways, preserved divergent copies and converged to zero transfers. The utility never propagates deletion. Folders with the same basename share a destination.
-- [x] Desktop ZIP creation passed integrity checks for nested files and skipped hidden entries. See docs/CONNECT_PROTOCOL.md for limits and instructions.
-- [ ] Both devices need the same original file for Continue. Handoffs are explicit and carry one page and freehand ink. Local ink wins conflicts and the alternate packet stays in Incoming. Full annotation merging, automatic background sync, permanent device trust and revocation remain open.
-- [ ] LAN hints, camera QR, phone-originated folders, clipboard text and interrupted mobile transfers need independent physical checks. A fresh invitation is required to resume an original file. Generated ZIP names change between runs.
-- [ ] Private VPN addresses are supported. Tailscale was signed out on Ubuntu and absent from the phone. Cross-network operation, NAT traversal and relay selection depend on a configured external transport and were not demonstrated. No built-in relay configurator or mandatory Nexus-ARK dependency.
+1. I — Continuous scrolling uses bounded previews followed by device-scale refinement. Sustained HiDPI smoothness needs hardware evidence.
+2. I — Corrected cursor anchoring on vertically centered slides. Physical pinch and touchpad latency remain unmeasured.
+3. I — Bounded worker, raster cache and adaptive 32-to-1 page text windows. Sustained memory pressure needs measurement.
+4. V — The right-edge scrollbar and document viewport were inspected at page 520.
+5. V — LateKeyword matched on page 520. Bookmark toggle and prior page-local selection/copy checks passed. A single oversized page can still report incomplete search. Scans require OCR.
+6. V — Baseline page-specific continuous ink and undo, plus page-specific marked PDF output.
+7. V — Floating controls and Pure Mode retained from baseline reader checks.
+8. V — Selective crop and new all-page ink export passed. Original text remained unchanged. Prior qpdf split, order, merge, rotation and recompression checks stand. Pages → Export PDF with ink flattens visible layers and does not preserve interactive forms, signatures or links. Crop is visual, never redaction.
+9. V — GTK keyboard search, Ctrl+D, F5, Left and Escape exercised.
 
-## Spaces and files
-- [x] Compact thumbnails fit the remaining card height. File titles and previews have separate drawing regions. Board tests passed fit, stroke bounds, map navigation and resize. Existing linked page opening, notes, connectors, file browser, Quick Look and adjacent file navigation remain enabled.
-- [ ] Assign collection paths such as Course/Week 1 in card options. Shift-drag moves the group and its descendants. This is path-based grouping, without a separate hierarchical browser. End-to-end card interaction and full spacing coverage remain open.
-- [ ] Folder content search is explicit, one level deep, up to 400 new files per pass and 64 MiB per source. PDF extraction now reads beyond page 80, with a 4 MiB text budget and eight-second timeout. Unchanged previously indexed files retain their old index. Use in-reader search for complete text traversal.
+### Lectures
 
-## Delivery
-- [x] Downloads contains prism_0.1.0-daily-driver_amd64.deb, PRISM-Pocket-daily-driver.apk and PRISM-daily-driver.sha256. The active user-local executable matches the DEB. The desktop shortcut and application entries point to the updated local binaries. The older root-owned system package remains installed because privilege escalation is disabled.
-- [x] No Excel, advanced authoring, Creative Studio, other ports or unrelated roadmap work resumed.
+1. P — Native linear equations, group geometry, lines, tables and images. Complex diagrams and exact typography remain approximate. Ubuntu defaults to sandboxed Office. Both paths emitted two-page PDFs from the lecture fixture. Legacy PPT needs representative qualification.
+2. V — Shared continuous reader and Pocket slide paging exercised.
+3. I — Zoom and navigation share reader geometry. Physical smoothness remains unmeasured.
+4. V — Centered presentation, stepping and Escape verified in the shared reader.
+5. I — Pocket slide ink undo/redo exercised. Reopen and two-device PPTX ink persistence still need qualification.
+6. V — Academic table edit, independent reopen, preview and PDF export passed. Use Edit copy to preserve source material.
 
-## Continuation from 36eb287
+### Wireless
 
-New implementation pending consolidated checks. See PROGRESS.md for the change list. The checked baseline above applies to dc8c819. The current wireless workflow and provisioning instructions are in docs/CONNECT_PROTOCOL.md.
+1. I — UDP candidate discovery with a certificate pin. Local reply checked, LAN rediscovery pending.
+2. V — Pinned TLS, first-use device credential and rejection of another client checked. Keep the invitation private. Camera scanning remains unqualified.
+3. P — Managed library mirrors files in both directions. A selected Android provider tree is read-only and mirrored under Phone. Changes return to Pocket’s managed library, not to the original provider.
+4. V — Interrupted PS3 upload continued from actual saved bytes. Offset download matched. Baseline PR2 still resumed matching data and restarted mismatches.
+5. P — Scheduled Android sync, explicit phone folder selection and optional paired-only desktop login service. One library per profile. Full two-way provider writes remain open.
+6. V — The phone received the fixture, restored page 2 of 3, displayed Ubuntu ink and returned a second stroke over an ADB forward.
+7. P — Freehand layers merge by normalized geometry per page. Previous common strokes propagate erasures. Concurrent additions survive. Rich desktop shapes and comments stay local.
+8. I — Handoff over the paired library is implemented. Physical wireless handoff remains unverified.
+9. I — Divergent contents retain a Pocket-hash sibling and desktop history. New conflict paths need physical qualification.
+10. I — Persistent hashes, source stamps and page baselines detect offline changes at reconciliation.
+11. I — Android registered persisted periodic job 39471 with a network constraint. Periodic reconnect and resumed files need an extended disconnect / reconnect run under Android power management.
+12. P — No provisioned cross-network path or demonstrated NAT traversal. The phone had no joined Wi-Fi network. Its original Wi-Fi setting was restored.
+13. I — Direct TLS sockets work on loopback. A physical direct route remains unverified.
+14. I — Configurable TCP forwarding retains end-to-end TLS. The phone selected the fallback and exchanged the file and ink through an ADB reverse forward. No external relay has been provisioned. See [deployment and limits](docs/CONNECT_PROTOCOL.md).
+
+### Interface
+
+1. V — Glass materials inspected in the desktop reader and board.
+2. I — Custom themes implemented. All theme and scaling combinations remain unqualified.
+3. V — Compact tabs and navigation inspected.
+4. V — Reader area inspected before, during and after presentation.
+5. V — Existing panel visibility and presentation restoration exercised.
+6. V — Desktop fullscreen and immersive phone controls exercised.
+7. V — Floating board controls and mobile annotation controls exercised.
+8. I — Elastic navigation remains unqualified under rapid switching.
+9. I — Independent leading and trailing springs implemented on both platforms.
+10. I — Interruptible transitions require compositor timing checks.
+11. I — Menus, dialogs, collection popover and toolbars styled. Complete keyboard and sizing coverage pending.
+12. I — Typography and spacing inspected on representative screens. Broad scale coverage remains open.
+
+### Pocket
+
+1. P — Physical PDF and PPTX reading exercised. Binary PPT needs desktop conversion to PDF or PPTX.
+2. I — Single-finger swipes passed. Real simultaneous touch input and rotation remain unqualified.
+3. V — Drew, undid and redid on both formats. Eraser now selects the nearest segment. Precise physical targeting needs checks.
+4. V — Open Document and synthetic media grants exercised. Provider-specific long-term access remains unqualified.
+5. V — Entered and exited Pure Mode on both formats.
+6. V — Reader, file and Connect navigation exercised. The corrected dark-theme title was inspected on the paired PDF.
+7. I — Wireless client and scheduled sync implemented. Untethered physical testing remains open.
+8. I — Local rendering and cached library access work independently of a desktop. Extended offline operation still needs testing.
+
+### Spaces and files
+
+1. V — Rendered PDF, lecture and note cards inspected together.
+2. V — Titles and thumbnail boundaries inspected in the course fixture.
+3. I — Expanded card control implemented. More varied aspect ratios need inspection.
+4. V — Open badge navigated from a card to the saved PDF position.
+5. V — Nested Course, Papers and Slides collection counts and group focus inspected. Shift-drag moves descendants.
+6. V — Directional connectors inspected on horizontal and vertical routes.
+7. I — Touchpad pan and pointer zoom implemented. Physical smoothness unmeasured.
+8. I — Browser and Quick Look retained. Full format and focus coverage pending.
+9. V — Recursive local FTS checked on nested notes and PDF, including removal on refresh. Filename matching retained from baseline. The UI scans visible descendants, skips symlinks and limits sources to 64 MiB. PDF extraction reads up to 4 MiB with an eight-second timeout. The CLI single-folder mode retains 400-change batches.
+10. I — Adjacent-file controls retained. Edge-of-folder behavior needs another device check.
+
+### Delivery
+
+- Optimized Ubuntu package and minified Pocket release APK are in Downloads. PRISM-daily-driver.sha256 verifies both. The package binaries match the active user-local installation. Desktop and app launchers point to the local install. The older system package was left intact.
+- Pocket signer matched before in-place replacement. Installed bytes matched the signed file. Cold launch took 1327 ms. The test pairing and reverse forward were removed. Background login serving is opt-in and was not enabled in the user profile.
+- Evidence includes tests/wireless.py, tests/reader_library.py, tests/daily_pdf.py, tests/academic_slides.py and the local .dev/final logs and captures. The desktop wrapper flagged an Xvfb DRI3 warning because it contained the word “error”. GTK logs contained only the two software-rendering warnings. No hardware acceleration claim.
+- The remaining acceptance work is in I and P above. Advanced authoring, other ports, Creative Studio and Nexus remain deferred. No stable release was published.

@@ -5,7 +5,7 @@ Baseline da2a784. Each section shares its implementation or target path and prio
 
 Execution priority changed to daily reading, presentation, interface, Pocket and continuity (P0), then Spaces, files and search (P1), then advanced authoring (P2). All original requirements remain.
 
-Daily-driver delivery and open limitations are tracked in [DAILY_DRIVER.md](DAILY_DRIVER.md). All deferred scope remains suspended.
+Daily-driver continuation through 60a098b is tracked in [DAILY_DRIVER.md](DAILY_DRIVER.md). Of 59 equally weighted daily requirements, 53 are implemented (89.8%) and 28 have representative verification (47.5%). Six are partial. Physical tests used a local ADB forward. Unprovisioned external routing, real wireless recovery, provider mirroring, rich ink interoperability, legacy decks and device qualification remain open. The older Zenith snapshot below uses a different scope and scoring method. Deferred work remains suspended.
 
 ### Engineering snapshot · 2026-12-31
 
