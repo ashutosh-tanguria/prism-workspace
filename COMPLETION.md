@@ -1,5 +1,13 @@
 # Zenith acceptance ledger
 
+## Initial release decision · 0.1.1
+
+The [release matrix](README.md#compatibility) defines the Ubuntu scope. Core PDF and local file workflows are included. Office editing, optical recognition, network sync and advanced document operations remain experimental. Form filling is disabled. Public Pocket binaries are excluded pending redistribution review.
+
+The ledger below tracks the longer roadmap separately. Full Office and PDF parity, advanced creative tools, desktop ports, extensive appearance work, WAN traversal, rare formats and experimental tools are deferred. Earlier stop snapshots are historical.
+
+---
+
 ### Stop snapshot · 1 January 2027 · source `ce553dc`
 
 Phase I implemented 27/280 (9.64%), verified 8/280 (2.86%). Phase II proxy implemented and verified 1/63 (1.59%). Weighted roadmap implementation 9.87%, verification 3.51%. The subsystem table below remains current. Partial rows receive no completion credit. Pocket ODF content interchange and asynchronous file properties remain partial. AcroForm backend changes are unfinished and have only a Rust compile check.

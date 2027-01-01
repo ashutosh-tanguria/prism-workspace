@@ -1,5 +1,17 @@
 # PRISM — Engineering Progress
 
+## 0.1.1 experimental release · 1 January 2027
+
+Resumed from ee335c1. Source checkpoint bd3d12e updates ZIP and JSON dependencies, handles invalid member names, disables incomplete form writes, cleans private PDF inputs and increments the Pocket update version. See [release notes](docs/RELEASE-0.1.1.md). Earlier stop instructions and development metrics are historical.
+
+The optimized Ubuntu DEB passed extraction and a simulated 0.1.0 upgrade. The user installation and shortcut were updated. Focused checks covered PDF and image conversion, OCR, no-clobber and archive boundaries, Office import/export and sandboxed deck previews, recursive indexing, a Space with a note and linked file, and Connect resume. OSV returned no matches for 80 locked registry packages at check time. The DEB carries 66 target dependency notice directories. The separate source archive resolves offline.
+
+A generated PDF survived a USB round trip. The desktop sync protocol also transferred synthetic data over Wi-Fi through the connected phone using a test client and phone TCP forwarding. This does not qualify Pocket's pairing UI or scheduled sync.
+
+Pocket release optimization passed with a 2 GiB heap. The signed version 2 APK matched the installed certificate and updated in place. On the phone, gallery import, OCR and searchable PDF export passed with a synthetic page. qpdf validated the result and extracted text matched. Live camera capture was not exercised. APK distribution remains withheld.
+
+---
+
 ## Stopped by user · 1 January 2027 · development/prism-integration-1231
 
 Last source commit `ce553dc` is an unfinished AcroForm checkpoint. Last pre-form checkpoint `08007cd`. The following documentation commit is the handoff. Preserve existing untracked Python caches. No new packages, installs or Phase III work.

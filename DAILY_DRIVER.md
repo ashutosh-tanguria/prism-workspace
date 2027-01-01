@@ -1,4 +1,12 @@
-# PRISM daily driver · 31 December 2026
+# PRISM daily driver
+
+## 0.1.1 · 1 January 2027
+
+Use the [Ubuntu guide](docs/INSTALL.md) and [current limitations](docs/RELEASE-0.1.1.md). Read PDFs and images locally, export selected pages and keep source files. Use Office preview when available and Edit copy for simple content. Verify exports before sharing. Refresh indexed folders after changes and back up the workspace alongside linked files.
+
+For phone transfers use a dedicated folder. USB file copies were checked with a sample PDF. LAN transport was checked with a test client through the phone. Pocket and automatic sync remain experimental. Earlier checklists below describe previous builds.
+
+---
 
 ## Stopped · 1 January 2027 · source `ce553dc`
 

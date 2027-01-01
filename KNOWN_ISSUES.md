@@ -1,5 +1,7 @@
 # Known issues
 
+For 0.1.1 see [current release limitations](docs/RELEASE-0.1.1.md). Earlier snapshots follow.
+
 ## Apex update
 
 See [current gates](PROGRESS.md). Earlier build and Office availability notes below are historical. The repaired sandbox previews the reported presentation. Remaining gaps include external Office dependence, renderer fidelity, failure classification for namespace versus engine startup, and unverified native Wayland gestures.
