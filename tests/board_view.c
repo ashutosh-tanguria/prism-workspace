@@ -30,5 +30,36 @@ int main(void) {
     board_card_resize(&b, -500, 9999);
     assert(card_width(n) == 120 && card_height(n) == 2000);
     json_object_put(b.nodes);
-    puts("Fit, ink bounds, map navigation and resize passed");
+    b.root = json_tokener_parse("{\"nodes\":[],\"edges\":[]}");
+    b.nodes = field(b.root,"nodes");
+    J *edges = field(b.root,"edges");
+    for (int i=0; i<4; i++) {
+        J *card = json_object_new_object();
+        S(key) = F("%d",i);
+        setj(card,"id",js(key));
+        setj(card,"x",jd(i*i*200));
+        setj(card,"width",jd(100+i*50));
+        if (i==3) setj(card,"locked",jd(1));
+        push(b.nodes,card);
+        if (i) {
+            J *edge = json_object_new_object();
+            setj(edge,"fromNode",js("0"));
+            setj(edge,"toNode",js(key));
+            push(edges,edge);
+        }
+        board_select_set(&b,card,TRUE);
+    }
+    assert(board_arrange_cards(&b,3));
+    assert(val(at(b.nodes,1),"x")==375);
+    assert(board_arrange_cards(&b,2));
+    assert(val(at(b.nodes,0),"x")==900 && val(at(b.nodes,3),"x")==1800);
+    board_select_set(&b,at(b.nodes,3),FALSE);
+    board_duplicate_cards(&b);
+    assert(len(edges)==5 && len(b.nodes)==7 && board_select_count(&b)==3);
+    assert(EQ(str(at(edges,3),"fromNode"),str(at(b.nodes,4),"id")));
+    assert(EQ(str(at(edges,4),"toNode"),str(at(b.nodes,6),"id")));
+    g_hash_table_destroy(b.selected);
+    g_queue_clear_full(&b.undo,g_free);
+    json_object_put(b.root);
+    puts("Board geometry, locked alignment, spacing and internal connector duplication passed");
 }

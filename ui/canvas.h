@@ -252,6 +252,66 @@ static void board_sel_lock(W *w, Board *b) {
     persist(b);
     msg(b->d->s, lock ? "Locked selected cards" : "Unlocked selected cards");
 }
+static double card_width(J *n);
+static double card_height(J *n);
+
+typedef struct { J *node; double start, size; size_t order; } BoardSlot;
+static int board_slot_compare(const void *left, const void *right) {
+    const BoardSlot *a = left, *b = right;
+    if (a->start != b->start) return a->start < b->start ? -1 : 1;
+    return (a->order > b->order) - (a->order < b->order);
+}
+
+static gboolean board_arrange_cards(Board *b, int mode) {
+    gboolean vertical = mode >= 4;
+    const char *axis = vertical ? "y" : "x";
+    gboolean distribute = mode % 4 == 3;
+    g_autofree BoardSlot *slots = g_new(BoardSlot, len(b->nodes));
+    double start = G_MAXDOUBLE, end = -G_MAXDOUBLE, sum = 0;
+    size_t count = 0;
+    for (size_t i = 0; i < len(b->nodes); i++) {
+        J *n = at(b->nodes, i);
+        if (!board_is_selected(b,n) || field(n,"prismInk") || json_object_get_boolean(field(n,"locked"))) continue;
+        double x = val(n,axis), size = vertical ? card_height(n) : card_width(n);
+        slots[count++] = (BoardSlot){n,x,size,i};
+        start = MIN(x,start);
+        end = MAX(x+size,end);
+        sum += size;
+    }
+    if (count < (distribute ? 3 : 2)) {
+        return FALSE;
+    }
+    if (distribute) qsort(slots,count,sizeof(*slots),board_slot_compare);
+    double gap = MAX(0.,(end-start-sum)/(count-1)), cursor = start;
+    checkpoint(b);
+    for (size_t i = 0; i < count; i++) {
+        double target = distribute ? cursor : start + (end-start-slots[i].size)*(mode%4)/2.;
+        setj(slots[i].node,axis,jd(target));
+        cursor += slots[i].size + gap;
+    }
+    return TRUE;
+}
+static void board_arrange_selection(W *w, Board *b) {
+    int mode = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "arrange"));
+    if (!board_arrange_cards(b,mode)) {
+        msg(b->d->s, mode % 4 == 3 ? "Select at least three unlocked cards" : "Select at least two unlocked cards");
+        return;
+    }
+    persist(b);
+    dismiss(w);
+}
+static void board_ungroup_selection(W *w, Board *b) {
+    if (!board_select_count(b)) return;
+    checkpoint(b);
+    for (size_t i = 0; i < len(b->nodes); i++) {
+        J *n = at(b->nodes, i);
+        if (board_is_selected(b,n) && !json_object_get_boolean(field(n,"locked")))
+            json_object_object_del(n,"prismCollection");
+    }
+    persist(b);
+    dismiss(w);
+}
+
 static void board_sel_group(W *w, Board *b) {
     W *name_w = g_object_get_data(G_OBJECT(gtk_widget_get_parent(w)), "group-name");
     S(name) = g_strdup(name_w ? TXT(name_w) : "");
@@ -260,17 +320,16 @@ static void board_sel_group(W *w, Board *b) {
     checkpoint(b);
     for (size_t i = 0; i < len(b->nodes); i++) {
         J *n = at(b->nodes, i);
-        if (board_is_selected(b, n)) setj(n, "prismCollection", js(name));
+        if (board_is_selected(b, n) && !json_object_get_boolean(field(n,"locked"))) setj(n, "prismCollection", js(name));
     }
     persist(b);
     dismiss(w);
     msg(b->d->s, "Grouped selected cards into frame");
 }
-static void board_sel_duplicate(W *w, Board *b) {
-    (void)w;
-    if (!board_select_count(b)) return;
+static void board_duplicate_cards(Board *b) {
     checkpoint(b);
     size_t orig = len(b->nodes);
+    g_autoptr(GHashTable) ids = g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
     g_autoptr(GHashTable) next = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     for (size_t i = 0; i < orig; i++) {
         J *n = at(b->nodes, i);
@@ -282,15 +341,45 @@ static void board_sel_duplicate(W *w, Board *b) {
         setj(copy, "y", jd(val(copy, "y") + 28));
         json_object_object_del(copy, "locked");
         push(b->nodes, copy);
+        g_hash_table_insert(ids,g_strdup(str(n,"id")),g_strdup(id));
         g_hash_table_add(next, g_strdup(id));
+    }
+    J *edges = field(b->root,"edges");
+    size_t edge_count = len(edges);
+    for (size_t i=0; i<edge_count; i++) {
+        J *edge = at(edges,i);
+        const char *from = str(edge,"fromNode"), *to = str(edge,"toNode");
+        const char *a = from ? g_hash_table_lookup(ids,from) : NULL;
+        const char *z = to ? g_hash_table_lookup(ids,to) : NULL;
+        if (!a || !z) continue;
+        J *copy = json_tokener_parse(encode(edge));
+        S(id) = g_uuid_string_random();
+        setj(copy,"id",js(id));
+        setj(copy,"fromNode",js(a));
+        setj(copy,"toNode",js(z));
+        push(edges,copy);
     }
     if (b->selected) g_hash_table_destroy(b->selected);
     b->selected = g_steal_pointer(&next);
+}
+static void board_sel_duplicate(W *w, Board *b) {
+    if (!board_select_count(b)) return;
+    board_duplicate_cards(b);
     persist(b);
     msg(b->d->s, "Duplicated selected cards");
 }
 static void board_sel_delete(W *w, Board *b) {
     if (!board_select_count(b)) return;
+    for (size_t i=0; i<len(b->nodes); i++) {
+        J *n = at(b->nodes,i);
+        if (json_object_get_boolean(field(n,"locked"))) board_select_set(b,n,FALSE);
+    }
+    if (!board_select_count(b)) {
+        board_redraw(b);
+        msg(b->d->s,"Locked cards were kept");
+        return;
+    }
+    b->item = b->first = NULL;
     board_auto_backup(b, "Before deleting selected cards");
     checkpoint(b);
     J *edges = field(b->root, "edges");
@@ -344,7 +433,7 @@ static void board_sel_zorder(W *w, Board *b) {
 static void board_selection_dialog(W *w, Board *b) {
     (void)w;
     S(hdr) = F("Multi-selection (%u selected)", board_select_count(b));
-    W *body = dialog(b->d->s, hdr, 380, 260);
+    W *body = dialog(b->d->s, hdr, 480, 430);
     APP(body, cl(label("Shift-click cards or Shift-drag empty space to marquee-select."), "muted"));
     W *r1 = box(0, 6); APP(body, r1);
     btn(r1, NULL, "Select all", board_sel_all, b);
@@ -358,11 +447,21 @@ static void board_selection_dialog(W *w, Board *b) {
     W *bf = btn(rz, NULL, "Bring to front", board_sel_zorder, b);
     g_object_set_data(G_OBJECT(bf), "front", b);
     btn(rz, NULL, "Send to back", board_sel_zorder, b);
+    APP(body, cl(label("Arrange unlocked cards"), "section"));
+    const char *names[] = {"Left","Center","Right","Space across","Top","Middle","Bottom","Space down"};
+    for (int axis=0; axis<2; axis++) {
+        W *row = box(0,6); APP(body,row);
+        for (int i=axis*4;i<axis*4+4;i++) {
+            W *action = btn(row,NULL,names[i],board_arrange_selection,b);
+            g_object_set_data(G_OBJECT(action),"arrange",GINT_TO_POINTER(i));
+        }
+    }
     W *gname = entry("Frame / collection path (e.g. Week 1/Notes)");
     W *grow_box = box(0, 6); APP(body, grow_box);
     APP(grow_box, wide(gname));
     g_object_set_data(G_OBJECT(grow_box), "group-name", gname);
     btn(grow_box, NULL, "Group", board_sel_group, b);
+    btn(grow_box, NULL, "Ungroup", board_ungroup_selection, b);
     cl(btn(body, NULL, "Delete selected unlocked cards", board_sel_delete, b), "destructive-action");
 }
 static void board_snapshot(W *w, Board *b) {
@@ -386,6 +485,7 @@ static void history(W *w, Board *b) {
     b->root = json_tokener_parse(t);
     b->nodes = field(b->root, "nodes");
     b->first = b->item = NULL;
+    board_select_clear(b);
     persist(b);
 }
 static void add_card(Doc *d, const char *p, double x, double y) {
@@ -1108,6 +1208,11 @@ static void board_press(GtkGestureClick *g, int count, double x, double y, Board
                     }
                 }
             if (match) {
+                if (json_object_get_boolean(field(obj,"locked"))) {
+                    msg(b->d->s, "Unlock this card before erasing it");
+                    return;
+                }
+                board_select_set(b,obj,FALSE);
                 board_auto_backup(b, "Before erasing card");
                 checkpoint(b);
                 b->first = b->item = NULL;
