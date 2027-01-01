@@ -6,7 +6,19 @@ int main(void) {
     J *layer = json_tokener_parse("{\"type\":4,\"inline\":1,\"x\":0,\"y\":0,\"w\":80,\"h\":40,"
                                   "\"text\":\"\",\"pw\":1,\"ph\":1,\"pixels\":\"AAD//w==\"}");
     push(field(page, "layers"), layer);
+    setj(layer,"opacity",jd(60));
+    setj(layer,"frameRotation",jd(45));
+    setj(layer,"mask",jd(2));
     assert(valid_project(root));
+    json_object_object_del(layer,"opacity");
+    json_object_object_del(layer,"mask");
+    json_object_object_del(layer,"frameRotation");
+    S(markup) = rich("**//__~~π & <text>~~__//**");
+    assert(EQ(markup,"<b><i><u><s>π &amp; &lt;text&gt;</s></u></i></b>"));
+    S(title) = paragraph_style("^c ## Notes","# ");
+    assert(EQ(title,"^c # Notes"));
+    S(plain) = paragraph_style(title,"# ");
+    assert(EQ(plain,"^c Notes"));
     cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 595, 842);
     cairo_t *c = cairo_create(surface);
     int previous = 0;

@@ -112,23 +112,20 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
             if run.ancestors().find(|n| named(*n, "p")) != Some(p) {
                 continue;
             }
-            let style = run
-                .children()
-                .find(|n| named(*n, "rPr"))
-                .and_then(|n| {
-                    [("b", "**"), ("i", "//"), ("u", "__"), ("strike", "~~")]
-                        .into_iter()
-                        .find(|(k, _)| enabled(n, k))
-                })
-                .map_or("", |(_, code)| code);
+            let properties = run.children().find(|n| named(*n,"rPr"));
+            let styles: Vec<_> = [("b","**"),("i","//"),("u","__"),("strike","~~")]
+                .into_iter()
+                .filter(|(key,_)| properties.is_some_and(|n| enabled(n,key)))
+                .map(|(_,code)| code)
+                .collect();
             for item in run.children().filter(|n| n.is_element()) {
                 match item.tag_name().name() {
                     "t" => {
                         let value = item.text().unwrap_or("");
                         if !value.is_empty() {
-                            body += style;
+                            for code in &styles { body += code; }
                             body += value;
-                            body += style;
+                            for code in styles.iter().rev() { body += code; }
                             newline = true
                         }
                     }
@@ -223,7 +220,7 @@ pub(super) fn paragraph(line: &str) -> String {
     } else {
         ("", line)
     };
-    let (heading, mut rest) = if let Some(t) = line.strip_prefix("# ") {
+    let (heading, rest) = if let Some(t) = line.strip_prefix("# ") {
         ("Heading1", t)
     } else if let Some(t) = line.strip_prefix("## ") {
         ("Heading2", t)
@@ -241,40 +238,48 @@ pub(super) fn paragraph(line: &str) -> String {
         }
         out += "</w:pPr>";
     }
-    let mut plain = String::new();
-    let emit =
-        |s: &str, style: &str| format!(r#"<w:r>{style}<w:t xml:space="preserve">{s}</w:t></w:r>"#);
+    styled_runs(rest, 0, &mut out);
+    out + "</w:p>"
+}
+
+fn styled_runs(mut rest: &str, active: u8, out: &mut String) {
+    const STYLES: [(&str, &str);4] = [
+        ("**","<w:b/>"), ("//","<w:i/>"),
+        ("__",r#"<w:u w:val="single"/>"#), ("~~","<w:strike/>"),
+    ];
+    let emit = |out: &mut String, value: &str| {
+        if value.is_empty() { return; }
+        out.push_str("<w:r>");
+        if active != 0 {
+            out.push_str("<w:rPr>");
+            for (index, (_, tag)) in STYLES.iter().enumerate() {
+                if active & (1<<index) != 0 { out.push_str(tag); }
+            }
+            out.push_str("</w:rPr>");
+        }
+        out.push_str(r#"<w:t xml:space="preserve">"#);
+        out.push_str(value);
+        out.push_str("</w:t></w:r>");
+    };
+    let mut start = rest;
     while !rest.is_empty() {
         let mut matched = false;
-        for (token, tag) in [
-            ("**", "<w:b/>"),
-            ("//", "<w:i/>"),
-            ("__", r#"<w:u w:val="single"/>"#),
-            ("~~", "<w:strike/>"),
-        ] {
-            if let Some(after) = rest.strip_prefix(token)
-                && let Some((value, tail)) = after.split_once(token)
+        for (index, (token, _)) in STYLES.iter().enumerate() {
+            if active & (1<<index) == 0
+                && let Some(after) = rest.strip_prefix(token)
+                && let Some((value,tail)) = after.split_once(token)
             {
-                if !plain.is_empty() {
-                    out += &emit(&plain, "");
-                    plain.clear()
-                }
-                out += &emit(value, &format!("<w:rPr>{tag}</w:rPr>"));
+                emit(out, &start[..start.len()-rest.len()]);
+                styled_runs(value, active | (1<<index), out);
                 rest = tail;
+                start = tail;
                 matched = true;
                 break;
             }
         }
-        if !matched {
-            let c = rest.chars().next().unwrap();
-            plain.push(c);
-            rest = &rest[c.len_utf8()..]
-        }
+        if !matched { rest = &rest[rest.chars().next().unwrap().len_utf8()..]; }
     }
-    if !plain.is_empty() {
-        out += &emit(&plain, "")
-    }
-    out + "</w:p>"
+    emit(out,start);
 }
 
 pub(super) fn layout(doc: Node) -> usize {

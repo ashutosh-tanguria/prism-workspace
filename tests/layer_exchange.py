@@ -69,3 +69,15 @@ with tempfile.TemporaryDirectory() as folder:
         cells = json.loads((root/(suffix+"copy")).read_text())["pages"][0]["cells"]
         for key, expr in formulas.items():
             assert cells[key] == expr, (suffix, cells[key], expr)
+
+    page.update(body="^c # Notes\n**//__~~π & café~~__//**", notes="", layers=[])
+    (root/"doc").write_text(json.dumps(dict(prism=1, kind=0, layout=0, pages=[page])))
+    convert("office-export", "styles.docx", "doc")
+    with ZipFile(root/"styles.docx") as z:
+        document = ET.fromstring(z.read("word/document.xml"))
+        run = next(node for node in document.iter() if node.tag.endswith("}r")
+                   and "café" in "".join(node.itertext()))
+        tags = {node.tag.split("}")[-1] for node in run.iter()}
+        assert {"b", "i", "u", "strike"} <= tags
+    convert("office-import", "doc-copy", "styles.docx")
+    assert json.loads((root/"doc-copy").read_text())["pages"][0]["body"] == page["body"]

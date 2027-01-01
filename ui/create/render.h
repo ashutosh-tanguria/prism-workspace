@@ -50,31 +50,31 @@ static void typeset(cairo_t *c, const char *s, int face, double size, double x, 
     cairo_move_to(c, x, y);
     pango_cairo_show_layout(c, l);
 }
-static char *rich(const char *s) {
-    // Escape first. Only our delimiters can create Pango tags.
-    S(raw) = g_markup_escape_text(s, -1);
-    GString *out = g_string_new(NULL);
-    const char *p = raw;
-    while (*p) {
-        const char *codes[] = {"**", "//", "__", "~~", NULL};
-        const char *tags[] = {"b", "i", "u", "s"};
+// Four distinct styles bound recursion. Parse only escaped text.
+static void rich_span(GString *out, const char *text, const char *limit, unsigned active) {
+    const char *codes[] = {"**","//","__","~~"};
+    const char *tags[] = {"b","i","u","s"};
+    for (const char *p = text; p < limit;) {
         gboolean hit = FALSE;
-        for (int j = 0; codes[j]; j++)
-            if (g_str_has_prefix(p, codes[j])) {
-                const char *end = strstr(p + 2, codes[j]);
-                if (!end)
-                    break;
-                g_string_append_printf(out, "<%s>", tags[j]);
-                g_string_append_len(out, p + 2, end - p - 2);
-                g_string_append_printf(out, "</%s>", tags[j]);
-                p = end + 2;
-                hit = TRUE;
-                break;
-            }
-        if (!hit)
-            g_string_append_c(out, *p++);
+        for (int j=0; j<4 && limit-p>=4; j++) {
+            if ((active & (1u<<j)) || !g_str_has_prefix(p,codes[j])) continue;
+            const char *end = g_strstr_len(p+2,limit-p-2,codes[j]);
+            if (!end) continue;
+            g_string_append_printf(out,"<%s>",tags[j]);
+            rich_span(out,p+2,end,active | (1u<<j));
+            g_string_append_printf(out,"</%s>",tags[j]);
+            p = end+2;
+            hit = TRUE;
+            break;
+        }
+        if (!hit) g_string_append_c(out,*p++);
     }
-    return g_string_free(out, FALSE);
+}
+static char *rich(const char *s) {
+    S(raw) = g_markup_escape_text(s,-1);
+    GString *out = g_string_new(NULL);
+    rich_span(out,raw,raw+strlen(raw),0);
+    return g_string_free(out,FALSE);
 }
 #include "slides.h"
 #include "slide_import.h"

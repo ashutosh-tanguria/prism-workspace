@@ -463,36 +463,78 @@ static void page_command(W *w, Studio *s) {
     }
     studio_load(s);
 }
+// Preserve alignment independently from the paragraph's heading or list style.
+static char *paragraph_style(const char *line, const char *code) {
+    gboolean aligned = line[0]=='^' && line[1] && strchr("lcrj",line[1]) && line[2]==' ';
+    const char *content = line + (aligned ? 3 : 0);
+    if (*code=='^') return F("%s%s", EQ(code,"^l ") ? "" : code, content);
+    const char *styles[] = {"# ","## ","- ","[ ] ",NULL};
+    const char *old = "";
+    for (int i=0; styles[i]; i++)
+        if (g_str_has_prefix(content,styles[i])) { old=styles[i]; break; }
+    return F("%.*s%s%s",aligned ? 3 : 0,line,EQ(old,code) ? "" : code,content+strlen(old));
+}
 static void format_selection(Studio *s, const char *code) {
     GtkTextBuffer *b = gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->body));
     GtkTextIter a, z;
-    if (!gtk_text_buffer_get_selection_bounds(b, &a, &z)) {
+    gboolean selected = gtk_text_buffer_get_selection_bounds(b,&a,&z);
+    if (!selected) {
         gtk_text_buffer_get_iter_at_mark(b, &a, gtk_text_buffer_get_insert(b));
         z = a;
     }
-    gboolean align_prefix = *code == '^';
-    gboolean prefix = *code == '#' || *code == '-' || *code == '[' || align_prefix;
-    if (prefix) {
-        gtk_text_iter_set_line_offset(&a, 0);
-        z = a;
-        if (align_prefix) {
-            GtkTextIter end = a;
-            gtk_text_iter_forward_chars(&end, 3);
-            S(head) = gtk_text_buffer_get_text(b, &a, &end, FALSE);
-            if (g_str_has_prefix(head, "^l ") || g_str_has_prefix(head, "^c ") ||
-                g_str_has_prefix(head, "^r ") || g_str_has_prefix(head, "^j "))
-                z = end;
+    gboolean block = strchr("^#-[",*code)!=NULL;
+    int original = gtk_text_iter_get_offset(&a);
+    if (block) {
+        if (selected && gtk_text_iter_starts_line(&z)) gtk_text_iter_backward_char(&z);
+        gtk_text_iter_set_line_offset(&a,0);
+        if (!gtk_text_iter_ends_line(&z)) gtk_text_iter_forward_to_line_end(&z);
+    } else if (selected && !gtk_text_iter_get_line_offset(&z)) {
+        gtk_text_iter_backward_char(&z);
+    }
+    S(text) = gtk_text_buffer_get_text(b,&a,&z,FALSE);
+    g_auto(GStrv) lines = g_strsplit(text,"\n",-1);
+    GString *result = g_string_new(NULL);
+    if (!*text) g_string_append_printf(result,"%s%s",EQ(code,"^l ") ? "" : code,block ? "" : code);
+    for (int i=0; lines[i]; i++) {
+        if (i) g_string_append_c(result,'\n');
+        const char *line = lines[i];
+        if (block) {
+            S(styled) = paragraph_style(line,code);
+            g_string_append(result,styled);
+        } else if (*line) {
+            // Keep structural prefixes outside inline emphasis.
+            if (i || gtk_text_iter_starts_line(&a)) {
+                if (line[0]=='^' && line[1] && strchr("lcrj",line[1]) && line[2]==' ') {
+                    g_string_append_len(result,line,3);
+                    line += 3;
+                }
+                const char *styles[] = {"# ","## ","- ","[ ] ",NULL};
+                for (int j=0; styles[j]; j++) if (g_str_has_prefix(line,styles[j])) {
+                    g_string_append(result,styles[j]);
+                    line += strlen(styles[j]);
+                    break;
+                }
+            }
+            if (strlen(line)>=4 && g_str_has_prefix(line,code) && g_str_has_suffix(line,code))
+                g_string_append_len(result,line+2,strlen(line)-4);
+            else if (*line)
+                g_string_append_printf(result,"%s%s%s",code,line,code);
         }
     }
-    S(text) = gtk_text_buffer_get_text(b, &a, &z, FALSE);
-    const char *put = (align_prefix && EQ(code, "^l ")) ? "" : code;
-    S(replacement) = F("%s%s%s", put, align_prefix ? "" : text, prefix ? "" : code);
+    S(replacement) = g_string_free(result,FALSE);
+    int start = gtk_text_iter_get_offset(&a);
+    int delta = g_utf8_strlen(replacement,-1) - g_utf8_strlen(text,-1);
     gtk_text_buffer_begin_user_action(b);
-    gtk_text_buffer_delete(b, &a, &z);
-    gtk_text_buffer_insert(b, &a, replacement, -1);
-    if (!prefix && !*text)
-        gtk_text_iter_backward_chars(&a, 2);
-    gtk_text_buffer_place_cursor(b, &a);
+    gtk_text_buffer_delete(b,&a,&z);
+    gtk_text_buffer_insert(b,&a,replacement,-1);
+    if (selected) {
+        gtk_text_buffer_get_iter_at_offset(b,&z,start);
+        gtk_text_buffer_select_range(b,&a,&z);
+    } else {
+        if (block) gtk_text_buffer_get_iter_at_offset(b,&a,MAX(start,original+delta));
+        else gtk_text_iter_backward_chars(&a,2);
+        gtk_text_buffer_place_cursor(b,&a);
+    }
     gtk_text_buffer_end_user_action(b);
     gtk_widget_grab_focus(s->body);
 }
