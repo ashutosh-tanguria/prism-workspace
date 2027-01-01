@@ -103,7 +103,8 @@ fn publish(op: &str, dest: &Path, inputs: &[&Path]) -> Result<()> {
     let temp = tempfile::Builder::new().prefix("prism-").tempdir_in(dir)?;
     let output = temp.path().join("output");
     convert::staged(op, inputs, &output)?;
-    let file = File::open(&output)?;
+    // Windows FlushFileBuffers requires write access on this private staging file.
+    let file = File::options().write(true).open(&output)?;
     if file.metadata()?.len() == 0 {
         return Err("Empty engine output".into());
     }
