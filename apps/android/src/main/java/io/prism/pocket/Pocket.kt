@@ -155,9 +155,43 @@ class Pocket:ComponentActivity(){
         val wireless = remember { Wireless(applicationContext) }
         var paired by remember { mutableStateOf(wireless.code.isNotEmpty()) }
         var syncing by remember { mutableStateOf(false) }
+        var cycle by remember { mutableIntStateOf(0) }
+        var syncOptions by remember { mutableStateOf(false) }
+        var cancelSync by remember { mutableStateOf<java.util.concurrent.atomic.AtomicBoolean?>(null) }
+        if (syncOptions) {
+            var paths by remember { mutableStateOf(wireless.paths) }
+            var unmetered by remember { mutableStateOf(wireless.unmetered) }
+            var saving by remember { mutableStateOf(false) }
+            var error by remember { mutableStateOf("") }
+            AlertDialog(onDismissRequest = { if (!saving) syncOptions = false },
+                title = { Text("Sync settings") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("One file or folder per line, relative to the library. Leave blank for all files. Excluded copies stay on both devices.")
+                        OutlinedTextField(paths, { paths = it }, label = { Text("Paths to sync") },
+                            placeholder = { Text("Phone/Notes\nLectures/Math") }, minLines = 3, maxLines = 6)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(unmetered, { unmetered = it })
+                            Text("Only start on unmetered networks")
+                        }
+                        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                confirmButton = { TextButton(enabled = !saving, onClick = {
+                    saving = true
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { wireless.configure(paths, unmetered) }
+                            syncOptions = false
+                            if (paired) cycle++
+                        } catch (e: Exception) { error = e.message ?: "Could not save" }
+                        finally { saving = false }
+                    }
+                }) { Text("Apply") } },
+                dismissButton = { TextButton(enabled = !saving, onClick = { syncOptions = false }) { Text("Cancel") } })
+        }
         var showLibrary by remember { mutableStateOf(false) }
         var library by remember { mutableStateOf(emptyList<File>()) }
-        var cycle by remember { mutableIntStateOf(0) }
         val chooseSync = rememberLauncherForActivityResult(OpenDocumentTree()) { tree ->
             if (tree!=null) work {
                 wireless.select(tree)
@@ -171,9 +205,15 @@ class Pocket:ComponentActivity(){
                 wireless.ensureScheduled()
                 library=withContext(Dispatchers.IO) { wireless.files() }
                 syncing=true
+                val stop = java.util.concurrent.atomic.AtomicBoolean()
+                cancelSync = stop
                 try {
-                    status = withContext(Dispatchers.IO) { runCatching { wireless.run() }.getOrElse { wireless.status } }
+                    status = withContext(Dispatchers.IO) {
+                        val owner = coroutineContext[kotlinx.coroutines.Job]
+                        runCatching { wireless.run { !stop.get() && owner?.isActive != false } }.getOrElse { wireless.status }
+                    }
                 } finally {
+                    cancelSync = null
                     syncing=false
                     if (wireless.code.isNotEmpty()) library=withContext(Dispatchers.IO) {
                         wireless.files()
@@ -704,10 +744,15 @@ class Pocket:ComponentActivity(){
                             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Text("Wireless library",style=MaterialTheme.typography.titleLarge)
                                 TextButton(onClick = { route = PocketRoute.Transfers }) { Text("Transfer history and previous versions") }
+                                TextButton(enabled = !syncing, onClick = { syncOptions = true }) {
+                                    Text("Sync settings · " + (if (wireless.paths.isBlank()) "All files" else "Selected paths") +
+                                        (if (wireless.unmetered) " · Unmetered" else ""))
+                                }
                                 if (paired) {
+                                    if (cancelSync != null) TextButton(onClick = { cancelSync?.set(true) }) { Text("Cancel sync") }
                                     Text(if (syncing) "Syncing…" else wireless.status)
                                     if (!wireless.scheduled) Text("Automatic sync unavailable. Use Sync now.",color=colors.error)
-                                    Text("Files appear in Files. Selecting a folder merges its contents with Phone on desktop. With write access, changes sync back and may replace originals. Prior versions are available in transfer history. Sync can use mobile data.")
+                                    Text("Files appear in Files. Selecting a folder merges its contents with Phone on desktop. With write access, changes sync back and may replace originals. Prior versions are available in transfer history. Network use follows sync settings.")
                                     OutlinedButton(enabled=!syncing,onClick={chooseSync.launch(null)}) { Text("Select phone folder") }
                                     Row {
                                         Button(enabled=!syncing,onClick={cycle++}) { Text("Sync now") }
@@ -725,7 +770,7 @@ class Pocket:ComponentActivity(){
                                         }}) { Text("Forget") }
                                     }
                                 } else {
-                                    Text("Choose Wireless in PRISM Sync on desktop. Scan or paste its private code below to sync automatically, including on mobile data.")
+                                    Text("Choose Wireless in PRISM Sync on desktop. Scan or paste its private code below to sync automatically. Set paths and mobile data preferences before pairing.")
                                     Button(enabled=invitation.startsWith("PS3|"),onClick={
                                         runCatching { wireless.pair(invitation); invitation=""; paired=true }
                                             .onFailure { status=if (it is IllegalArgumentException) "Invalid library code" else "Could not save pairing" }

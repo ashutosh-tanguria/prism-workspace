@@ -57,14 +57,23 @@ def target(root, name):
     return p
 
 
-def manifest(root):
+def included(name, paths):
+    return not paths or any(name == path or name.startswith(path + '/') for path in paths)
+
+
+def manifest(root, paths=()):
     result = {}
     for folder, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if not d.startswith('.')]
+        def descend(d):
+            if d.startswith('.'):
+                return False
+            key = (Path(folder)/d).relative_to(root).as_posix()
+            return included(key, paths) or any(path.startswith(key + '/') for path in paths)
+        dirs[:] = [d for d in dirs if descend(d)]
         for name in files:
             p = Path(folder)/name
             key = p.relative_to(root).as_posix()
-            if safe(key) and not p.is_symlink() and p.is_file() and p.stat().st_size <= LIMIT:
+            if safe(key) and included(key, paths) and not p.is_symlink() and p.is_file() and p.stat().st_size <= LIMIT:
                 result[key] = digest(p)
                 check(len(result) <= 8192)
     return result
@@ -244,12 +253,11 @@ def load_peers():
         data = json.loads(path.read_text())
         if isinstance(data, list):
             peers = [p for p in data if isinstance(p, dict) and re.fullmatch('[0-9a-f]{64}', str(p.get('id','')))]
-    if legacy.exists():
+    if not path.exists() and legacy.exists():
         cid = legacy.read_text().strip()
         if re.fullmatch('[0-9a-f]{64}', cid) and not any(p['id']==cid for p in peers):
             now = int(time.time())
             peers.append({'id': cid, 'label': 'Primary paired device', 'paired_at': now, 'last_seen': now, 'revoked': False})
-            save_peers(peers)
     return peers
 
 
@@ -279,13 +287,43 @@ def active_peer(client):
     return None
 
 
-def touch_peer(client):
-    peers = load_peers()
-    for p in peers:
-        if hmac.compare_digest(client, p['id']):
-            p['last_seen'] = int(time.time())
-            save_peers(peers)
-            return
+@contextlib.contextmanager
+def registry_lock():
+    # The service and the foreground device manager can run concurrently.
+    with (STATE/'peers.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def authenticate_device(server, client, token, label):
+    with registry_lock():
+        peers = load_peers()
+        now = int(time.time())
+        peer = next((p for p in peers if hmac.compare_digest(client, p['id'])), None)
+        if peer is None:
+            check(time.monotonic() < server.expiry and hmac.compare_digest(token, server.invite))
+            peer = dict(id=client, label=label or f'Device {len(peers)+1}',
+                        paired_at=now, revoked=False)
+            peers.append(peer)
+            server.expiry = 0
+        check(not peer.get('revoked'))
+        peer['last_seen'] = now
+        save_peers(peers)
+
+
+def update_device(original, action, label=None):
+    with registry_lock():
+        peers = load_peers()
+        current = next((p for p in peers if p['id'] == original['id']), None)
+        check(current is not None)
+        if action == 'Rename':
+            current['label'] = label
+        elif action == 'Remove device':
+            peers.remove(current)
+        else:
+            check(action in ('Revoke access', 'Restore trust'))
+            current['revoked'] = action == 'Revoke access'
+        save_peers(peers)
 
 
 def manage_peers():
@@ -297,12 +335,13 @@ def manage_peers():
     for p in peers:
         status = 'Revoked' if p.get('revoked') else 'Trusted'
         seen = time.strftime('%Y-%m-%d %H:%M', time.localtime(p.get('last_seen', 0)))
-        items.extend([p['id'], p.get('label', 'Device'), status, seen, p['id'][:12]])
+        fingerprint = hashlib.sha256(p['id'].encode()).hexdigest()[:12]
+        items.extend([str(len(items)//5), p.get('label', 'Device'), status, seen, fingerprint])
     selected = dialog('--list', '--no-markup', '--width=700', '--height=380',
                       '--text=Select a paired device to rename, revoke/restore, or remove.',
                       '--column=ID', '--column=Label', '--column=Status', '--column=Last seen', '--column=Fingerprint',
                       '--hide-column=1', '--print-column=1', *items)
-    target_peer = next((p for p in peers if p['id'] == selected), None)
+    target_peer = next((p for i,p in enumerate(peers) if str(i) == selected), None)
     if not target_peer:
         return
     toggle = 'Restore trust' if target_peer.get('revoked') else 'Revoke access'
@@ -311,16 +350,13 @@ def manage_peers():
     if action == 'Rename':
         name = dialog('--entry', '--text=Device label:', '--entry-text='+target_peer.get('label','Device')).strip()
         if name and len(name) <= 64:
-            target_peer['label'] = name
-            save_peers(peers)
+            update_device(target_peer, action, name)
     elif action == toggle:
-        target_peer['revoked'] = not target_peer.get('revoked')
-        save_peers(peers)
+        update_device(target_peer, action)
         dialog('--info', '--text=Updated trust status for '+target_peer.get('label','Device'))
     elif action == 'Remove device':
         dialog('--question', '--no-markup', '--text=Remove '+target_peer.get('label','Device')+' from trusted devices?')
-        peers = [p for p in peers if p['id'] != target_peer['id']]
-        save_peers(peers)
+        update_device(target_peer, action)
 
 
 def show_diagnostics(extras):
@@ -369,27 +405,20 @@ class Peer(socketserver.StreamRequestHandler):
             client = auth['client']
             check(re.fullmatch('[0-9a-f]{64}',client))
             check(re.fullmatch('[0-9a-f]{64}',token))
-            peer = active_peer(client)
-            if not peer:
-                check(time.monotonic() < server.expiry and hmac.compare_digest(token,server.invite))
-                peers = load_peers()
-                check(not any(hmac.compare_digest(client, p['id']) and p.get('revoked') for p in peers))
-                now = int(time.time())
-                label = str(auth.get('label', '')).strip()[:64] or f'Device {len(peers)+1}'
-                peers.append({'id': client, 'label': label, 'paired_at': now, 'last_seen': now, 'revoked': False})
-                save_peers(peers)
-                peer = active_peer(client)
-            check(peer is not None)
-            touch_peer(client)
+            authenticate_device(server, client, token, str(auth.get('label', '')).strip()[:64])
             root = server.root
             check(root.is_dir() and root.resolve()==root)
-            self.send(manifest(root))
+            paths = auth.get('paths', [])
+            check(isinstance(paths, list) and len(paths) <= 64 and
+                  all(isinstance(p, str) and safe(p) for p in paths))
+            self.send(manifest(root, paths))
             while True:
                 r = self.read()
                 check(active_peer(client) is not None)
                 if r['op']=='done':
                     self.send(True)
                     return
+                check(included(r['name'], paths))
                 p = target(root,r['name'])
                 current = digest(p) if p.exists() else ''
                 check(current == r['base'])
@@ -673,7 +702,7 @@ def dialog(*args):
     return subprocess.check_output(['zenity','--title=PRISM Wireless',*args]).decode().strip()
 
 
-def pairing_window(code, image, trust):
+def pairing_window(code, image, server):
     import gi
     gi.require_version('Gtk','4.0')
     from gi.repository import Gtk, GLib, GdkPixbuf
@@ -690,11 +719,10 @@ def pairing_window(code, image, trust):
     window.set_child(box)
     window.connect('close-request',lambda *_: loop.quit())
     def poll():
-        if trust.exists() or time.monotonic()>=deadline:
+        if time.monotonic() >= server.expiry:
             loop.quit()
             return False
         return True
-    deadline = time.monotonic()+300
     GLib.timeout_add(500,poll)
     window.present()
     loop.run()
@@ -834,8 +862,9 @@ def main():
                     relay_vault('forget', saved['relay'])
             except Exception:
                 dialog('--warning','--text=The relay password could not be removed. Clear PRISM Wireless relay in your desktop keyring.')
-            trust.unlink(missing_ok=True)
-            (STATE/'peers.json').unlink(missing_ok=True)
+            with registry_lock():
+                trust.unlink(missing_ok=True)
+                (STATE/'peers.json').unlink(missing_ok=True)
             config.unlink()
             for name in ('key.pem','cert.pem'):
                 (STATE/name).unlink(missing_ok=True)
@@ -927,7 +956,8 @@ def main():
             check(len(code) <= 1024)
             image = Path(tmp)/'pair.pgm'
             qr(code,image)
-            pairing_window(code,image,trust)
+            pairing_window(code,image,server)
+            server.expiry = 0
             if not trust.exists() and choice != 'Pair another device':
                 server.stop = True
                 return

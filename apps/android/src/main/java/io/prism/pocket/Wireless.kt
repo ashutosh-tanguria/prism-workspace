@@ -72,7 +72,7 @@ private fun connect(address: String, pin: String): SSLSocket {
     }
 }
 
-private class Channel(socket: SSLSocket) {
+private class Channel(socket: SSLSocket, val checkActive: () -> Unit) {
     val input = socket.inputStream.buffered()
     val output = socket.outputStream.buffered()
     fun send(obj: JSONObject) {
@@ -93,7 +93,16 @@ private class Channel(socket: SSLSocket) {
         send(request.put("op","put").put("hash",hash).put("size",file.length()))
         val offset = line().toLong()
         require(offset in 0..file.length())
-        file.inputStream().use { it.channel.position(offset); it.copyTo(output,65536) }
+        file.inputStream().use { source ->
+            source.channel.position(offset)
+            val buffer = ByteArray(65536)
+            while (true) {
+                checkActive()
+                val n = source.read(buffer)
+                if (n < 0) break
+                output.write(buffer,0,n)
+            }
+        }
         output.flush()
         check(line()=="true")
     }
@@ -106,6 +115,7 @@ private class Channel(socket: SSLSocket) {
         part.outputStreamAppend().use { out ->
             val buf = ByteArray(65536)
             while (remaining>0) {
+                checkActive()
                 val n = input.read(buf,0,minOf(remaining,buf.size.toLong()).toInt())
                 if (n<0) throw EOFException()
                 out.write(buf,0,n)
@@ -134,17 +144,38 @@ internal class Wireless(private val context: Context) {
 
     fun queueCopy(file: File, name: String = file.name): File = synchronized(lock) {
         check(code.isNotEmpty()) { "Pair a desktop in Connect first" }
+        val filter = SyncPaths(paths)
+        require(filter.includes("Phone/${safeFileName(name)}")) {
+            "Phone/$name is excluded. Update sync settings in Connect."
+        }
         val target = File(library, "Phone")
         val copy = file.inputStream().use { LocalFiles.copy(target, name, it) }
+        if (!filter.includes("Phone/${copy.name}")) {
+            copy.delete()
+            error("The new copy name is excluded. Include Phone in sync settings.")
+        }
         ensureScheduled()
         copy
+    }
+
+    val paths get() = config.getString("syncPaths","").orEmpty()
+    val unmetered get() = config.getBoolean("unmetered",false)
+    private val network get() = context.getSystemService(android.net.ConnectivityManager::class.java)
+
+    fun configure(paths: String, unmetered: Boolean) = synchronized(lock) {
+        val rules = paths.lines().map(String::trim).filter(String::isNotBlank).distinct()
+        require(rules.size <= 64 && rules.all(::validPath)) { "Enter up to 64 relative paths, without trailing slashes or hidden names" }
+        check(config.edit().putString("syncPaths", rules.joinToString("\n"))
+            .putBoolean("unmetered", unmetered).commit()) { "Could not save sync preferences" }
+        scheduler.cancel(39471)
+        ensureScheduled()
     }
 
     fun ensureScheduled() {
         if (code.isEmpty() || scheduled) return
         runCatching {
             scheduler.schedule(JobInfo.Builder(39471,ComponentName(context,WirelessJob::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000L).build())
+                .setRequiredNetworkType(if (unmetered) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000L).build())
         }
     }
 
@@ -212,7 +243,7 @@ internal class Wireless(private val context: Context) {
     }
 
     // Import a selected SAF tree without following remote URIs.
-    private fun collect(tree: Uri, root: File) {
+    private fun collect(tree: Uri, root: File, filter: SyncPaths, checkActive: () -> Unit) {
         val cr = context.contentResolver
         var count = 0
         fun walk(id: String, prefix: String, depth: Int) {
@@ -220,12 +251,17 @@ internal class Wireless(private val context: Context) {
             val children = Docs.buildChildDocumentsUriUsingTree(tree,id)
             requireNotNull(cr.query(children,arrayOf("document_id","_display_name","mime_type","last_modified","_size"),null,null,null)).use { c ->
                 while(c.moveToNext()) {
+                    checkActive()
                     require(++count<=8192)
                     val child = c.getString(0)
                     val name = c.getString(1) ?: continue
                     val path = prefix+name
                     if ('/' in name || !validPath(path)) continue
-                    if (c.getString(2)==Docs.Document.MIME_TYPE_DIR) { walk(child,"$path/",depth+1); continue }
+                    if (c.getString(2)==Docs.Document.MIME_TYPE_DIR) {
+                        if (filter.traverse(path)) walk(child,"$path/",depth+1)
+                        continue
+                    }
+                    if (!filter.includes(path)) continue
                     // Never import a provider file whose interrupted write is
                     // still awaiting restoration of its original bytes.
                     if (config.contains("pending:$path")) continue
@@ -240,6 +276,7 @@ internal class Wireless(private val context: Context) {
                                 val buf = ByteArray(65536)
                                 var total = 0L
                                 while(true) {
+                                    checkActive()
                                     val n = src.read(buf)
                                     if (n<0) break
                                     total+=n
@@ -399,7 +436,7 @@ internal class Wireless(private val context: Context) {
         } finally { tmp.delete() }
     }
 
-    private fun writeBack(tree: Uri, root: File): Pair<Int,Int> {
+    private fun writeBack(tree: Uri, root: File, filter: SyncPaths, checkActive: () -> Unit): Pair<Int,Int> {
         val cr = context.contentResolver
         val canWrite = cr.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
         var written = 0
@@ -410,7 +447,8 @@ internal class Wireless(private val context: Context) {
         // New files created in the managed Phone tree by the desktop or a peer.
         for (file in root.walkTopDown().filter { it.isFile }.take(8192)) {
             val path = file.relativeTo(root).invariantSeparatorsPath
-            if (!path.startsWith("Phone/") || !validPath(path)) continue
+            checkActive()
+            if (!path.startsWith("Phone/") || !validPath(path) || !filter.includes(path)) continue
             if (file.name.startsWith("Pocket-") || file.name.startsWith(".")) continue
             if (snapshot.containsKey("import:$path") || snapshot.containsKey("pending:$path")) continue
             val local = file.sha()
@@ -453,7 +491,8 @@ internal class Wireless(private val context: Context) {
         for ((key, value) in snapshot) {
             if (!key.startsWith("import:") || value !is String) continue
             val path = key.removePrefix("import:")
-            if (!path.startsWith("Phone/") || !validPath(path)) continue
+            checkActive()
+            if (!path.startsWith("Phone/") || !validPath(path) || !filter.includes(path)) continue
             val file = File(root, path)
             if (!file.isFile || !file.canonicalPath.startsWith(root.canonicalPath + File.separator)) continue
             // Leave an unresolved interrupted write for recoverProviderBackups.
@@ -600,10 +639,26 @@ internal class Wireless(private val context: Context) {
         config.edit().putInt("page:$hash",next).putString("ink:$hash",layers.toString()).apply()
     }
 
-    fun run(): String = synchronized(lock) {
+    fun run(active: () -> Boolean = { true }): String = synchronized(lock) {
         val session = code
         if (session.isEmpty()) return "No paired library"
         try {
+            val filter = SyncPaths(paths)
+            val onlyUnmetered = unmetered
+            var checkedAt = android.os.SystemClock.elapsedRealtime()
+            fun checkActive() {
+                if (!active()) throw CancellationException("Sync cancelled. Partial transfers can resume.")
+                if (onlyUnmetered && android.os.SystemClock.elapsedRealtime() - checkedAt >= 1000L) {
+                    check(!network.isActiveNetworkMetered) { "Paused for an unmetered network" }
+                    checkedAt = android.os.SystemClock.elapsedRealtime()
+                }
+            }
+            checkActive()
+            if (unmetered && network.isActiveNetworkMetered) {
+                val waiting = "Queued for an unmetered network"
+                config.edit().putString("status", waiting).apply()
+                return waiting
+            }
             val (client,invitation)=vault.read()
             val (_,host,pin,token,relay) = invitation.split('|')
             check(pin==session)
@@ -618,23 +673,27 @@ internal class Wireless(private val context: Context) {
                     // Recover an interrupted provider write before collecting or syncing
                     // so a partially written provider file never reaches the desktop.
                     recoverProviderBackups(tree, root, canWrite)
-                    collect(tree, root)
+                    collect(tree, root, filter, ::checkActive)
                 }
-            }.isFailure
+            }.onFailure { if (it is CancellationException) throw it }.isFailure
+            checkActive()
             val addresses = sequence { yield(host); yield(discover(pin)); yieldAll(relays) }.filterNotNull().filter { it.isNotBlank() }.distinct()
             val (address,socket) = addresses.mapNotNull { addr -> runCatching { addr to connect(addr,pin) }.getOrNull() }
                 .firstOrNull() ?: error("Offline · direct, discovery and ${relays.size} tunnel routes failed")
             socket.use {
                 check(code==session)
-                val peer = Channel(socket)
-                peer.send(JSONObject().put("token",token).put("client",client))
+                checkActive()
+                val peer = Channel(socket, ::checkActive)
+                peer.send(JSONObject().put("token",token).put("client",client)
+                    .put("paths", JSONArray(paths.lines().filter(String::isNotEmpty))))
                 val remote = JSONObject(peer.line())
-                val names = remote.keys().asSequence().toMutableSet()
-                root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.filter(::validPath).forEach { names.add(it) }
+                val names = remote.keys().asSequence().filter(filter::includes).toMutableSet()
+                root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.filter(::validPath).filter(filter::includes).forEach { names.add(it) }
                 require(names.size<=8192)
                 var changed = 0
                 TransferHistory(context).use { history ->
                     for (name in names) {
+                        checkActive()
                         check(code==session && validPath(name))
                         val file = File(root,name)
                         val local = if (file.exists()) file.sha() else ""
@@ -668,8 +727,9 @@ internal class Wireless(private val context: Context) {
                 }
                 var writeFailed = false
                 val (written, conflicts) = if (treeError) 0 to 0 else runCatching {
-                    treeUri?.let { writeBack(it, root) } ?: (0 to 0)
+                    treeUri?.let { writeBack(it, root, filter, ::checkActive) } ?: (0 to 0)
                 }.onFailure { writeFailed = true }.getOrDefault(0 to 0)
+                checkActive()
                 peer.send(JSONObject().put("op","done"))
                 check(peer.line()=="true")
                 val route = when {
@@ -694,7 +754,7 @@ class WirelessJob: JobService() {
     private var job: Job? = null
     override fun onStartJob(params: JobParameters): Boolean {
         job = CoroutineScope(Dispatchers.IO).launch {
-            val retry = runCatching { Wireless(applicationContext).run() }.isFailure
+            val retry = runCatching { Wireless(applicationContext).run { isActive } }.isFailure
             if (isActive) jobFinished(params,retry)
         }
         return true

@@ -49,12 +49,12 @@ with tempfile.TemporaryDirectory() as tmp:
     udp.close()
     key = secrets.token_hex(32)
     ctx = ssl.create_default_context(cafile=str(state/'cert.pem'))
-    def join(client):
+    def join(client, **options):
         sock = ctx.wrap_socket(socket.create_connection(('127.0.0.1',server.server_address[1]),5),server_hostname='PRISM')
         assert hashlib.sha256(sock.getpeercert(True)).hexdigest()==server.pin
         stream = sock.makefile('rwb',buffering=0)
         sock.close()
-        send(stream,token=server.invite,client=client)
+        send(stream,token=server.invite,client=client,**options)
         return stream
     def send(stream, **fields):
         stream.write(json.dumps(fields).encode()+b'\n')
@@ -91,6 +91,44 @@ with tempfile.TemporaryDirectory() as tmp:
         send(s,op='get',name='../workspace.sqlite',base='',offset=0)
         assert not s.readline()
     assert (root/put['name']).read_bytes()==data
+
+    # Names are relative to the paired library, with whole component matching.
+    (root/'Notes-archive').mkdir()
+    (root/'Notes-archive'/'old.txt').write_bytes(b'old')
+    for paths in (['Notes'], ['Notes/one.txt']):
+        with join(key, paths=paths) as s:
+            assert json.loads(s.readline()) == {put['name']: sha}
+            send(s, op='done')
+            assert json.loads(s.readline()) is True
+    with join(key, paths=['Unrelated']) as s:
+        assert json.loads(s.readline()) == {}
+        send(s, op='get', name=put['name'], base=sha, offset=0)
+        assert not s.readline()
+    (root/'Notes-archive'/'old.txt').unlink()
+    (root/'Notes-archive').rmdir()
+    # A fresh invitation is required for another device. A stale management
+    # dialog must not overwrite other devices or resurrect a revoked peer.
+    first = peer['active_peer'](key)
+    second = secrets.token_hex(32)
+    server.invite = secrets.token_hex(32)
+    server.expiry = time.monotonic() + 300
+    with join(second) as s:
+        assert put['name'] in json.loads(s.readline())
+        send(s, op='done')
+        assert json.loads(s.readline()) is True
+    peer['update_device'](first, 'Revoke access')
+    peer['update_device'](first, 'Rename', 'Renamed')
+    assert peer['active_peer'](second) and not peer['active_peer'](key)
+    with join(key) as s:
+        assert not s.readline()
+    peer['update_device'](first, 'Restore trust')
+    peer['update_device'](peer['active_peer'](second), 'Remove device')
+    assert peer['active_peer'](key) and not peer['active_peer'](second)
+    if '--paths-only' in sys.argv:
+        server.shutdown()
+        server.server_close()
+        print('Loopback PS3 selective manifest and resume passed')
+        sys.exit(0)
 
     # Full pinned TLS sync through the self-hosted opaque relay candidate.
     control_port, relay_port = free_pair_port(), free_pair_port()
