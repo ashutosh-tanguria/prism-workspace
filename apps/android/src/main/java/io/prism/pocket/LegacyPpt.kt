@@ -255,8 +255,9 @@ private fun pptText(bytes: ByteArray): List<String> {
     return slides.map { it.toString() }.filter { it.isNotBlank() }.ifEmpty { listOf("") }
 }
 
-internal class LegacyPpt(input: InputStream) : Deck {
-    private val slides: List<String> = pptText(CompoundFile(readBounded(input)).stream("PowerPoint Document"))
+internal class TextDeck(private val slides: List<String>) : Deck {
+    constructor(input: InputStream) : this(pptText(CompoundFile(readBounded(input)).stream("PowerPoint Document")))
+    fun text(index: Int) = slides[index]
     override val count get() = slides.size
 
     override fun render(index: Int, pixels: Int): Bitmap {

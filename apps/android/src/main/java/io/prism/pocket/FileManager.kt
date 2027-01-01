@@ -111,7 +111,7 @@ internal object UniversalSearch {
                                 score = 60
                                 detail = "$label · text match"
                             }
-                        } else if (ext in setOf("pdf","docx","pptx","xlsx")) {
+                        } else if (ext in setOf("pdf","docx","pptx","xlsx","odt","ods","odp","ppt")) {
                             val match = try { DocumentSearch.find(context,file,query,job) }
                                 catch (e: Exception) { job.ensureActive(); null }
                             if (match != null) {
@@ -137,7 +137,7 @@ internal object UniversalSearch {
                     val id = c.getLong(0)
                     val name = c.getString(1) ?: continue
                     val ext = name.substringAfterLast('.', "").lowercase()
-                    if (ext !in setOf("pdf", "docx", "xlsx", "pptx", "csv", "txt", "md", "jpg", "png", "jpeg")) continue
+                    if (ext !in setOf("pdf", "docx", "xlsx", "pptx", "ppt", "odp", "odt", "ods", "csv", "txt", "md", "jpg", "png", "jpeg")) continue
                     val uri = android.content.ContentUris.withAppendedId(
                         MediaStore.Files.getContentUri("external"), id)
                     hits.add(SearchHit(name, "On device · ${formatBytes(c.getLong(3))}", "file",

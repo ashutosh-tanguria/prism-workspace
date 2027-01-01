@@ -39,6 +39,7 @@ internal object OfficePackage {
                     require(data.size() + n <= MAX_ENTRY && total <= limitTotal) { "Archive exceeds local size limits" }
                     data.write(buf, 0, n)
                 }
+                require(name !in out) { "Duplicate Office part" }
                 out[name] = data.toByteArray()
             }
         }
@@ -108,6 +109,7 @@ internal object DocxEngine {
 
     fun parse(bytes: ByteArray): DocxModel {
         val parts = OfficePackage.readZip(bytes)
+        if ("mimetype" in parts && "content.xml" in parts) return OpenDocument.document(parts)
         val document = parts["word/document.xml"] ?: error("DOCX is missing word/document.xml")
         val warnings = ArrayList<String>()
         var tables = 0; var images = 0; var drawings = 0; var hyperlinks = 0
@@ -864,6 +866,7 @@ internal object SheetEngine {
     fun parseXlsx(bytes: ByteArray): Pair<SheetWorkbook, List<String>> {
         val parts = OfficePackage.readZip(bytes)
         val warnings = ArrayList<String>()
+        if ("mimetype" in parts && "content.xml" in parts) return OpenDocument.workbook(parts)
         val shared = ArrayList<String>()
         parts["xl/sharedStrings.xml"]?.let { raw ->
             val p = OfficePackage.parser(raw)

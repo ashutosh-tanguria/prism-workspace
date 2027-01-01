@@ -307,13 +307,22 @@ class Pocket:ComponentActivity(){
                         type=="application/pdf"||ext=="pdf" -> {
                             val (img,count)=render(u,requestedPage); Preview(n,type,img,count)
                         }
+                        ext == "odp" || type == "application/vnd.oasis.opendocument.presentation" -> {
+                            val slides = deck ?: requireNotNull(cr.openInputStream(u)).use {
+                                TextDeck(OpenDocument.slides(DocumentImaging.readBounded(it)))
+                            }
+                            Preview(n,type,slides.render(requestedPage.coerceIn(0,slides.count-1),1700),
+                                slides.count, slides=slides, warning="ODP text view · images and layout omitted")
+                        }
+                        ext in setOf("odt","docx") -> Preview(n,type,text="Open in Docs to read or edit a content copy")
+                        ext in setOf("ods","xlsx") -> Preview(n,type,text="Open in Sheets to read or edit a content copy")
                         ext == "pptx" || type == "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> {
                             val slides = deck ?: requireNotNull(cr.openInputStream(u)).use { SlideDeck(it) }
                             Preview(n, type, slides.render(requestedPage.coerceIn(0, slides.count - 1), 1700),
                                 slides.count, slides = slides)
                         }
                         ext == "ppt" || type == "application/vnd.ms-powerpoint" -> {
-                            val slides = LegacyPpt(requireNotNull(cr.openInputStream(u)))
+                            val slides = deck ?: requireNotNull(cr.openInputStream(u)).use { TextDeck(it) }
                             Preview(n, type, slides.render(requestedPage.coerceIn(0, slides.count - 1), 1700),
                                 slides.count, slides = slides, warning = "Legacy PPT text view · limited layout and media")
                         }
@@ -663,10 +672,10 @@ class Pocket:ComponentActivity(){
                                 if (mime.startsWith("audio/") || mime.startsWith("video/")) {
                                     ActionButton("Open player", primary = true) { route = PocketRoute.Media(u) }
                                 }
-                                if (ext == "docx") {
+                                if (ext == "docx" || ext == "odt") {
                                     ActionButton("Edit in Docs", primary = true) { route = PocketRoute.Docx(u) }
                                 }
-                                if (ext == "xlsx" || ext == "csv") {
+                                if (ext == "xlsx" || ext == "ods" || ext == "csv") {
                                     ActionButton("Edit in Sheets", primary = true) { route = PocketRoute.Sheets(u) }
                                 }
                             }

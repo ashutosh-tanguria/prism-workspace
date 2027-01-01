@@ -37,10 +37,18 @@ internal object DocumentSearch {
                     if (deck.text(slide).matchesQuery()) return Match("Presentation · slide ${slide+1}",slide)
                 }
             }
-            "docx" -> DocxEngine.parse(bytes()).paragraphs.forEachIndexed { index,p ->
+            "ppt", "odp" -> {
+                val deck = if (file.extension.equals("odp",true)) TextDeck(OpenDocument.slides(bytes()))
+                    else TextDeck(bytes().inputStream())
+                repeat(deck.count) { slide ->
+                    job.ensureActive()
+                    if (deck.text(slide).matchesQuery()) return Match("Presentation · slide ${slide+1}",slide)
+                }
+            }
+            "docx", "odt" -> DocxEngine.parse(bytes()).paragraphs.forEachIndexed { index,p ->
                 if (p.text.matchesQuery()) return Match("Document · paragraph ${index+1}")
             }
-            "xlsx" -> SheetEngine.parseXlsx(bytes()).first.sheets.forEach { sheet ->
+            "xlsx", "ods" -> SheetEngine.parseXlsx(bytes()).first.sheets.forEach { sheet ->
                 job.ensureActive()
                 sheet.cells.forEach { (ref,cell) ->
                     if (cell.input.matchesQuery()) return Match("${sheet.name} · $ref")

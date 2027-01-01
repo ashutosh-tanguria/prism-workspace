@@ -60,7 +60,7 @@ internal fun DocxScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                 dirty = false
                 message = "Opened ${paragraphs.size} paragraph${if (paragraphs.size == 1) "" else "s"}"
             } catch (e: Exception) {
-                message = e.message?.take(140) ?: "Could not open this DOCX"
+                message = e.message?.take(140) ?: "Could not open this document"
             } finally { busy = false; loaded = true }
         }
     }
@@ -89,9 +89,8 @@ internal fun DocxScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                 }
                 if (kind == "share") {
                     val outName = safeFileName(filename.substringBeforeLast('.') + ".docx", "PRISM.docx")
-                    val docx = withContext(Dispatchers.IO) { DocxEngine.write(model) }
-                    val uri = shareBytes(context, docx, outName,
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                    val uri = withContext(Dispatchers.IO) { shareBytes(context, bytes, outName,
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document") }
                     launchShare(context, uri,
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Share document")
                 } else {
@@ -340,7 +339,7 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 EmptyState("Spreadsheet editor", "Open an XLSX or CSV workbook, or create a new sheet. Formulas recalculate locally with cycle detection and offline dependencies.")
                 ActionButton("New spreadsheet", primary = true) { newWorkbook() }
-                ActionButton("Open XLSX") { chooseXlsx.launch(arrayOf("*/*")) }
+                ActionButton("Open XLSX or ODS") { chooseXlsx.launch(arrayOf("*/*")) }
                 ActionButton("Open CSV") { chooseCsv.launch(arrayOf("text/*", "*/*")) }
             }
             return@ToolScreen
@@ -446,9 +445,9 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
     }
     if (dialog == "open") {
         AlertDialog(onDismissRequest = { dialog = "" }, title = { Text("Open spreadsheet") },
-            text = { Text("Choose an XLSX or CSV file. Unsupported features such as charts are reported explicitly.") },
+            text = { Text("Choose an XLSX, ODS or CSV file. Unsupported features such as charts are reported explicitly.") },
             confirmButton = {
-                TextButton(onClick = { dialog = ""; chooseXlsx.launch(arrayOf("*/*")) }) { Text("Open XLSX") }
+                TextButton(onClick = { dialog = ""; chooseXlsx.launch(arrayOf("*/*")) }) { Text("Open XLSX or ODS") }
             },
             dismissButton = {
                 TextButton(onClick = { dialog = ""; chooseCsv.launch(arrayOf("text/*", "*/*")) }) { Text("Open CSV") }

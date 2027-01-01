@@ -32,6 +32,14 @@ class PocketExchange {
         assert styles.contains("numFmtId=\"10\"") && styles.contains("rgb=\"FFFFF3A8\"");
         assert data.contains("<v>0.3333333333333333</v>") && data.contains("t=\"b\"><v>1</v>");
         assert SheetRefs.INSTANCE.parse("XFE1") == null;
+        if (args.length == 3) {
+            var doc = DocxEngine.INSTANCE.parse(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[0])));
+            assert doc.getParagraphs().get(0).getText().equals("A & B");
+            var wb = SheetEngine.INSTANCE.parseXlsx(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[1]))).getFirst();
+            assert wb.getSheets().get(0).getCells().get("B2").getInput().equals("=SUM(A1:A2)");
+            var slides = OpenDocument.INSTANCE.slides(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[2])));
+            assert slides.equals(List.of("Opening"));
+        }
         System.out.println("Pocket path selection and XLSX cache, formats and bounds passed");
     }
 }
