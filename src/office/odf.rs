@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 const MIME: &str = "application/vnd.oasis.opendocument.";
-const NS: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2""#;
+const NS: &str = r#"xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2""#;
 
 fn attr<'a>(n: Node<'a, '_>, name: &str) -> Option<&'a str> {
     n.attributes().find(|a| a.name() == name).map(|a| a.value())
@@ -179,7 +179,91 @@ fn sheet(table: Node, budget: &mut usize) -> Result<Value> {
     Ok(p)
 }
 
-pub(super) fn read(mime: &str, content: &str, output: &Path) -> Result<()> {
+fn points(frame: Node, key: &str, min: f64) -> Result<f64> {
+    let raw = attr(frame, key).ok_or("Missing ODP frame dimension")?;
+    for (unit, scale) in [
+        ("pt", 1.),
+        ("cm", 72. / 2.54),
+        ("mm", 72. / 25.4),
+        ("in", 72.),
+        ("pc", 12.),
+    ] {
+        if let Some(n) = raw.strip_suffix(unit) {
+            let v = n.parse::<f64>()? * scale;
+            if (min..=1600.).contains(&v) {
+                return Ok(v);
+            }
+        }
+    }
+    Err("Unsupported ODP geometry — use compatibility preview".into())
+}
+
+fn presentation_page(pkg: &mut super::Package, slide: Node, budget: &mut usize) -> Result<Value> {
+    let mut layers = Vec::new();
+    let mut body = Vec::new();
+    for frame in slide.children().filter(Node::is_element) {
+        if named(frame, "notes") || named(frame, "title") || named(frame, "desc") {
+            continue;
+        }
+        if !named(frame, "frame") || attr(frame, "transform").is_some() {
+            return Err("Complex ODP drawing requires compatibility preview".into());
+        }
+        let mut contents = frame.children().filter(Node::is_element);
+        let item = contents.next().ok_or("Empty ODP frame")?;
+        if contents.any(|n| !named(n, "title") && !named(n, "desc")) {
+            return Err("Multiple ODP frame objects require compatibility preview".into());
+        }
+        let mut layer = if named(item, "image") {
+            let path = attr(item, "href").ok_or("Missing ODP image reference")?;
+            let path = path.strip_prefix("./").unwrap_or(path);
+            if path.contains([':', '\\', '%', '?', '#'])
+                || path.split('/').any(|s| matches!(s, "" | "." | ".."))
+            {
+                return Err("Only internal ODP images are editable".into());
+            }
+            super::pictures::decode(pkg, path, budget)?
+        } else if named(item, "text-box") {
+            let text = lines(item, false, 65536)?;
+            if attr(frame, "name") == Some("PRISM Body")
+                || attr(frame, "width").is_none()
+                || text.len() > 4096
+            {
+                body.push(text);
+                continue;
+            }
+            json!({"type":2,"text":text,"bold":0})
+        } else {
+            return Err("Unknown ODP frame object requires compatibility preview".into());
+        };
+        if layers.len() >= 64 {
+            return Err("Too many ODP layers".into());
+        }
+        for (key, name, min) in [
+            ("x", "x", -1200.),
+            ("y", "y", -1200.),
+            ("w", "width", 1.),
+            ("h", "height", 1.),
+        ] {
+            layer[key] = points(frame, name, min)?.into();
+        }
+        layers.push(layer);
+    }
+    let text = body.join("\n");
+    if text.len() > 65536 {
+        return Err("ODP body exceeds editor limit".into());
+    }
+    let mut p = page(&text);
+    p["layers"] = layers.into();
+    p["notes"] = lines(slide, true, 16384)?.into();
+    Ok(p)
+}
+
+pub(super) fn read(
+    pkg: &mut super::Package,
+    mime: &str,
+    content: &str,
+    output: &Path,
+) -> Result<()> {
     let doc = xml(content)?;
     let root = doc.root_element();
     if root
@@ -192,8 +276,7 @@ pub(super) fn read(mime: &str, content: &str, output: &Path) -> Result<()> {
         n.is_element()
             && matches!(
                 n.tag_name().name(),
-                "image"
-                    | "object"
+                "object"
                     | "object-ole"
                     | "binary-data"
                     | "plugin"
@@ -215,6 +298,17 @@ pub(super) fn read(mime: &str, content: &str, output: &Path) -> Result<()> {
     let ty = body.tag_name().name();
     if mime.trim() != format!("{MIME}{ty}") {
         return Err("OpenDocument media type mismatch".into());
+    }
+    for img in root.descendants().filter(|n| named(*n, "image")) {
+        if ty != "presentation"
+            || !img.parent().is_some_and(|f| {
+                named(f, "frame")
+                    && f.parent()
+                        .is_some_and(|p| named(p, "page") && p.parent() == Some(body))
+            })
+        {
+            return Err("Nested images require compatibility preview".into());
+        }
     }
     let mut pages = Vec::new();
     let mut budget = 24usize << 20;
@@ -298,11 +392,13 @@ pub(super) fn read(mime: &str, content: &str, output: &Path) -> Result<()> {
                 if pages.len() >= 100 {
                     return Err("Too many slides".into());
                 }
-                let mut p = page(&lines(slide, false, 65536)?);
-                p["notes"] = lines(slide, true, 16384)?.into();
-                pages.push(p);
+                pages.push(presentation_page(pkg, slide, &mut budget)?);
             }
-            (1, 2)
+            let layout = attr(body, "layout")
+                .and_then(|s| s.parse::<usize>().ok())
+                .filter(|i| *i < 8)
+                .unwrap_or(2);
+            (1, layout)
         }
         "spreadsheet" => {
             for table in body.children().filter(|n| named(*n, "table")) {
@@ -475,8 +571,18 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
         Some(3) => "spreadsheet",
         _ => return Err("Unsupported project kind".into()),
     };
+    let mut media = Vec::new();
+    let mut media_manifest = String::new();
+    let mut media_left = 24usize << 20;
+    let layout = root["layout"].as_u64().unwrap_or(2) as usize;
+    let (width, height) = super::slides::size(layout)?;
+    let layout_attr = if ty == "presentation" {
+        format!(r#" xmlns:prism="urn:prism:layout:1" prism:layout="{layout}""#)
+    } else {
+        String::new()
+    };
     let mut content = format!(
-        r#"<office:document-content {NS} office:version="1.3"><office:automatic-styles><style:style style:name="PrismPage" style:family="paragraph"><style:paragraph-properties fo:break-before="page"/></style:style></office:automatic-styles><office:body><office:{ty}>"#
+        r#"<office:document-content {NS} office:version="1.3"><office:automatic-styles><style:style style:name="PrismPage" style:family="paragraph"><style:paragraph-properties fo:break-before="page"/></style:style></office:automatic-styles><office:body><office:{ty}{layout_attr}>"#
     );
     for (i, p) in pages.iter().enumerate() {
         let layers = p["layers"].as_array();
@@ -494,23 +600,60 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                 if !raw.trim().is_empty() {
                     let body = paragraphs(raw, false, false)?;
                     frames += &format!(
-                        r#"<draw:frame svg:x="1cm" svg:y="1cm" svg:width="23cm" svg:height="16cm"><draw:text-box>{body}</draw:text-box></draw:frame>"#
+                        r#"<draw:frame draw:name="PRISM Body" svg:x="1cm" svg:y="1cm" svg:width="23cm" svg:height="16cm"><draw:text-box>{body}</draw:text-box></draw:frame>"#
                     );
                 }
                 if let Some(arr) = layers {
-                    let pt_to_cm = |v: f64| (v * 2.54 / 72.0).max(0.1);
-                    for l in arr {
-                        let txt = l["text"].as_str().unwrap_or("");
-                        if txt.trim().is_empty() {
-                            continue;
+                    if arr.len() > 64 {
+                        return Err("Too many ODP objects".into());
+                    }
+                    for (j, l) in arr.iter().enumerate() {
+                        let bitmap = l["type"].as_f64() == Some(4.);
+                        let angle = if bitmap { "frameRotation" } else { "rotation" };
+                        if (!bitmap && l["type"].as_f64() != Some(2.))
+                            || l.get("tableCols").is_some()
+                            || ["barChart", angle, "flipH", "flipV", "equation"]
+                                .iter()
+                                .any(|k| l[*k].as_f64().unwrap_or_default() != 0.)
+                        {
+                            return Err("ODP content copies support plain text and pictures. Use PPTX or PDF for other objects or transforms".into());
                         }
-                        let x = pt_to_cm(l["x"].as_f64().unwrap_or(36.0));
-                        let y = pt_to_cm(l["y"].as_f64().unwrap_or(36.0));
-                        let w = pt_to_cm(l["w"].as_f64().unwrap_or(200.0));
-                        let h = pt_to_cm(l["h"].as_f64().unwrap_or(48.0));
-                        let body = paragraphs(txt, false, false)?;
+                        let coord = |k: &str, min: f64| {
+                            l[k].as_f64()
+                                .filter(|v| (min..=1600.).contains(v))
+                                .ok_or("Invalid ODP frame geometry")
+                        };
+                        let (x, y, w, h) = (
+                            coord("x", -1200.)?,
+                            coord("y", -1200.)?,
+                            coord("w", 1.)?,
+                            coord("h", 1.)?,
+                        );
+                        let inner = if bitmap {
+                            let bytes = super::pictures::png(l)?;
+                            media_left = media_left
+                                .checked_sub(bytes.len())
+                                .ok_or("ODP image budget exceeded")?;
+                            let path = format!("Pictures/slide{i}-{j}.png");
+                            media_manifest += &format!(
+                                r#"<manifest:file-entry manifest:full-path="{path}" manifest:media-type="image/png"/>"#
+                            );
+                            media.push((path.clone(), bytes));
+                            format!(
+                                r#"<draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
+                            )
+                        } else {
+                            let txt = l["text"]
+                                .as_str()
+                                .filter(|s| s.len() <= 4096)
+                                .ok_or("Invalid slide text")?;
+                            format!(
+                                "<draw:text-box>{}</draw:text-box>",
+                                paragraphs(txt, false, false)?
+                            )
+                        };
                         frames += &format!(
-                            r#"<draw:frame svg:x="{x:.2}cm" svg:y="{y:.2}cm" svg:width="{w:.2}cm" svg:height="{h:.2}cm"><draw:text-box>{body}</draw:text-box></draw:frame>"#
+                            r#"<draw:frame svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt">{inner}</draw:frame>"#
                         );
                     }
                 }
@@ -529,10 +672,10 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     content += &format!("</office:{ty}></office:body></office:document-content>");
     let mime = format!("{MIME}{ty}");
     let manifest = format!(
-        r#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}" manifest:version="1.3"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>"#
+        r#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}" manifest:version="1.3"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>{media_manifest}</manifest:manifest>"#
     );
     let styles = format!(
-        r#"<office:document-styles {NS} office:version="1.3"><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="28cm" fo:page-height="21cm" style:print-orientation="landscape"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout"/></office:master-styles></office:document-styles>"#
+        r#"<office:document-styles {NS} office:version="1.3"><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{width}pt" fo:page-height="{height}pt" style:print-orientation="landscape"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout"/></office:master-styles></office:document-styles>"#
     );
     let styles = if ty == "presentation" {
         styles
@@ -555,6 +698,13 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     ] {
         zip.start_file(name, SimpleFileOptions::default())?;
         zip.write_all(part.as_bytes())?;
+    }
+    for (path, bytes) in media {
+        zip.start_file(
+            path,
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )?;
+        zip.write_all(&bytes)?;
     }
     zip.finish()?;
     Ok(())

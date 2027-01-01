@@ -156,7 +156,9 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
         }
     }
     if seen.contains("mimetype") && seen.contains("content.xml") {
-        return odf::read(&pkg.part("mimetype")?, &pkg.part("content.xml")?, output);
+        let mime = pkg.part("mimetype")?;
+        let content = pkg.part("content.xml")?;
+        return odf::read(&mut pkg, &mime, &content, output);
     }
     let root = pkg.links("")?;
     let main = related(&root, "officeDocument").ok_or("Missing Office document")?;

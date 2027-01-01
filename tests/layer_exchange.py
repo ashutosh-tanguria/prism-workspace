@@ -34,3 +34,26 @@ with tempfile.TemporaryDirectory() as folder:
     pixels = base64.b64decode(pic["pixels"])
     assert pixels[3] == 0 and pixels[4*(8*4+4)+3] == 153
     assert text["rotation"] == 315 and text["flipV"] == 1 and text["opacity"] == .65
+    convert("odf-export", "bad.odp", "source", False)
+    assert not (root/"bad.odp").exists()
+    for layer in page["layers"]:
+        for key in ["flipH", "flipV", "frameRotation", "rotation"]:
+            layer.pop(key, None)
+    project["layout"] = 3
+    (root/"plain").write_text(json.dumps(project))
+    convert("odf-export", "deck.odp", "plain")
+    convert("office-import", "odpcopy", "deck.odp")
+    copy = json.loads((root/"odpcopy").read_text())
+    assert copy["layout"] == 3
+    slide = copy["pages"][0]
+    assert slide["body"] == page["body"] and slide["notes"] == page["notes"]
+    image, caption = slide["layers"]
+    assert caption["text"] == label["text"] and caption["x"] == 40
+    assert image["pixels"] == pic["pixels"] and image["w"] == 160
+    with ZipFile(root/"deck.odp") as src, ZipFile(root/"remote.odp", "w") as dst:
+        for key in src.namelist():
+            data = src.read(key)
+            if key == "content.xml":
+                data = data.replace(b'Pictures/', b'https://example.invalid/')
+            dst.writestr(key, data)
+    convert("office-import", "remote", "remote.odp", False)
