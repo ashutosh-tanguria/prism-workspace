@@ -33,6 +33,9 @@ static gboolean sheet_valid(J *p, J *cells) {
         if (!sheet_address(k, &x, &y) || !bounded_text(cells, k, 1024)) return FALSE;
     }
     J *chart = field(p,"chart");
+    if (chart && field(chart,"plot") && (!ordinal(chart,"plot",3) ||
+        (integer(chart,"plot") && integer(chart,"line")) ||
+        ((integer(chart,"plot")==1 || integer(chart,"plot")==2) && integer(chart,"series")>1))) return FALSE;
     if (chart && field(chart,"series") && (!ordinal(chart,"series",6) || integer(chart,"series")<1 ||
         integer(chart,"col")>=SHEET_COLS-integer(chart,"series"))) return FALSE;
     if (chart && (!ordinal(chart,"col",SHEET_COLS-2) || !ordinal(chart,"row",SHEET_ROWS-1)

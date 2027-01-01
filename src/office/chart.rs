@@ -48,9 +48,19 @@ pub(super) fn read(pkg: &mut Package, sheet: &str, p: &mut Value) -> Result<()> 
     let mut series = doc.descendants().filter(|n| named(*n, "ser"));
     let item = series.next().ok_or("Missing chart series")?;
     let parent = item.parent_element().ok_or("Invalid chart")?;
-    if !(named(parent, "barChart") || named(parent, "lineChart")) {
-        return Err("Unsupported chart series".into());
-    }
+    let plot = match parent.tag_name().name() {
+        "pieChart" => 1,
+        "doughnutChart" => 2,
+        "barChart"
+            if parent
+                .children()
+                .any(|n| named(n, "barDir") && n.attribute("val") == Some("bar")) =>
+        {
+            3
+        }
+        "barChart" | "lineChart" => 0,
+        _ => return Err("Unsupported chart series".into()),
+    };
     let source = |item: roxmltree::Node, tag: &str| -> Result<_> {
         let expr = item
             .children()
@@ -72,7 +82,13 @@ pub(super) fn read(pkg: &mut Package, sheet: &str, p: &mut Value) -> Result<()> 
             return Err("Use shared labels and up to six adjacent value columns".into());
         }
     }
+    if matches!(plot, 1 | 2) && width != 1 {
+        return Err("Multi-ring charts require compatibility preview".into());
+    }
     p["chart"] = json!({"series":width,"col":col,"row":row,"count":count,"line":u8::from(named(parent,"lineChart"))});
+    if plot != 0 {
+        p["chart"]["plot"] = plot.into();
+    }
     Ok(())
 }
 
@@ -108,6 +124,15 @@ pub(super) fn write(w: &mut PackageWriter, i: usize, name: &str, p: &Value) -> R
     if width == 0 || col + width >= grid::COLS {
         return Err("Invalid series width".into());
     }
+    let plot = if c.get("plot").is_some() {
+        get("plot", 4)?
+    } else {
+        0
+    };
+    let circular = matches!(plot, 1 | 2);
+    if (circular && width != 1) || (plot != 0 && line) {
+        return Err("Invalid chart type and series count".into());
+    }
     let categories = reference(col);
     let mut data = String::new();
     for j in 0..width {
@@ -118,26 +143,41 @@ pub(super) fn write(w: &mut PackageWriter, i: usize, name: &str, p: &Value) -> R
             r#"<c:ser><c:idx val="{j}"/><c:order val="{j}"/><c:tx><c:v>{label}</c:v></c:tx><c:cat><c:strRef><c:f>{categories}</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>{values}</c:f></c:numRef></c:val></c:ser>"#
         );
     }
-    let legend = if width > 1 {
+    let legend = if width > 1 || circular {
         r#"<c:legend><c:legendPos val="r"/></c:legend>"#
     } else {
         ""
     };
-    let (kind, settings) = if line {
-        ("lineChart", r#"<c:grouping val="standard"/>"#)
-    } else {
-        (
+    let (kind, settings) = match plot {
+        1 => ("pieChart", r#"<c:varyColors val="1"/>"#),
+        2 => ("doughnutChart", r#"<c:varyColors val="1"/>"#),
+        3 => (
+            "barChart",
+            r#"<c:barDir val="bar"/><c:grouping val="clustered"/>"#,
+        ),
+        _ if line => ("lineChart", r#"<c:grouping val="standard"/>"#),
+        _ => (
             "barChart",
             r#"<c:barDir val="col"/><c:grouping val="clustered"/>"#,
+        ),
+    };
+    let end = match plot {
+        1 => "",
+        2 => r#"<c:holeSize val="57"/>"#,
+        _ => r#"<c:axId val="1"/><c:axId val="2"/>"#,
+    };
+    let (cat, val) = if plot == 3 { ("l", "b") } else { ("b", "l") };
+    let axes = if circular {
+        String::new()
+    } else {
+        format!(
+            r#"<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="{cat}"/><c:crossAx val="2"/></c:catAx>
+<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="{val}"/><c:crossAx val="1"/></c:valAx>"#
         )
     };
     let chart = format!(
         r#"<c:chartSpace xmlns:c="{NS}/drawingml/2006/chart"><c:chart><c:plotArea><c:layout/>
-<c:{kind}>{settings}{data}
-<c:axId val="1"/><c:axId val="2"/></c:{kind}>
-<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
-<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>
-</c:plotArea>{legend}<c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#
+<c:{kind}>{settings}{data}{end}</c:{kind}>{axes}</c:plotArea>{legend}<c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#
     );
     let drawing = format!(
         r#"<xdr:wsDr xmlns:xdr="{NS}/drawingml/2006/spreadsheetDrawing" xmlns:a="{NS}/drawingml/2006/main" xmlns:r="{REL}" xmlns:c="{NS}/drawingml/2006/chart"><xdr:oneCellAnchor>

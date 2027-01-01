@@ -35,6 +35,70 @@ static void chart_paint(cairo_t *c, J *pages, J *p, int w, int h, int paper) {
         typeset(c,key,0,12,w-(series-j)*42,5,40,TRUE);
     }
     color(c,inks[paper]);
+    int kind = integer(chart,"plot");
+    if (kind == 1 || kind == 2) {
+        if (lo < 0 || hi <= 0) {
+            typeset(c,"Use nonnegative values with a positive total",0,13,16,42,w-32,FALSE);
+            return;
+        }
+        // Normalize before summing so a series of large numbers cannot overflow.
+        double sum = 0, angle = -G_PI_2;
+        for (int i=0;i<n;i++) sum += values[0][i]/hi;
+        double radius = MIN((h-42.)/2,w*.23), cx = w*.26, cy = (h+26.)/2;
+        int shown = MAX(1,(h-36)/18);
+        for (int i=0;i<n;i++) {
+            double share = values[0][i]/hi/sum, next = angle+share*2*G_PI;
+            color(c,palette[i%6]);
+            if (share>0) {
+                cairo_new_path(c);
+                cairo_arc(c,cx,cy,radius,angle,next);
+                if (kind==2) cairo_arc_negative(c,cx,cy,radius*.57,next,angle);
+                else cairo_line_to(c,cx,cy);
+                cairo_close_path(c);
+                cairo_fill(c);
+            }
+            angle = next;
+            if (i>=shown) continue;
+            double y = 30+i*18;
+            if (i==shown-1 && n>shown) {
+                S(more) = F("+%d more",n-i);
+                color(c,inks[paper]);
+                typeset(c,more,0,10,w*.53,y,w*.45,FALSE);
+                continue;
+            }
+            cairo_rectangle(c,w*.53,y+3,9,9); cairo_fill(c);
+            S(category) = sheet_value(&batch,p,col,start+i);
+            S(label) = F("%.1f%%   %s",share*100,category);
+            color(c,inks[paper]);
+            cairo_save(c);
+            cairo_rectangle(c,w*.53+14,y,w*.46-14,17); cairo_clip(c);
+            typeset(c,label,0,10,w*.53+14,y,w*.46-14,FALSE);
+            cairo_restore(c);
+        }
+        return;
+    }
+    if (kind == 3) {
+        double row = (h-38.)/n, width = w-100., zero = 86-width*(lo/scale)/range;
+        int stride = MAX(1,(int)ceil(15/row));
+        cairo_set_line_width(c,1);
+        cairo_move_to(c,zero,29); cairo_line_to(c,zero,h-8); cairo_stroke(c);
+        for (int i=0;i<n;i++) {
+            if (!(i%stride)) {
+                S(category) = sheet_value(&batch,p,col,start+i);
+                color(c,inks[paper]);
+                cairo_save(c);
+                cairo_rectangle(c,4,30+i*row,78,15); cairo_clip(c);
+                typeset(c,category,0,10,4,30+i*row,78,FALSE);
+                cairo_restore(c);
+            }
+            for (int j=0;j<series;j++) {
+                color(c,palette[j]);
+                cairo_rectangle(c,zero,30+(i+.1+.8*j/series)*row,width*(values[j][i]/scale)/range,.8*row/series);
+                cairo_fill(c);
+            }
+        }
+        return;
+    }
     for (int j = 0; j <= 4; j++) {
         double y = 30+height*j/4;
         S(t) = g_strdup_printf("%.4g", hi*(1-j/4.)+lo*j/4.);

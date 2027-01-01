@@ -81,3 +81,16 @@ with tempfile.TemporaryDirectory() as folder:
         assert {"b", "i", "u", "strike"} <= tags
     convert("office-import", "doc-copy", "styles.docx")
     assert json.loads((root/"doc-copy").read_text())["pages"][0]["body"] == page["body"]
+
+    sheet["cells"] = {"A1": "North", "B1": "12", "A2": "South", "B2": "30"}
+    for plot, tag in [(1, "pieChart"), (2, "doughnutChart"), (3, "barChart")]:
+        sheet["chart"] = dict(col=0, row=0, count=2, series=1, line=0, plot=plot)
+        (root/"plot").write_text(json.dumps(dict(prism=1, kind=3, layout=1, pages=[sheet])))
+        convert("office-export", tag+".xlsx", "plot")
+        with ZipFile(root/(tag+".xlsx")) as z:
+            chart = ET.fromstring(z.read("xl/charts/chart1.xml"))
+            assert chart.find(".//{*}"+tag) is not None
+            assert (chart.find(".//{*}catAx") is None) == (plot != 3)
+        convert("office-import", tag, tag+".xlsx")
+        imported = json.loads((root/tag).read_text())["pages"][0]
+        assert imported["chart"] == sheet["chart"]

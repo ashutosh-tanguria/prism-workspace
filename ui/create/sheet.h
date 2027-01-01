@@ -319,6 +319,10 @@ static void chart_select(W *w, Studio *s) {
     SheetView *v = sheet_view(s);
     int op = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"chart"));
     int col = MIN(v->x,v->ax), row = MIN(v->y,v->ay), count = ABS(v->y-v->ay)+1;
+    if ((op==3 || op==4) && ABS(v->x-v->ax)!=1) {
+        msg(s->d->s,"Select labels and one numeric column for a pie or doughnut");
+        return;
+    }
     if (op && (v->matches || v->x==v->ax || ABS(v->x-v->ax)>6 || count > 256)) {
         msg(s->d->s,"Select labels and 1–6 numeric columns, up to 256 rows without headers");
         return;
@@ -329,6 +333,7 @@ static void chart_select(W *w, Studio *s) {
         J *series = json_object_new_object();
         setj(series,"col",json_object_new_int(col)); setj(series,"row",json_object_new_int(row));
         setj(series,"count",json_object_new_int(count)); setj(series,"line",json_object_new_int(op==2));
+        if (op>=3) setj(series,"plot",json_object_new_int(op-2));
         setj(series,"series",json_object_new_int(ABS(v->x-v->ax)));
         setj(s->p,"chart",series);
     }
