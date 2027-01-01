@@ -11,13 +11,14 @@ depends=('glibc>=2.42' gcc-libs 'gtk4>=4.14' gtksourceview5 poppler-glib poppler
          python python-gobject libsecret qrencode zenity shared-mime-info hicolor-icon-theme)
 optdepends=('libreoffice-fresh: Office preview' 'bubblewrap: Office isolation'
             'tesseract: OCR' 'android-tools: USB sync')
-options=(!strip !debug !zipman docs)
+options=(!strip !debug !zipman !purge docs)
 source=("$url/releases/download/v$pkgver-experimental/prism_${pkgver}_amd64.deb")
 sha256sums=('af5339745ad6dcefc846d075b1781ec301b0a84d1ef00179a4c740135d1c4d4b')
 
 package() {
     bsdtar -xf data.tar.xz -C "$pkgdir" ./usr
     desktop-file-validate "$pkgdir"/usr/share/applications/*.desktop
+    install -Dm644 "$pkgdir/usr/share/doc/prism/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/COPYING"
     test -s "$pkgdir/usr/share/doc/prism/cargo-sbom.txt"
 }
 makedepends=(desktop-file-utils)
