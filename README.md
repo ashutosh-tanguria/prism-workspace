@@ -28,6 +28,22 @@ The package installs the prism command, desktop entry, icon, .prism MIME definit
 
 Open files with Ctrl+O, create with Ctrl+N and search with Ctrl+K. Use Ctrl+Shift+F for Focus or F9 / Ctrl+Shift+Z for Pure. Power User settings offer alternate Ctrl+Shift+G / Y bindings. F11 toggles fullscreen independently. F10 or the top edge reveals navigation. Escape dismisses temporary controls and restores the previous mode.
 
+### Desktop layout shortcuts
+
+| Key | Action |
+| --- | --- |
+| F2 | Toggle the status bar |
+| F3 | Toggle the toolbar |
+| F4 | Toggle the tab bar |
+| F6 | Toggle the sidebar |
+| F7 | Toggle the file browser panel (from the Files view it opens that view instead of toggling) |
+| F8 | Toggle the inspector |
+| F9 | Toggle Pure mode (Zen) |
+| F10 | In Pure or Focus mode, reveal the navigation island |
+| F11 | Toggle fullscreen |
+
+During a presentation in a Studio tab, F9 ends the presentation (like Escape) instead of toggling Pure mode.
+
 Continuous reading is the default in the new source. Reading options retain single and two-page views. Search result navigation supports the continuous view; direct drawing still uses single-page mode. For a PDF, use Page Up / Down, Ctrl+F to load searchable words, Enter to find and drag across words for actions. Text access requires Poppler and an embedded text layer. Ctrl+Shift+A opens the ink palette. Its settings control ink, layer and docking. Lasso delete removes strokes whose starting point lies inside the loop. Annotations are stored locally. The design-copy button transfers the displayed page and ink to a raster artboard.
 
 Genesis saves local projects under Spaces. Export .prism for editable interchange. PDF and PNG are rendered copies. Use a new destination for each export. A conflicting save leaves the project dirty. Export a separate editable copy before closing.
