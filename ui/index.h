@@ -1,4 +1,49 @@
-// One-level, explicit indexing. No symlinks, no automatic directory traversal.
+// Index a chosen folder. Recursive traversal is opt-in.
+// Identity includes size and ctime to detect edits made with preserved mtimes.
+// Keep the nanosecond prefix readable by older clients.
+static char *index_version(const GStatBuf *st) {
+    return F("%" G_GINT64_FORMAT ":v4:%lu:%lu:%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT ":%ld",
+             (gint64)st->st_mtim.tv_sec * 1000000000LL + st->st_mtim.tv_nsec,
+             (unsigned long)st->st_dev,(unsigned long)st->st_ino,
+             (gint64)st->st_size,(gint64)st->st_ctim.tv_sec,st->st_ctim.tv_nsec);
+}
+static void index_field(GString *text, J *object, const char *key) {
+    J *value = field(object,key);
+    if (text->len >= 4194304 || !json_object_is_type(value,json_type_string)) return;
+    g_string_append_c(text,' ');
+    g_string_append_len(text,json_object_get_string(value),MIN((gsize)json_object_get_string_len(value),4194304-text->len));
+}
+static char *index_project(int fd, gsize size) {
+    if (!size || size > 32u<<20) return NULL;
+    S(raw) = g_malloc(size+1);
+    if (pread(fd,raw,size,0)!=(ssize_t)size) return NULL;
+    raw[size]=0;
+    J *root = json_tokener_parse(raw);
+    J *pages = field(root,"pages");
+    if (!json_object_is_type(pages,json_type_array) || len(pages)>100) {
+        if (root) json_object_put(root);
+        return NULL;
+    }
+    GString *text = g_string_new(NULL);
+    for (size_t i=0;i<len(pages) && text->len<4194304;i++) {
+        J *page = at(pages,i);
+        const char *keys[] = {"body","notes","header","footer","sourceUrl",NULL};
+        for (int j=0;keys[j];j++) index_field(text,page,keys[j]);
+        J *layers = field(page,"layers"), *cells = field(page,"cells");
+        if (json_object_is_type(layers,json_type_array))
+            for (size_t j=0;j<len(layers) && j<64;j++) index_field(text,at(layers,j),"text");
+        if (json_object_is_type(cells,json_type_object)) {
+            json_object_object_foreach(cells,k,v) {
+                (void)v;
+                index_field(text,cells,k);
+                if (text->len>=4194304) break;
+            }
+        }
+    }
+    json_object_put(root);
+    return g_string_free(text,FALSE);
+}
+
 static char *search_path(void) {
     return g_build_filename(g_get_user_data_dir(), "prism", "search.sqlite", NULL);
 }
@@ -14,6 +59,9 @@ static char *extract_office(int fd) {
             const char *n = archive_entry_pathname(e);
             if (!n || !g_str_has_suffix(n, ".xml") ||
                 !(EQ(n, "word/document.xml") || EQ(n, "xl/sharedStrings.xml") ||
+                  g_str_has_prefix(n,"word/header") || g_str_has_prefix(n,"word/footer") ||
+                  EQ(n,"word/comments.xml") || EQ(n,"word/footnotes.xml") || EQ(n,"word/endnotes.xml") ||
+                  g_str_has_prefix(n,"ppt/notesSlides/notesSlide") ||
                   g_str_has_prefix(n, "ppt/slides/slide") ||
                   g_str_has_prefix(n, "xl/worksheets/sheet") || EQ(n, "content.xml")))
                 continue;
@@ -120,9 +168,10 @@ static int build_index(const char *folder, gboolean tree) {
         S(parent) = g_path_get_dirname(file);
         if (!EQ(parent, folder) && !(tree && g_str_has_prefix(file,prefix))) continue;
         GStatBuf st;
-        if (!g_lstat(file, &st) && S_ISREG(st.st_mode) && st.st_size <= 64 * 1024 * 1024 &&
-            st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec == sqlite3_column_int64(old,2) &&
-            (!tree || g_str_has_suffix((const char *)sqlite3_column_text(old,2),":v3"))) {
+        const char *prior = (const char *)sqlite3_column_text(old,2);
+        S(current) = !g_lstat(file,&st) && S_ISREG(st.st_mode) && st.st_size<=64*1024*1024
+            ? index_version(&st) : NULL;
+        if (current && prior && EQ(current,prior)) {
             g_hash_table_add(unchanged, g_strdup(file));
         } else {
             sqlite3_int64 id = sqlite3_column_int64(old, 0);
@@ -140,6 +189,9 @@ static int build_index(const char *folder, gboolean tree) {
     int count = 0;
     g_autoptr(GPtrArray) queue = g_ptr_array_new_with_free_func(g_free);
     g_ptr_array_add(queue,g_strdup(folder));
+    g_autoptr(GRegex) supported = g_regex_new(
+        "\\.(txt|md|pdf|json|csv|xml|html|css|ts|js|yaml|toml|rs|h|c|cpp|java|kt|go|log|py|docx|pptx|xlsx|odt|odp|ods|prism)$",
+        G_REGEX_CASELESS|G_REGEX_OPTIMIZE,0,NULL);
     for (guint pos=0; pos<queue->len; ++pos) {
       const char *base = g_ptr_array_index(queue,pos);
       if (pos) {
@@ -161,14 +213,8 @@ static int build_index(const char *folder, gboolean tree) {
         }
         if (!S_ISREG(st.st_mode) || st.st_size > 64 * 1024 * 1024)
             continue;
-        S(ext) = g_ascii_strdown(name, -1);
-        if (!g_regex_match_simple("\\.(txt|md|pdf|json|csv|xml|html|css|ts|js|yaml|toml|rs|h|c|cpp|"
-                                  "java|kt|go|log|py|docx|pptx|xlsx|odt|odp|ods)$",
-                                  ext, 0, 0))
-            continue;
-        sqlite3_int64 stamp = st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
-        S(version) = F("%" G_GINT64_FORMAT ":v3:%" G_GINT64_FORMAT ":%lu", (gint64)stamp,
-                        (gint64)st.st_dev, (unsigned long)st.st_ino);
+        if (!g_regex_match(supported,name,0,NULL)) continue;
+        S(version) = index_version(&st);
         const char *last_failed = g_hash_table_lookup(failed, p);
         if (last_failed && EQ(last_failed, version)) continue;
         count++;
@@ -178,12 +224,13 @@ static int build_index(const char *folder, gboolean tree) {
             GStatBuf pinned;
             if (!fstat(fd, &pinned) && S_ISREG(pinned.st_mode) && pinned.st_dev == st.st_dev &&
                 pinned.st_ino == st.st_ino && pinned.st_size == st.st_size) {
-                S(t) = extract_text(fd);
+                const char *extension = strrchr(name,'.');
+                S(t) = extension && !g_ascii_strcasecmp(extension,".prism")
+                    ? index_project(fd,st.st_size) : extract_text(fd);
                 close(fd);
                 fd = -1;
-                if (t && *t && !g_lstat(p, &pinned) && pinned.st_dev == st.st_dev &&
-                    pinned.st_ino == st.st_ino && pinned.st_size == st.st_size &&
-                    pinned.st_mtim.tv_sec == st.st_mtim.tv_sec && pinned.st_mtim.tv_nsec == st.st_mtim.tv_nsec) {
+                S(after) = !g_lstat(p,&pinned) ? index_version(&pinned) : NULL;
+                if (t && *t && after && EQ(version,after)) {
                     S(body) = g_utf8_make_valid(t, -1);
                     sqlite3_bind_text(insert, 1, p, -1, SQLITE_TRANSIENT);
                     // SQLite integer reads retain the nanosecond prefix for older clients.

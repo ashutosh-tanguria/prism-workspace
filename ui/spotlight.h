@@ -373,10 +373,11 @@ static gboolean search_refresh(void *x) {
                 while (sqlite3_step(r) == SQLITE_ROW) {
                     const char *p = (const char *)sqlite3_column_text(r, 0);
                     GStatBuf st;
-                    if ((ext && !g_str_has_suffix(p, ext)) || g_lstat(p, &st) || !S_ISREG(st.st_mode) ||
-                        st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec !=
-                            sqlite3_column_int64(r, 2))
+                    if (!p || (ext && !g_str_has_suffix(p, ext)) || g_lstat(p, &st) || !S_ISREG(st.st_mode))
                         continue;
+                    S(version) = index_version(&st);
+                    const char *stamp = (const char *)sqlite3_column_text(r,2);
+                    if (!stamp || !EQ(stamp,version)) continue;
                     S(n) = g_path_get_basename(p);
                     S(a) = F("Match:%zu:%s%s", strlen(q), q, p);
                     result_item(z, symbol(p), n, (const char *)sqlite3_column_text(r, 1), a);
