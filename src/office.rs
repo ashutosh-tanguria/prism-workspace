@@ -148,9 +148,10 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
     let mut seen = HashSet::new();
     for i in 0..pkg.zip.len() {
         let f = pkg.zip.by_index_raw(i)?;
-        if f.name().contains(['\\', ':'])
-            || f.name().split('/').any(|p| p == "..")
-            || !seen.insert(f.name().to_owned())
+        let name = f.name()?;
+        if name.contains(['\\', ':'])
+            || name.split('/').any(|p| p == "..")
+            || !seen.insert(name.into_owned())
         {
             return Err("Unsafe or repeated package path".into());
         }

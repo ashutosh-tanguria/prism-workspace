@@ -2,7 +2,7 @@
 name="prism"
 edition="2024"
 default-run="prism"
-version="0.1.0"
+version="0.1.1"
 license="GPL-3.0-or-later"
 [[bin]]
 name="prism"
@@ -18,13 +18,13 @@ default=["desktop"]
 desktop=["dep:libc","dep:tempfile","dep:openssl","dep:qrcodegen"]
 [dependencies]
 flate2 = "1"
-serde_json={version="1", features=["arbitrary_precision"]}
+serde_json={version="1.0.157", features=["arbitrary_precision"]}
 csv="1"
 tempfile={version="3", optional=true}
 libc={version="0.2", optional=true}
 openssl={version="0.10", optional=true}
 qrcodegen={version="1", optional=true}
-zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 roxmltree = "0.21"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 base64 = "0.22"

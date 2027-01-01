@@ -718,6 +718,7 @@ pub fn read_metadata(src: &str, staged: &Path) -> Result<()> {
 }
 
 /// Fill interactive AcroForm fields from a JSON patch `{revision, values: [{ref, kind, value, onState}]}`.
+#[allow(dead_code)] // Pending saved-appearance validation before re-enabling the command.
 pub fn fill_forms(src: &str, staged: &Path, patch_path: &str) -> Result<()> {
     if fs::metadata(patch_path)?.len() > 1 << 20 {
         return Err("Form data exceeds 1 MiB".into());

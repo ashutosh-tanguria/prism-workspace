@@ -166,7 +166,7 @@ fn worker(a: &[String]) -> Result<()> {
         "pdf-link-edit" => pdf_crop::page_links(src,&staged,arg,Some(a.get(4).ok_or("Missing target")?))?,
         "pdf-link" => pdf_crop::link(src, &staged, arg, a.get(4).ok_or("Missing target")?)?,
         "pdf-forms" => pdf_tools::list_forms(src, &staged)?,
-        "pdf-fill" => pdf_tools::fill_forms(src, &staged, arg)?,
+        "pdf-fill" => return Err("Form filling is disabled in this release".into()),
         "pdf-info" => pdf_tools::read_metadata(src, &staged)?,
         "pdf-resize" | "pdf-canvas" => pdf_tools::resize_pages(src, &staged, arg, op == "pdf-resize")?,
         "pdf-bookmarks-get" => pdf_tools::read_bookmarks(src, &staged)?,
@@ -548,7 +548,7 @@ fn main() {
             limit();
             std::process::exit(native(&a[1..], false))
         }
-        Some("--version") => println!("PRISM 0.1.0"),
+        Some("--version") => println!("PRISM {}", env!("CARGO_PKG_VERSION")),
         Some("--help") => println!(
             "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\noffice-import office-archive office-original office-export odf-export slide-preview merge pages insert replace rotate crop compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr searchable-pdf pdf-create mp3 wav"
         ),

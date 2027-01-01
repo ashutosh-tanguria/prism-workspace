@@ -173,7 +173,7 @@ static W *brand_mark(int size) {
 }
 static void about_prism(W *w, Shell *s) {
     gtk_show_about_dialog(GTK_WINDOW(s->win), "program-name", "PRISM", "version",
-                          "0.1.0 · Experimental", "logo", brand_texture(), "comments",
+                          "0.1.1 · Experimental", "logo", brand_texture(), "comments",
                           "Beautiful by default. Invisible when needed. Powerful on demand.",
                           "license-type", GTK_LICENSE_GPL_3_0, NULL);
 }
@@ -219,7 +219,8 @@ typedef struct {
     int priority;
 } Job;
 static void free_job_arguments(Job *j) {
-    if (EQ(j->argv[2], "encrypt") || EQ(j->argv[2], "decrypt") || EQ(j->argv[2], "metadata"))
+    if (EQ(j->argv[2], "encrypt") || EQ(j->argv[2], "decrypt") || EQ(j->argv[2], "metadata") ||
+        EQ(j->argv[2], "pdf-fill") || EQ(j->argv[2], "pdf-bookmarks-set"))
         unlink(j->argv[5]);
     if (EQ(j->argv[2], "space-pack") || EQ(j->argv[2], "office-export") || EQ(j->argv[2], "odf-export")) unlink(j->argv[4]);
     g_strfreev(j->argv);

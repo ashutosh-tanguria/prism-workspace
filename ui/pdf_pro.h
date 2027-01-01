@@ -337,7 +337,7 @@ static void pdf_pro_forms_ready(Doc *d, const char *path) {
     }
     json_object_put(data);
 }
-static void pdf_pro_open_forms(W *w, Doc *d) {
+static void G_GNUC_UNUSED pdf_pro_open_forms(W *w, Doc *d) {
     (void)w;
     if (!d->pdf) return;
     S(path) = scratch("json");
@@ -565,8 +565,7 @@ static void pdf_pro_open(W *w, Doc *d) {
     btn(ov_buttons, NULL, "Choose image…", pdf_pro_pick_image, d);
     btn(ov_buttons, NULL, "Add image / drawn signature overlay", pdf_pro_run_overlay_image, d);
 
-    APP(b, cl(label("Forms (AcroForm)"), "section"));
-    btn(b, NULL, "Inspect & fill PDF form fields…", pdf_pro_open_forms, d);
+    APP(b, cl(label("Form filling unavailable in this release"), "muted"));
 
     APP(b, cl(label("Compress, resize & offline OCR"), "section"));
     btn(b, NULL, "Compress / optimize PDF", pdf_pro_run_compress, d);
@@ -675,6 +674,6 @@ static void pdf_pro_open(W *w, Doc *d) {
     W *verify = btn(queries, NULL, "Verify signatures", certificate_query, d);
     g_object_set_data(G_OBJECT(list), "op", "pdf-certificates");
     g_object_set_data(G_OBJECT(verify), "op", "pdf-verify");
-    btn(b, NULL, "Sign new copy with certificate (CAdES)", certificate_sign, d);
-    btn(b, NULL, "Remove pixels on current page…", redaction_start, d);
+    btn(b, NULL, "Experimental certificate signing (CAdES)", certificate_sign, d);
+    btn(b, NULL, "Experimental pixel removal (unsafe for secrets)…", redaction_start, d);
 }

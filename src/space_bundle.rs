@@ -157,10 +157,11 @@ pub fn unpack(source: &Path, staged: &Path, dest: &Path) -> Result<()> {
     let mut keys = HashSet::new();
     for i in 0..zip.len() {
         let file = zip.by_index_raw(i)?;
-        if file.name() != "space.json" {
-            entry_name(file.name())?;
+        let name = file.name()?;
+        if name != "space.json" {
+            entry_name(&name)?;
         }
-        if !keys.insert(file.name().to_owned()) || file.is_symlink() {
+        if !keys.insert(name.into_owned()) || file.is_symlink() {
             return Err("Invalid Space entry".into());
         }
     }
