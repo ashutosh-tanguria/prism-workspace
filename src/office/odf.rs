@@ -68,25 +68,34 @@ fn cell(c: Node) -> Result<Option<(&'static str, String)>> {
             .ok_or("Unsupported formula namespace")?;
         let mut formula = String::new();
         let mut rest = raw;
-        while let Some((before, after)) = rest.split_once('[') {
-            let (refs, tail) = after.split_once(']').ok_or("Invalid formula reference")?;
-            formula += before;
-            for (i, address) in refs.split(':').enumerate() {
-                if i > 0 {
-                    formula.push(':');
+        while !rest.is_empty() {
+            if let Some(literal) = grid::quoted_literal(rest) {
+                formula += literal;
+                rest = &rest[literal.len()..];
+            } else if let Some(after) = rest.strip_prefix('[') {
+                let (refs, tail) = after.split_once(']').ok_or("Invalid formula reference")?;
+                for (i, address) in refs.split(':').enumerate() {
+                    if i > 1 {
+                        return Err("Invalid reference range".into());
+                    }
+                    if i > 0 {
+                        formula.push(':');
+                    }
+                    let local = address
+                        .strip_prefix('.')
+                        .ok_or("Non-local OpenFormula reference")?;
+                    if grid::coordinates(&local.replace('$', "")).is_none() {
+                        return Err("Invalid cell address".into());
+                    }
+                    formula += local;
                 }
-                let local = address
-                    .strip_prefix('.')
-                    .ok_or("Non-local OpenFormula reference")?;
-                if grid::coordinates(&local.replace('$', "")).is_none() {
-                    return Err("Invalid cell address".into());
-                }
-                formula += local;
+                rest = tail;
+            } else {
+                let ch = rest.chars().next().unwrap();
+                formula.push(if ch == ';' { ',' } else { ch });
+                rest = &rest[ch.len_utf8()..];
             }
-            rest = tail;
         }
-        formula += rest;
-        let formula = formula.replace(';', ",");
         if !grid::local_formula(&formula) {
             return Err("Unsupported OpenFormula expression".into());
         }
@@ -451,24 +460,37 @@ fn formula(raw: &str) -> Result<String> {
         .ok_or("Unsupported formula")?;
     let mut out = String::from("of:=");
     while !rest.is_empty() {
+        if let Some(literal) = grid::quoted_literal(rest) {
+            out += literal;
+            rest = &rest[literal.len()..];
+            continue;
+        }
         let n = rest
             .bytes()
             .take_while(|c| c.is_ascii_alphanumeric() || *c == b'$')
             .count();
         if n == 0 {
-            out.push(rest.as_bytes()[0] as char);
-            rest = &rest[1..];
+            let ch = rest.chars().next().unwrap();
+            out.push(if ch == ',' { ';' } else { ch });
+            rest = &rest[ch.len_utf8()..];
             continue;
         }
         let (token, tail) = rest.split_at(n);
-        if grid::coordinates(&token.replace('$', "").to_ascii_uppercase()).is_some() {
-            out += &format!("[.{}]", token.to_ascii_uppercase());
+        if !tail.trim_start().starts_with('(')
+            && grid::coordinates(&token.replace('$', "").to_ascii_uppercase()).is_some()
+        {
+            if out.ends_with("]:") {
+                out.truncate(out.len() - 2);
+                out += &format!(":.{}]", token.to_ascii_uppercase());
+            } else {
+                out += &format!("[.{}]", token.to_ascii_uppercase());
+            }
         } else {
             out += token;
         }
         rest = tail;
     }
-    Ok(out.replace("]:[.", ":.").replace(',', ";"))
+    Ok(out)
 }
 fn table(p: &Value) -> Result<String> {
     let cells = p["cells"].as_object().ok_or("Missing sheet cells")?;

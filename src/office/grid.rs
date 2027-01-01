@@ -50,6 +50,11 @@ impl SharedFormula<'_> {
         let mut out = String::from("=");
         let mut rest = self.expression;
         while !rest.is_empty() {
+            if let Some(literal) = quoted_literal(rest) {
+                out.push_str(literal);
+                rest = &rest[literal.len()..];
+                continue;
+            }
             let n = rest
                 .bytes()
                 .take_while(|b| b.is_ascii_alphanumeric() || *b == b'$')
@@ -62,7 +67,7 @@ impl SharedFormula<'_> {
             let (word, tail) = rest.split_at(n);
             rest = tail;
             if !word.contains('$')
-                && (word.bytes().all(|b| b.is_ascii_digit()) || tail.trim_start().starts_with('('))
+                && (matches!(word.to_ascii_uppercase().as_str(), "TRUE" | "FALSE") || word.bytes().all(|b| b.is_ascii_digit()) || tail.trim_start().starts_with('('))
             {
                 out.push_str(word);
                 continue;
@@ -235,6 +240,13 @@ pub(super) fn number(s: &str) -> bool {
 }
 // Keep the local arithmetic allowlist independent from XML escaping.
 // '$' inside a reference is safe. Do not allow functions disguised as addresses.
+// Adjacent literals also cover escaped double quotes ("a""b"). Keep their
+// UTF-8 bytes opaque while translating references and argument separators.
+pub(super) fn quoted_literal(s: &str) -> Option<&str> {
+    let end = s.strip_prefix('"')?.find('"')? + 2;
+    Some(&s[..end])
+}
+
 pub(super) fn local_formula(f: &str) -> bool {
     if f.is_empty() {
         return false;
@@ -305,6 +317,11 @@ fn workbook_formula(raw: &str, names: &std::collections::HashSet<String>) -> boo
     let mut reduced = String::new();
     let mut rest = raw;
     while !rest.is_empty() {
+        if let Some(literal) = quoted_literal(rest) {
+            reduced.push_str(literal);
+            rest = &rest[literal.len()..];
+            continue;
+        }
         let (name, tail) = if rest.starts_with('\'') {
             let mut chars = rest[1..].chars();
             let mut name = String::new();

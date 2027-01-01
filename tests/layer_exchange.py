@@ -57,3 +57,15 @@ with tempfile.TemporaryDirectory() as folder:
                 data = data.replace(b'Pictures/', b'https://example.invalid/')
             dst.writestr(key, data)
     convert("office-import", "remote", "remote.odp", False)
+
+    formulas = {"A1": '=CONCAT("A1,π;[.B1]""!",B2)',
+                "A2": '=IF(B2>1,"x]:[.y","हिन्दी")',
+                "A3": '=SUM($B$1:B2)', "A4": '=LOG10(B2)'}
+    sheet = dict(body="Data", notes="", layers=[], cells={**formulas, "B2": "10"})
+    (root/"book").write_text(json.dumps(dict(prism=1, kind=3, layout=1, pages=[sheet])))
+    for op, suffix in [("odf-export", "ods"), ("office-export", "xlsx")]:
+        convert(op, "book."+suffix, "book")
+        convert("office-import", suffix+"copy", "book."+suffix)
+        cells = json.loads((root/(suffix+"copy")).read_text())["pages"][0]["cells"]
+        for key, expr in formulas.items():
+            assert cells[key] == expr, (suffix, cells[key], expr)
