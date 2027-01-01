@@ -1,0 +1,46 @@
+name: Linux package checks
+on:
+  workflow_dispatch:
+  push:
+    paths: ['packaging/arch/**', 'packaging/fedora/**', 'scripts/check-linux-package', '.github/workflows/packages.yml']
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ['fedora:43', 'archlinux:base']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned payload
+        run: |
+          mkdir out
+          curl -fLsS --retry 3 https://github.com/ashutosh-tanguria/prism-workspace/releases/download/v0.1.1-experimental/prism_0.1.1_amd64.deb -o prism_0.1.1_amd64.deb
+          echo 'af5339745ad6dcefc846d075b1781ec301b0a84d1ef00179a4c740135d1c4d4b  prism_0.1.1_amd64.deb' | sha256sum -c -
+      - name: Package and install in a clean container
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work ${{ matrix.distro }} bash -eu -c '
+            if test -e /etc/fedora-release; then
+              dnf -y install rpm-build binutils tar xz desktop-file-utils xorg-x11-server-Xvfb
+              rpmbuild -bb --define "_sourcedir /work" --define "_rpmdir /work/out" packaging/fedora/*.spec
+              dnf -y install ./out/x86_64/*.rpm
+              rpm -V prism-workspace
+            else
+              pacman -Syu --noconfirm --needed base-devel sudo xorg-server-xvfb
+              useradd -m builder
+              echo "builder ALL=(root) NOPASSWD: /usr/bin/pacman" > /etc/sudoers.d/builder
+              cp packaging/arch/PKGBUILD *.deb /home/builder/
+              su - builder -c "makepkg -si --noconfirm"
+              cp /home/builder/*.pkg.tar.zst out/
+              pacman -Qk prism-workspace-bin
+            fi
+            bash scripts/check-linux-package
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ strategy.job-index }}
+          path: out/
+          if-no-files-found: error

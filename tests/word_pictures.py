@@ -86,4 +86,6 @@ with TemporaryDirectory() as tmp:
     assert [p.text for p in edited.paragraphs] == ["Supplies", "End"]
     table.cell(0, 0).merge(table.cell(0, 1))
     doc.save(root / "merged.docx")
-    convert("import", root / "unsupported", root / "merged.docx", False)
+    convert("import", root / "expanded", root / "merged.docx")
+    expanded = json.loads((root / "expanded").read_bytes())
+    assert expanded["pages"][0]["body"] == "# Supplies\n|Item|||\n|Pencil & paper|19||\nEnd"

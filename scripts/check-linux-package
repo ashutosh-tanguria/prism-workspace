@@ -1,0 +1,29 @@
+#!/bin/bash
+# Run in an isolated test machine after installing the package.
+set -euo pipefail
+prism --version | grep 'PRISM 0.1.1'
+ldd -r /usr/bin/prism > /tmp/prism-linkage.txt
+if grep -E 'not found|undefined symbol' /tmp/prism-linkage.txt; then exit 1; fi
+desktop-file-validate /usr/share/applications/io.prism.*.desktop
+test -s /usr/share/doc/prism/LICENSE
+test -s /usr/share/doc/prism/cargo-sbom.txt
+test -d /usr/share/doc/prism/licenses
+test -s /usr/share/icons/hicolor/scalable/apps/io.prism.Workspace.svg
+for s in 16 24 32 48 64 128 256 512; do
+  test -s "/usr/share/icons/hicolor/${s}x${s}/apps/io.prism.Workspace.png"
+done
+grep -F 'application/x-prism-project:*.prism' /usr/share/mime/globs
+export HOME=$(mktemp -d)
+export XDG_DATA_HOME=$HOME/data XDG_CONFIG_HOME=$HOME/config
+export GSK_RENDERER=cairo GDK_BACKEND=x11
+Xvfb :94 -screen 0 1280x900x24 -nolisten tcp &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+sleep 1
+export DISPLAY=:94
+echo 'PRISM test file' >"$HOME/test.txt"
+prism "$HOME/test.txt" &
+app=$!
+sleep 5
+kill -0 "$app"
+kill "$app"
