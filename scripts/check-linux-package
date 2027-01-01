@@ -5,9 +5,12 @@ prism --version | grep 'PRISM 0.1.1'
 linkage=$(ldd -r /usr/bin/prism)
 if grep -E 'not found|undefined symbol' <<<"$linkage"; then exit 1; fi
 desktop-file-validate /usr/share/applications/io.prism.*.desktop
-test -s /usr/share/doc/prism/LICENSE
-test -s /usr/share/doc/prism/cargo-sbom.txt
-test -d /usr/share/doc/prism/licenses
+docs=/usr/share/doc/prism
+if [[ -d /usr/share/licenses/prism-workspace-bin ]]; then docs=/usr/share/licenses/prism-workspace-bin; fi
+test -s "$docs/LICENSE"
+test -s "$docs/THIRD_PARTY_NOTICES.md"
+test -s "$docs/cargo-sbom.txt"
+test -d "$docs/licenses"
 test -s /usr/share/icons/hicolor/scalable/apps/io.prism.Workspace.svg
 for s in 16 24 32 48 64 128 256 512; do
   test -s "/usr/share/icons/hicolor/${s}x${s}/apps/io.prism.Workspace.png"

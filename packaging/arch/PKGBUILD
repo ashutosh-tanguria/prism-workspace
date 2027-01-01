@@ -18,7 +18,8 @@ sha256sums=('af5339745ad6dcefc846d075b1781ec301b0a84d1ef00179a4c740135d1c4d4b')
 package() {
     bsdtar -xf data.tar.xz -C "$pkgdir" ./usr
     desktop-file-validate "$pkgdir"/usr/share/applications/*.desktop
-    install -Dm644 "$pkgdir/usr/share/doc/prism/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/COPYING"
-    test -s "$pkgdir/usr/share/doc/prism/cargo-sbom.txt"
+    mkdir -p "$pkgdir/usr/share/licenses"
+    mv "$pkgdir/usr/share/doc/prism" "$pkgdir/usr/share/licenses/$pkgname"
+    test -s "$pkgdir/usr/share/licenses/$pkgname/cargo-sbom.txt"
 }
 makedepends=(desktop-file-utils)
