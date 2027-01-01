@@ -85,23 +85,19 @@ private fun StrokePad(
 }
 
 private fun parsePageRange(text: String, count: Int): List<Int> {
-    val out = LinkedHashSet<Int>()
+    val out = ArrayList<Int>()
     for (part in text.split(',')) {
-        val clean = part.trim()
-        if (clean.isEmpty()) continue
-        val dash = clean.indexOf('-')
-        if (dash > 0) {
-            val a = clean.substring(0, dash).trim().toIntOrNull() ?: continue
-            val b = clean.substring(dash + 1).trim().toIntOrNull() ?: continue
-            val lo = minOf(a, b).coerceAtLeast(1); val hi = maxOf(a, b).coerceAtMost(count)
-            for (i in lo..hi) out.add(i - 1)
-        } else {
-            val n = clean.toIntOrNull() ?: continue
-            if (n in 1..count) out.add(n - 1)
+        val ends = part.split('-', limit = 2)
+        fun page(value: String) = value.trim().toIntOrNull()?.takeIf { it in 1..count }
+        val first = page(ends.first()) ?: return emptyList()
+        val last = page(ends.last()) ?: return emptyList()
+        val range = if (first <= last) first..last else first downTo last
+        for (number in range) {
+            if (out.size == 20_000) return emptyList()
+            out.add(number - 1)
         }
-        if (out.size > 20_000) break
     }
-    return out.toList()
+    return out
 }
 
 @Composable
@@ -324,11 +320,8 @@ internal fun PdfStudioScreen(
                             val dir = File(context.cacheDir, "pdfstudio").apply { mkdirs() }
                             val tmp = File(dir, "images-${System.nanoTime()}.pdf").apply { writeBytes(out) }
                             try {
-                                val count = DocumentImaging.renderPdfPage(context, Uri.fromFile(tmp), 0, 600).second
-                                for (i in 0 until count) {
-                                    val (bmp, _) = DocumentImaging.renderPdfPage(context, Uri.fromFile(tmp), i, 2400)
-                                    try { DocumentImaging.saveImage(context, bmp, "${documentName.substringBeforeLast('.')}-${i + 1}.jpg") }
-                                    finally { bmp.recycle() }
+                                DocumentImaging.forEachPdfPage(context, Uri.fromFile(tmp), ed.pageCount, 2400) { i, bmp ->
+                                    DocumentImaging.saveImage(context, bmp, "${documentName.substringBeforeLast('.')}-${i + 1}.jpg")
                                 }
                             } finally { tmp.delete() }
                         }
@@ -345,40 +338,45 @@ internal fun PdfStudioScreen(
 
     fun rasterizeExport(action: String) {
         val ed = editor ?: return
+        if (busy || locked || input?.hasForm == true) return
+        val includeText = rasterOcr
+        val resolution = rasterMax.roundToInt()
+        val quality = rasterQuality.roundToInt().coerceIn(35, 100)
+        val original = if (revision == originalRevision) input?.plain else null
+        busy = true
+        dialog = ""
         scope.launch {
-            busy = true
             try {
                 val out = withContext(Dispatchers.IO) {
-                    val source = ed.save(compress = true, removeEncryption = true)
+                    require(ed.pageCount in 1..500) { "Choose up to 500 pages per export" }
+                    val source = original ?: ed.save(compress = true, removeEncryption = true)
                     val dir = File(context.cacheDir, "pdfstudio").apply { mkdirs() }
                     val tmp = File(dir, "source-${System.nanoTime()}.pdf").apply { writeBytes(source) }
                     try {
                         val pages = ArrayList<PdfImagePage>(ed.pageCount)
-                        for (i in 0 until ed.pageCount) {
-                            val (bmp, _) = DocumentImaging.renderPdfPage(context, Uri.fromFile(tmp), i, rasterMax.roundToInt())
-                            try {
-                                val jpeg = DocumentImaging.jpeg(bmp, rasterQuality.roundToInt().coerceIn(35, 100))
-                                val pageW = 595f
-                                val pageH = (595f * bmp.height / bmp.width.coerceAtLeast(1)).coerceIn(120f, 2400f)
-                                val text = if (rasterOcr) {
-                                    val ocr = OcrEngine.recognize(bmp)
-                                    OcrEngine.searchableTextOps(ocr, pageW, pageH)
-                                } else emptyList()
-                                pages.add(PdfImagePage(pageW, pageH, jpeg, bmp.width, bmp.height, text = text))
-                            } finally { bmp.recycle() }
+                        var remaining = minOf(160L shl 20, Runtime.getRuntime().maxMemory() / 6)
+                        DocumentImaging.forEachPdfPage(context, Uri.fromFile(tmp), ed.pageCount, resolution) { i, bmp ->
+                            val jpeg = DocumentImaging.jpeg(bmp, quality)
+                            remaining -= jpeg.size
+                            require(remaining >= 0) { "Use a lower resolution or split this PDF to fit available memory" }
+                            val (pageW, pageH) = displaySize(ed.pages[i])
+                            val text = if (includeText) {
+                                OcrEngine.searchableTextOps(OcrEngine.recognize(bmp), pageW, pageH)
+                            } else emptyList()
+                            pages.add(PdfImagePage(pageW, pageH, jpeg, bmp.width, bmp.height, text = text))
                         }
-                        PdfWriter.build(pages, ed.metadata, ed.bookmarks.take(500))
+                        PdfWriter.build(pages, ed.metadata, ed.bookmarks)
                     } finally { tmp.delete() }
                 }
-                val suffix = if (rasterOcr) "-searchable" else "-compressed"
+                val suffix = if (includeText) "-searchable" else "-compressed"
                 val name = safeFileName(documentName.substringBeforeLast('.') + suffix + ".pdf", "PRISM$suffix.pdf")
                 if (action == "share") {
-                    val uri = shareBytes(context, out, name, "application/pdf")
+                    val uri = withContext(Dispatchers.IO) { shareBytes(context, out, name, "application/pdf") }
                     launchShare(context, uri, "application/pdf", "Share PDF")
-                    message = "Searchable PDF ready to share"
+                    message = if (includeText) "Searchable PDF ready to share" else "Compressed PDF ready to share"
                 } else {
                     withContext(Dispatchers.IO) { DocumentImaging.savePdf(context, out, name) }
-                    message = "Saved ${formatBytes(out.size.toLong())} PDF · OCR ${if (rasterOcr) "on" else "off"}"
+                    message = "Saved ${formatBytes(out.size.toLong())} PDF · OCR ${if (includeText) "on" else "off"}"
                 }
                 dialog = ""
             } catch (e: Exception) { message = e.message?.take(140) ?: "Export failed" }
@@ -404,13 +402,8 @@ internal fun PdfStudioScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 EmptyState("Open a PDF to edit", "Merge, split, extract, rotate, crop, annotate, sign, watermark, protect with a password, compress or create a searchable OCR copy. All processing stays offline.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionButton("Open PDF", primary = true) { openPdf.launch(arrayOf("application/pdf", "*/*")) }
-                    ActionButton("Create blank PDF", enabled = !busy) {
-                        scope.launch {
-                            val bytes = withContext(Dispatchers.IO) { PdfWriter.build(listOf(PdfImagePage(595f, 842f))) }
-                            loadBytes(bytes, "Untitled.pdf")
-                        }
-                    }
+                    ActionButton("Open PDF", primary = true, enabled = !busy) { openPdf.launch(arrayOf("application/pdf", "*/*")) }
+                    ActionButton("Create blank PDF", enabled = !busy) { dialog = "blank" }
                 }
                 GlassCard(Modifier.fillMaxWidth()) {
                     Text("PDF toolkit", style = MaterialTheme.typography.titleMedium)
@@ -427,6 +420,7 @@ internal fun PdfStudioScreen(
                 ActionButton("Undo",enabled = undo.isNotEmpty() && !busy) { history(undo,redo) }
                 ActionButton("Redo",enabled = redo.isNotEmpty() && !busy) { history(redo,undo) }
                 ActionButton("Merge PDF", enabled = !busy) { insertAfter = false; mergePicker.launch(arrayOf("application/pdf")) }
+                ActionButton("Blank pages", enabled = !busy) { dialog = "blank" }
                 ActionButton("Insert after page", enabled = !busy) { insertAfter = true; mergePicker.launch(arrayOf("application/pdf")) }
                 ActionButton("Split / extract", enabled = !busy && !locked) { dialog = "split" }
                 ActionButton("Metadata & bookmarks") {
@@ -442,7 +436,7 @@ internal fun PdfStudioScreen(
                 if (input?.hasForm != true) {
                 ActionButton("Overlays") { dialog = "overlays" }
                 ActionButton("Annotations") { dialog = "annotations" }
-                ActionButton("OCR / compress", enabled = !locked) { dialog = "raster" }
+                ActionButton("OCR / compress", enabled = !locked && input?.hasForm != true) { dialog = "raster" }
                 }
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
@@ -558,6 +552,66 @@ internal fun PdfStudioScreen(
             dismissButton = { TextButton(onClick = { passwordBytes = null; passwordError = "" }) { Text("Cancel") } })
     }
     val ed = editor
+    if (dialog == "blank") {
+        var paper by remember { mutableStateOf("A4") }
+        var landscape by remember { mutableStateOf(false) }
+        var countText by remember { mutableStateOf("1") }
+        val count = countText.toIntOrNull()?.takeIf { it in 1..200 }
+        AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text(if (ed == null) "Create PDF" else "Insert after page ${page + 1}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("A4", "Letter", "Legal", "A3").forEach { label ->
+                            FilterChip(selected = paper == label, onClick = { paper = label }, label = { Text(label) })
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(landscape, { landscape = it })
+                        Text("Landscape")
+                    }
+                    OutlinedTextField(countText, { countText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Blank pages (1–200)") }, singleLine = true, isError = count == null,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                }
+            },
+            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(enabled = !busy && count != null, onClick = {
+                    val (w, h) = when (paper) {
+                        "Letter" -> 612f to 792f
+                        "Legal" -> 612f to 1008f
+                        "A3" -> 842f to 1191f
+                        else -> 595f to 842f
+                    }
+                    val sheet = if (landscape) PdfImagePage(h, w) else PdfImagePage(w, h)
+                    val number = requireNotNull(count)
+                    val position = page + 1
+                    dialog = ""
+                    busy = true
+                    scope.launch {
+                        try {
+                            val bytes = withContext(Dispatchers.Default) { PdfWriter.build(List(number) { sheet }) }
+                            if (ed == null) {
+                                loadBytes(bytes, "Untitled.pdf")
+                                if (editor != null) savedRevision = -1
+                            } else {
+                                val blank = withContext(Dispatchers.Default) { PdfEditor.open(bytes) }
+                                require(ed.pageCount + number <= 20_000) { "Page limit reached" }
+                                checkpoint()
+                                ed.insert(blank, position)
+                                page = position
+                                revision++
+                            }
+                        } catch (e: Exception) {
+                            message = e.message?.take(140) ?: "Could not create blank pages"
+                        } finally { busy = false }
+                    }
+                }) { Text(if (ed == null) "Create" else "Insert") }
+            })
+    }
     if (dialog == "export" && ed != null) {
         AlertDialog(onDismissRequest = { dialog = "" },
             title = { Text("Export PDF") },
@@ -571,6 +625,7 @@ internal fun PdfStudioScreen(
                     Spacer(Modifier.height(10.dp))
                     if (input?.hasForm == true) return@Column
                     Text("Searchable / compressed copy", style = MaterialTheme.typography.titleSmall)
+                    Text("Flattens pages to JPEG. Links, layers and editable annotations are lost. Check OCR for errors.", style = MaterialTheme.typography.bodySmall)
                     LabeledSlider("Resolution", rasterMax, 900f..3000f, { rasterMax = it }, "${rasterMax.roundToInt()} px")
                     LabeledSlider("JPEG quality", rasterQuality, 35f..95f, { rasterQuality = it }, "${rasterQuality.roundToInt()}")
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -757,14 +812,15 @@ internal fun PdfStudioScreen(
             title = { Text("Split & extract") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Extract pages or ranges, e.g. 1-3,5. Save as a separate PDF.",
+                    Text("Use page numbers or ranges. For example, 3-1,2 saves pages 3, 2, 1, 2 in that order.",
                         style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(splitRange, { splitRange = it.take(200) },
+                    val indices = remember(splitRange, ed.pageCount) { parsePageRange(splitRange, ed.pageCount) }
+                    OutlinedTextField(splitRange, { if (it.length <= 200) splitRange = it },
+                        isError = splitRange.isNotBlank() && indices.isEmpty(),
+                        supportingText = { Text(if (indices.isEmpty()) "Use pages 1–${ed.pageCount}, up to 20,000 output pages" else "${indices.size} output pages") },
                         label = { Text("Pages") }, singleLine = true)
-                    ActionButton("Extract range to ${destinationLabel()}", primary = true, enabled = !busy && splitRange.isNotBlank()) {
-                        val indices = parsePageRange(splitRange, ed.pageCount)
-                        if (indices.isEmpty()) { message = "Enter pages such as 1-3,5" }
-                        else scope.launch {
+                    ActionButton("Extract range to ${destinationLabel()}", primary = true, enabled = !busy && indices.isNotEmpty()) {
+                        scope.launch {
                             busy = true
                             try {
                                 val bytes = withContext(Dispatchers.IO) {
@@ -808,7 +864,7 @@ internal fun PdfStudioScreen(
             title = { Text("OCR & compression") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Rasterize pages into a new JPEG PDF. Enable OCR to add an invisible searchable text layer.",
+                    Text("Flattens pages to JPEG. Links, layers and editable annotations are lost. Check offline OCR for errors.",
                         style = MaterialTheme.typography.bodySmall)
                     LabeledSlider("Resolution", rasterMax, 900f..3000f, { rasterMax = it }, "${rasterMax.roundToInt()} px")
                     LabeledSlider("JPEG quality", rasterQuality, 35f..95f, { rasterQuality = it }, "${rasterQuality.roundToInt()}")

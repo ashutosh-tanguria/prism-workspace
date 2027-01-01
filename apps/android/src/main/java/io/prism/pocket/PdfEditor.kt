@@ -154,15 +154,18 @@ internal class PdfEditor private constructor(
     }
 
     fun extract(indices: List<Int>): PdfEditor {
-        val chosen = indices.filter { it in pages.indices }.distinct()
-        require(chosen.isNotEmpty()) { "Select at least one page" }
-        val copied = chosen.map { pages[it].cloneEntry() }
-        val indexMap = chosen.withIndex().associate { it.value to it.index }
-        val marks = bookmarks.mapNotNull { b ->
-            indexMap[b.page]?.let { PdfBookmark(b.title, it) }
+        require(indices.size in 1..20_000 && indices.all { it in pages.indices }) { "Invalid page selection" }
+        val copied = indices.map { pages[it].cloneEntry() }
+        val byPage = bookmarks.groupBy { it.page }
+        val marks = mutableListOf<PdfBookmark>()
+        indices.forEachIndexed { target, source ->
+            for (mark in byPage[source].orEmpty()) {
+                require(marks.size < 20_000) { "Too many bookmarks in repeated pages" }
+                marks.add(PdfBookmark(mark.title, target))
+            }
         }
         return PdfEditor(copied.toMutableList(), metadata.copy(),
-            marks.toMutableList(), inheritedSecurity, inheritedId.copyOf())
+            marks, inheritedSecurity, inheritedId.copyOf())
     }
 
     fun insert(other: PdfEditor, at: Int = pages.size) {

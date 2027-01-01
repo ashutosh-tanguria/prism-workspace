@@ -18,6 +18,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -536,21 +538,43 @@ internal object DocumentImaging {
         return out.toByteArray()
     }
 
-    fun renderPdfPage(context: Context, uri: Uri, pageIndex: Int, maxPixels: Int = 2200): Pair<Bitmap, Int> {
+    private fun openRenderer(context: Context, uri: Uri): android.graphics.pdf.PdfRenderer {
         val fd = context.contentResolver.openFileDescriptor(uri, "r") ?: error("File is unavailable")
-        val renderer = try { android.graphics.pdf.PdfRenderer(fd) } catch (e: Exception) {
-            fd.close(); throw e
+        return try { android.graphics.pdf.PdfRenderer(fd) } catch (e: Exception) {
+            fd.close()
+            throw e
         }
-        return renderer.use { doc ->
-            val count = doc.pageCount
-            val index = pageIndex.coerceIn(0, count - 1)
-            doc.openPage(index).use { page ->
-                val scale = maxPixels.toFloat() / max(page.width, page.height).coerceAtLeast(1)
-                val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1),
-                    (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    }
+
+    private fun render(doc: android.graphics.pdf.PdfRenderer, index: Int, maxPixels: Int): Bitmap =
+        doc.openPage(index).use { page ->
+            val scale = maxPixels.toFloat() / max(page.width, page.height).coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1),
+                (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            try {
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                bitmap to count
+                bitmap
+            } catch (e: Throwable) {
+                bitmap.recycle()
+                throw e
+            }
+        }
+
+    fun renderPdfPage(context: Context, uri: Uri, pageIndex: Int, maxPixels: Int = 2200): Pair<Bitmap, Int> =
+        openRenderer(context, uri).use { doc ->
+            render(doc, pageIndex.coerceIn(0, doc.pageCount - 1), maxPixels) to doc.pageCount
+        }
+
+    /** The callback borrows one bitmap. Release each page before decoding the next. */
+    suspend fun forEachPdfPage(context: Context, uri: Uri, expected: Int, maxPixels: Int,
+                               consume: suspend (Int, Bitmap) -> Unit) {
+        openRenderer(context, uri).use { doc ->
+            require(doc.pageCount == expected) { "PDF page count changed during export" }
+            repeat(expected) { index ->
+                currentCoroutineContext().ensureActive()
+                val bitmap = render(doc, index, maxPixels)
+                try { consume(index, bitmap) } finally { bitmap.recycle() }
             }
         }
     }

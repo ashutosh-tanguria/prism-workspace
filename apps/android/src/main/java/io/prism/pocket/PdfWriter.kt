@@ -177,9 +177,13 @@ internal object PdfWriter {
                 val size = op.size.coerceIn(3f, 300f)
                 val font = if (op.bold) "F2" else "F1"
                 content("${rgb(op.color, 16)} ${rgb(op.color, 8)} ${rgb(op.color, 0)} rg\n")
+                // Keep the recognized Unicode string for extraction, including characters
+                // outside the built-in PDF font's WinAnsi encoding.
+                if (op.invisible) content("/Span << /ActualText <FEFF${hex(clean.toByteArray(Charsets.UTF_16BE))}> >> BDC\n")
                 content("BT /$font ${num(size)} Tf ")
                 if (op.invisible) content("3 Tr ") else content("0 Tr ")
                 content("1 0 0 1 ${num(op.x)} ${num(op.y)} Tm <${hex(encodeWinAnsi(clean))}> Tj ET\n")
+                if (op.invisible) content("EMC\n")
             }
             val contentBytes = content.toByteArray()
             val stream = crypto?.encrypt(contentBytes, plan.contentObj) ?: contentBytes
