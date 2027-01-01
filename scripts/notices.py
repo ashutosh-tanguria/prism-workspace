@@ -5,21 +5,23 @@ import subprocess
 import sys
 
 docs = Path(sys.argv[1])
-target = "x86_64-unknown-linux-gnu"
+windows = sys.platform == "win32"
+target = "x86_64-pc-windows-msvc" if windows else "x86_64-unknown-linux-gnu"
 metadata = json.loads(subprocess.check_output([
     "cargo", "metadata", "--locked", "--offline", "--filter-platform", target,
     "--format-version", "1",
+    *(["--no-default-features", "--features", "portable-cli"] if windows else []),
 ]))
 notices = docs / "licenses"
 notices.mkdir()
-with (docs / "cargo-sbom.txt").open("w") as inventory:
+with (docs / "cargo-sbom.txt").open("w", encoding="utf-8") as inventory:
     for package in sorted(metadata["packages"], key=lambda p: p["name"]):
         name = package["name"]
         if name == "prism":
             continue
         print(name, package["version"], package["license"], package["repository"], file=inventory)
         directory = Path(package["manifest_path"]).parent
-        files = [p for p in directory.glob("LICENSE*") if p.is_file()]
+        files = [p for p in directory.iterdir() if p.is_file() and p.name.lower().startswith("license")]
         dest = notices / f"{name}-{package['version']}"
         dest.mkdir()
         if name == "qrcodegen":
