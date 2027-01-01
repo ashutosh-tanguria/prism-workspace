@@ -421,82 +421,89 @@ internal fun CameraScanner(
     if (!resumed) return
     val captureCallback by rememberUpdatedState(onCaptured)
     MainThreadAutoCapture(autoCapture, controller, { lastAuto }) { lastAuto = System.currentTimeMillis() }
-    Column(Modifier.fillMaxSize().background(ComposeColor.Black)) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
-            android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        Box(Modifier.aspectRatio(if (landscape) 4f/3f else 3f/4f)) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
-                        override fun onViewAttachedToWindow(v: android.view.View) {
-                            val c = CameraController(ctx, this@apply,
-                                onPreviewCorners = { c2 ->
-                                    corners = c2
-                                    onPreviewCorners(c2)
-                                },
-                                onQr = onQr,
-                                onShutter = {
-                                    processing = true
-                                    performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-                                },
-                                onPhoto = { bitmap, crop -> captureCallback(bitmap,crop) },
-                                onError = { msg -> processing = false; error = msg; onError(msg) })
-                            controller = c
-                            c.start()
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    Box(Modifier.fillMaxSize().background(ComposeColor.Black)) {
+        val space = when {
+            onQr != null -> Modifier
+            landscape -> Modifier.padding(horizontal = 92.dp)
+            else -> Modifier.padding(bottom = 92.dp)
+        }
+        Box(space.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.aspectRatio(if (landscape) 4f/3f else 3f/4f)) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                                override fun onViewAttachedToWindow(v: android.view.View) {
+                                    val c = CameraController(ctx, this@apply,
+                                        onPreviewCorners = { c2 ->
+                                            corners = c2
+                                            onPreviewCorners(c2)
+                                        },
+                                        onQr = onQr,
+                                        onShutter = {
+                                            processing = true
+                                            performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                                        },
+                                        onPhoto = { bitmap, crop -> captureCallback(bitmap,crop) },
+                                        onError = { msg -> processing = false; error = msg; onError(msg) })
+                                    controller = c
+                                    c.start()
+                                }
+                                override fun onViewDetachedFromWindow(v: android.view.View) {
+                                    controller?.stop(); controller = null
+                                }
+                            })
                         }
-                        override fun onViewDetachedFromWindow(v: android.view.View) {
-                            controller?.stop(); controller = null
-                        }
-                    })
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+                Canvas(Modifier.fillMaxSize()) {
+                    val c = corners ?: return@Canvas
+                    val pts = c.points().map { Offset(it.x * size.width, it.y * size.height) }
+                    val path = Path().apply {
+                        moveTo(pts[0].x, pts[0].y)
+                        for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
+                        close()
+                    }
+                    drawPath(path, ComposeColor(0xFF58E0B5), style = Stroke(width = 4f))
+                    for (p in pts) drawCircle(ComposeColor.White, 7f, p)
                 }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-        Canvas(Modifier.fillMaxSize()) {
-            val c = corners ?: return@Canvas
-            val pts = c.points().map { Offset(it.x * size.width, it.y * size.height) }
-            val path = Path().apply {
-                moveTo(pts[0].x, pts[0].y)
-                for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
-                close()
+                if (processing) {
+                    Box(Modifier.fillMaxSize().background(ComposeColor.White.copy(alpha = .32f)),
+                        contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                }
             }
-            drawPath(path, ComposeColor(0xFF58E0B5), style = Stroke(width = 4f))
-            for (p in pts) drawCircle(ComposeColor.White, 7f, p)
-        }
-        if (processing) {
-            Box(Modifier.fillMaxSize().background(ComposeColor.White.copy(alpha = .32f)),
-                contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        }
-        }
-        if (error.isNotBlank()) {
-            Surface(Modifier.align(Alignment.TopCenter).padding(12.dp),
-                color = ComposeColor(0xCC331111), shape = MaterialTheme.shapes.medium) {
-                Text(error, color = ComposeColor.White, modifier = Modifier.padding(10.dp))
+            if (error.isNotBlank()) {
+                Surface(Modifier.align(Alignment.TopCenter).padding(12.dp),
+                    color = ComposeColor(0xCC331111), shape = MaterialTheme.shapes.medium) {
+                    Text(error, color = ComposeColor.White, modifier = Modifier.padding(10.dp))
+                }
+            }
+            if (autoCapture) {
+                Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    color = ComposeColor(0xAA111111), shape = MaterialTheme.shapes.small) {
+                    Text(if (controller?.needsNewPage == true) "Lift the page out of view to rearm, or tap capture"
+                        else "Auto capture · hold steady over the document", color = ComposeColor.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                }
             }
         }
-        if (autoCapture) {
-            Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                color = ComposeColor(0xAA111111), shape = MaterialTheme.shapes.small) {
-                Text(if (controller?.needsNewPage == true) "Lift the page out of view to rearm, or tap capture"
-                    else "Auto capture · hold steady over the document", color = ComposeColor.White,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+        if (onQr == null) {
+            val capture = if (landscape) Alignment.CenterEnd else Alignment.BottomCenter
+            val gallery = if (landscape) Alignment.CenterStart else Alignment.BottomStart
+            if (onGallery != null) TextButton(enabled = !processing, onClick = onGallery,
+                modifier = Modifier.align(gallery).padding(start = 8.dp, bottom = if (landscape) 0.dp else 22.dp)) {
+                Text("Gallery", color = ComposeColor.White)
             }
-        }
-        }
-        if (onQr == null) Box(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        if (onGallery != null) TextButton(enabled = !processing, onClick = onGallery,
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp)) {
-            Text("Gallery", color = ComposeColor.White)
-        }
-        Box(Modifier.align(Alignment.Center).semantics { contentDescription = "Capture" }
-            .size(72.dp).background(ComposeColor.White.copy(alpha = .92f), CircleShape)
-            .padding(7.dp).background(ComposeColor(0xFF161922), CircleShape)
-            .clickable(enabled = !processing) { controller?.capture() }) {
-            Box(Modifier.align(Alignment.Center).size(48.dp)
-                .background(ComposeColor.White, CircleShape))
-        }
+            Box(Modifier.align(capture).padding(10.dp).semantics { contentDescription = "Capture" }
+                .size(72.dp).background(ComposeColor.White.copy(alpha = .92f), CircleShape)
+                .padding(7.dp).background(ComposeColor(0xFF161922), CircleShape)
+                .clickable(enabled = !processing) { controller?.capture() }) {
+                Box(Modifier.align(Alignment.Center).size(48.dp)
+                    .background(ComposeColor.White, CircleShape))
+            }
         }
     }
 }

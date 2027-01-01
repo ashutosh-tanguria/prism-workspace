@@ -251,6 +251,8 @@ internal object DocumentImaging {
             val between = wB.toDouble() * wF * (mB - mF) * (mB - mF)
             if (between > best) { best = between; threshold = t }
         }
+        // Otsu will also split sensor noise into two classes in a covered lens.
+        if (best / total / total < 64.0) return null
         var border = 0L
         var borderCount = 0
         for (x in 0 until w) {

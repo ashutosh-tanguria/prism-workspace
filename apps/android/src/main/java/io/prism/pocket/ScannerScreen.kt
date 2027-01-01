@@ -19,7 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.magnifier
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Color
@@ -37,8 +37,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -71,7 +69,6 @@ internal fun ScannerScreen(
     var flash by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var preview by remember { mutableStateOf<Bitmap?>(null) }
     var showMeta by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showCrop by remember { mutableStateOf(false) }
@@ -83,8 +80,6 @@ internal fun ScannerScreen(
     var exportQuality by remember { mutableFloatStateOf(88f) }
     var exportMaxDim by remember { mutableFloatStateOf(2400f) }
     var searchable by remember { mutableStateOf(true) }
-    var exportIncludeOcr by remember { mutableStateOf(true) }
-    var lastExport by remember { mutableStateOf<File?>(null) }
 
     val gallery = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch {
@@ -115,6 +110,7 @@ internal fun ScannerScreen(
     }
 
     val page = session.pages.getOrNull(selected)
+    var preview by remember(page, showCrop) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(page, showCrop) {
         val p = page
         if (p == null) { preview = null; return@LaunchedEffect }
@@ -153,9 +149,8 @@ internal fun ScannerScreen(
                 val file = withContext(Dispatchers.IO) {
                     store.exportPdfFile(session.id, exportMaxDim.roundToInt().coerceIn(1200, 4000),
                         exportQuality.roundToInt().coerceIn(40, 100),
-                        includeOcr = exportIncludeOcr, searchable = searchable)
+                        includeOcr = searchable, searchable = searchable)
                 }
-                lastExport = file
                 session = store.load(session.id) ?: session
                 when (action) {
                     "save" -> {
@@ -453,17 +448,14 @@ internal fun ScannerScreen(
             title = { Text("Export scan") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("${session.pages.size} pages", style = MaterialTheme.typography.labelMedium)
-                    LabeledSlider("Resolution", exportMaxDim, 1200f..4000f, { exportMaxDim = it }, "${exportMaxDim.roundToInt()} px")
-                    LabeledSlider("JPEG quality", exportQuality, 40f..100f, { exportQuality = it }, "${exportQuality.roundToInt()}")
+
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(searchable, { searchable = it }); Text("Searchable PDF")
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(exportIncludeOcr, { exportIncludeOcr = it }, enabled = searchable); Text("Recognize missing OCR pages")
-                    }
                     Spacer(Modifier.height(8.dp))
                     ActionButton("Save PDF", primary = true, enabled = !busy) { export("save") }
+                    LabeledSlider("Resolution", exportMaxDim, 1200f..4000f, { exportMaxDim = it }, "${exportMaxDim.roundToInt()} px")
+                    LabeledSlider("JPEG quality", exportQuality, 40f..100f, { exportQuality = it }, "${exportQuality.roundToInt()}")
                     ActionButton("Share PDF", enabled = !busy) { export("share") }
                     ActionButton("Annotate in PDF Studio", enabled = !busy) { export("annotate") }
                     ActionButton("Send to desktop (sync)", enabled = !busy) { export("sync") }
@@ -491,7 +483,7 @@ private fun CropEditor(page: ScanPage, bitmap: Bitmap?, onCancel: () -> Unit, on
                        onConfirm: (DocumentCorners, Int) -> Unit) {
     var corners by remember(page.id) { mutableStateOf(page.corners.takeIf { it.valid() } ?: DocumentCorners.FULL) }
     var turns by remember(page.id) { mutableIntStateOf(page.rotation / 90) }
-    var drag by remember { mutableIntStateOf(-1) }
+    var drag by remember(page.id) { mutableIntStateOf(-1) }
     Column(Modifier.fillMaxSize().background(Color(0xFF101219)).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onCancel) { Text("Cancel", color = Color.White) }
@@ -504,13 +496,17 @@ private fun CropEditor(page: ScanPage, bitmap: Bitmap?, onCancel: () -> Unit, on
             CircularProgressIndicator()
         } else {
             val swapped = turns % 2 == 1
-            fun bounds(w: Int, h: Int) = fitRectForImage(w, h,
-                if (swapped) bitmap.height else bitmap.width, if (swapped) bitmap.width else bitmap.height)
+            val inset = with(androidx.compose.ui.platform.LocalDensity.current) { 20.dp.roundToPx() }
+            fun bounds(w: Int, h: Int) = fitRectForImage((w-2*inset).coerceAtLeast(1), (h-2*inset).coerceAtLeast(1),
+                if (swapped) bitmap.height else bitmap.width, if (swapped) bitmap.width else bitmap.height).apply { offset(inset.toFloat(), inset.toFloat()) }
             fun handles(r: RectF) = corners.points().map {
                 val p = it.quarterTurns(turns)
                 Offset(r.left + p.x*r.width(), r.top + p.y*r.height())
             }
-            Canvas(Modifier.weight(1f).fillMaxWidth().padding(18.dp).pointerInput(bitmap, turns) {
+            var loupe by remember(bitmap, turns) { mutableStateOf(Offset.Unspecified) }
+            Canvas(Modifier.weight(1f).fillMaxWidth()
+                .magnifier(sourceCenter = { loupe }, zoom = 2f)
+                .pointerInput(bitmap, turns, inset) {
                 val r = bounds(size.width, size.height)
                 var anchor = Offset.Zero
                 detectDragGestures(onDragStart = { start ->
@@ -520,13 +516,15 @@ private fun CropEditor(page: ScanPage, bitmap: Bitmap?, onCancel: () -> Unit, on
                         drag = nearest
                         anchor = pts[nearest]
                     }
-                }, onDragEnd = { drag = -1 }, onDragCancel = { drag = -1 }) { change, delta ->
+                }, onDragEnd = { drag = -1; loupe = Offset.Unspecified },
+                    onDragCancel = { drag = -1; loupe = Offset.Unspecified }) { change, delta ->
                     if (drag >= 0) {
                         change.consume()
                         anchor += delta
                         val p = Offset((anchor.x-r.left)/r.width(), (anchor.y-r.top)/r.height())
                         val next = corners.move(drag, p.quarterTurns(4-turns))
                         if (next.valid()) corners = next
+                        loupe = handles(r)[drag]
                     }
                 }
             }) {

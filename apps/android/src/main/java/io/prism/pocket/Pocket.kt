@@ -277,7 +277,17 @@ class Pocket:ComponentActivity(){
         var manual by remember { mutableStateOf(false) }
         var help by remember { mutableStateOf(false) }
         var outgoing by remember { mutableStateOf<Uri?>(null) }
-        val chooseOutgoing = rememberLauncherForActivityResult(OpenDocument()) { outgoing = it }
+        var outgoingName by remember { mutableStateOf("") }
+        val chooseOutgoing = rememberLauncherForActivityResult(OpenDocument()) { selected ->
+            if (selected != null) {
+                outgoing = selected
+                outgoingName = "file"
+                work {
+                    val name = info(selected).first
+                    if (outgoing == selected) outgoingName = name
+                }
+            }
+        }
         fun acceptCode(raw: String) {
             invitation = raw.trim().take(1024)
             status = ""
@@ -285,6 +295,7 @@ class Pocket:ComponentActivity(){
             bundleFiles = emptyList()
             bundleTree = null
         }
+        // Keep the reader position current for handoff.
         LaunchedEffect(uri, page, pages) {
             val u = uri
             if (u != null && pages > 0) {
@@ -544,7 +555,7 @@ class Pocket:ComponentActivity(){
                     TextButton(onClick={theme(if(style in 5..6)0 else 5)}){Text(if(style in 5..6)"Dark" else "Light")}
                 }
                 if (tab != 0) Text(sections[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-                if(status.isNotEmpty() && (tab != 4 || status != wireless.status)) Text(status,style=MaterialTheme.typography.bodyMedium)
+                if(status.isNotEmpty() && (tab != 4 || (!syncing && status != wireless.status))) Text(status,style=MaterialTheme.typography.bodyMedium)
                 when(tab){
                     0->{
                         Surface(
@@ -951,7 +962,7 @@ class Pocket:ComponentActivity(){
                                         active = null
                                     }
                                 }
-                            }){Text(if(send) if(u==null) "Select a file" else "Send ${outgoing?.lastPathSegment?.substringAfterLast('/') ?: filename}" else "Receive file")}
+                            }){Text(if(send) if(u==null) "Select a file" else "Send ${if (outgoing != null) outgoingName else filename}" else "Receive file")}
                         }
                         if (active == null) {
                             Row {
