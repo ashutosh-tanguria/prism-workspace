@@ -11,7 +11,7 @@ depends=('glibc>=2.42' gcc-libs 'gtk4>=4.14' gtksourceview5 poppler-glib poppler
          python python-gobject libsecret qrencode zenity shared-mime-info hicolor-icon-theme)
 optdepends=('libreoffice-fresh: Office preview' 'bubblewrap: Office isolation'
             'tesseract: OCR' 'android-tools: USB sync')
-options=(!strip !debug)
+options=(!strip !debug !zipman docs)
 source=("$url/releases/download/v$pkgver-experimental/prism_${pkgver}_amd64.deb")
 sha256sums=('af5339745ad6dcefc846d075b1781ec301b0a84d1ef00179a4c740135d1c4d4b')
 

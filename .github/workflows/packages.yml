@@ -37,7 +37,7 @@ jobs:
               cp /home/builder/*.pkg.tar.zst out/
               pacman -Qk prism-workspace-bin
             fi
-            bash scripts/check-linux-package
+            bash -x scripts/check-linux-package
           '
       - uses: actions/upload-artifact@v4
         with:
