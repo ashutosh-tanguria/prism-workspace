@@ -174,37 +174,44 @@ static void confirm_trash(Shell *s) {
     W *w = cl(btn(b, NULL, "Move to Trash", trash_confirmed, s), "destructive-action");
     g_object_set_data_full(G_OBJECT(w), "paths", g_steal_pointer(&files), (GDestroyNotify)g_ptr_array_unref);
 }
-static guint64 folder_total_size(const char *root, guint *items_out, guint depth) {
-    if (depth > 8 || *items_out > 20000) return 0;
+static guint64 folder_total_size(const char *root, guint *items_out, guint depth, GCancellable *cancel, gboolean *partial) {
+    if (depth > 32 || *items_out >= 100000) { *partial = TRUE; return 0; }
     GDir *dir = g_dir_open(root, 0, NULL);
-    if (!dir) return 0;
+    if (!dir) { *partial = TRUE; return 0; }
     guint64 total = 0;
     const char *name;
-    while ((name = g_dir_read_name(dir)) != NULL && *items_out <= 20000) {
+    while ((name = g_dir_read_name(dir)) != NULL) {
+        if (*items_out>=100000 || g_cancellable_is_cancelled(cancel)) { *partial=TRUE; break; }
         S(child) = g_build_filename(root, name, NULL);
         GStatBuf st;
-        if (g_lstat(child, &st)) continue;
+        if (g_lstat(child, &st)) { *partial=TRUE; continue; }
         (*items_out)++;
         if (S_ISLNK(st.st_mode)) continue;
-        if (S_ISDIR(st.st_mode)) total += folder_total_size(child, items_out, depth + 1);
+        if (S_ISDIR(st.st_mode)) total += folder_total_size(child, items_out, depth + 1,cancel,partial);
         else if (S_ISREG(st.st_mode)) total += st.st_size;
     }
     g_dir_close(dir);
     return total;
 }
-static char *file_sha256(const char *path, gint64 size) {
-    if (size < 0 || size > (64 << 20)) return g_strdup("Skipped (> 64 MiB)");
-    FILE *fp = g_fopen(path, "rb");
-    if (!fp) return g_strdup("Unreadable");
-    GChecksum *sum = g_checksum_new(G_CHECKSUM_SHA256);
-    guchar buf[32768];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, fp)) > 0)
-        g_checksum_update(sum, buf, n);
-    fclose(fp);
-    char *hex = g_strdup(g_checksum_get_string(sum));
-    g_checksum_free(sum);
-    return hex;
+static char *file_sha256(const char *path, const GStatBuf *before, GCancellable *cancel) {
+    int fd = g_open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0);
+    if (fd < 0) return g_strdup("Unreadable");
+    GStatBuf st;
+    gboolean ok = !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_dev==before->st_dev &&
+        st.st_ino==before->st_ino && st.st_size==before->st_size;
+    g_autoptr(GChecksum) sum = g_checksum_new(G_CHECKSUM_SHA256);
+    guchar buf[65536];
+    gint64 left = before->st_size;
+    while (ok && left>0 && !g_cancellable_is_cancelled(cancel)) {
+        ssize_t n = read(fd,buf,MIN((gint64)sizeof(buf),left));
+        if (n<=0) break;
+        g_checksum_update(sum,buf,n);
+        left -= n;
+    }
+    ok = ok && !left && !fstat(fd,&st) && st.st_ctim.tv_sec==before->st_ctim.tv_sec &&
+         st.st_ctim.tv_nsec==before->st_ctim.tv_nsec;
+    close(fd);
+    return g_strdup(ok ? g_checksum_get_string(sum) : "Changed or incomplete read");
 }
 static void batch_rename_apply(W *w, Shell *s) {
     W *b = gtk_widget_get_parent(w);
@@ -267,44 +274,75 @@ static void batch_rename_dialog(W *w, Shell *s) {
     g_object_set_data(G_OBJECT(b), "number", number);
     cl(btn(b, NULL, "Rename items", batch_rename_apply, s), "suggested-action");
 }
-static void file_properties(W *w, Shell *s) {
-    g_autoptr(GPtrArray) files = file_snapshot(s);
-    if (!files->len)
-        return;
-    W *b = dialog(s, "File properties", 480, 320);
-    S(summary) = F("%u selected", files->len);
-    APP(b, cl(label(summary), "section"));
-    for (guint i = 0; i < MIN(files->len, 8u); i++) {
-        const char *path = files->pdata[i];
-        GStatBuf st;
-        if (g_lstat(path, &st))
-            continue;
+typedef struct {
+    GWeakRef result;
+    GPtrArray *files;
+} PropertyRequest;
+
+static void properties_free(gpointer data) {
+    PropertyRequest *request = data;
+    g_weak_ref_clear(&request->result);
+    g_ptr_array_unref(request->files);
+    g_free(request);
+}
+static void properties_run(GTask *task, gpointer source, gpointer data, GCancellable *cancel) {
+    PropertyRequest *request = data;
+    g_autoptr(GString) report = g_string_new(NULL);
+    for (guint i=0;i<MIN(request->files->len,8u);i++) {
+        if (g_task_return_error_if_cancelled(task)) return;
+        const char *path = request->files->pdata[i];
         S(name) = g_filename_display_name(path);
-        W *text = label(name);
-        gtk_label_set_selectable(GTK_LABEL(text), TRUE);
-        gtk_widget_set_tooltip_text(text, name);
-        APP(b, text);
+        g_string_append_printf(report,"%s%s\n",i ? "\n\n" : "",name);
+        GStatBuf st;
+        if (g_lstat(path,&st)) {
+            g_string_append(report,"Unavailable");
+            continue;
+        }
         g_autoptr(GDateTime) date = g_date_time_new_from_unix_local(st.st_mtime);
-        S(when) = date ? g_date_time_format(date, "%d %b %Y %H:%M") : g_strdup("");
+        S(when) = date ? g_date_time_format(date,"%d %b %Y %H:%M") : g_strdup("");
+        guint64 bytes = st.st_size;
         if (S_ISDIR(st.st_mode)) {
             guint items = 0;
-            guint64 bytes = folder_total_size(path, &items, 0);
-            S(size) = g_format_size(bytes);
-            S(line) = F("Folder · %u items · %s  •  %03o  •  %s", items, size, st.st_mode & 0777, when);
-            APP(b, cl(label(line), "mini"));
-        } else {
-            S(size) = g_format_size(st.st_size);
-            S(line) = F("%s  •  %03o  •  %s", size, st.st_mode & 0777, when);
-            APP(b, cl(label(line), "mini"));
-            if (S_ISREG(st.st_mode) && files->len == 1) {
-                S(sha) = file_sha256(path, st.st_size);
-                S(sline) = F("SHA-256: %s", sha);
-                W *sl = cl(label(sline), "mini");
-                gtk_label_set_selectable(GTK_LABEL(sl), TRUE);
-                APP(b, sl);
-            }
+            gboolean partial = FALSE;
+            bytes = folder_total_size(path,&items,0,cancel,&partial);
+            g_string_append_printf(report,"Folder · %u items%s · ",items,partial ? " (partial)" : "");
+        } else if (S_ISLNK(st.st_mode)) g_string_append(report,"Symbolic link · ");
+        S(size) = g_format_size(bytes);
+        g_string_append_printf(report,"%s  •  %03o  •  %s",size,st.st_mode & 0777,when);
+        if (S_ISREG(st.st_mode) && request->files->len==1) {
+            S(hash) = file_sha256(path,&st,cancel);
+            g_string_append_printf(report,"\nSHA-256  %s",hash);
         }
     }
-    if (files->len > 8)
-        APP(b, label("Showing the first eight items"));
+    if (request->files->len>8) g_string_append(report,"\n\nShowing the first eight items");
+    g_task_return_pointer(task,g_string_free(g_steal_pointer(&report),FALSE),g_free);
+}
+static void properties_done(GObject *source,GAsyncResult *result,gpointer data) {
+    PropertyRequest *request = g_task_get_task_data(G_TASK(result));
+    g_autoptr(GObject) view = g_weak_ref_get(&request->result);
+    S(report) = g_task_propagate_pointer(G_TASK(result),NULL);
+    if (view && report) gtk_label_set_text(GTK_LABEL(view),report);
+}
+static void file_properties(W *w, Shell *s) {
+    g_autoptr(GPtrArray) files = file_snapshot(s);
+    if (!files->len) return;
+    W *b = dialog(s,"File properties",480,320);
+    S(summary) = F("%u selected",files->len);
+    APP(b,cl(label(summary),"section"));
+    W *report = label("Reading properties…");
+    gtk_label_set_ellipsize(GTK_LABEL(report),PANGO_ELLIPSIZE_NONE);
+    gtk_label_set_wrap(GTK_LABEL(report),TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(report),PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_max_width_chars(GTK_LABEL(report),48);
+    gtk_label_set_selectable(GTK_LABEL(report),TRUE);
+    gtk_widget_set_valign(report,GTK_ALIGN_START);
+    APP(b,grow(scroll(report)));
+    PropertyRequest *request = g_new0(PropertyRequest,1);
+    request->files = g_steal_pointer(&files);
+    g_weak_ref_init(&request->result,G_OBJECT(report));
+    g_autoptr(GCancellable) cancel = g_cancellable_new();
+    g_signal_connect_object(b,"unmap",G_CALLBACK(g_cancellable_cancel),cancel,G_CONNECT_SWAPPED);
+    g_autoptr(GTask) task = g_task_new(NULL,cancel,properties_done,NULL);
+    g_task_set_task_data(task,request,properties_free);
+    g_task_run_in_thread(task,properties_run);
 }
