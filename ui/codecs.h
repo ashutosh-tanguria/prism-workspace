@@ -59,7 +59,43 @@ static int index_dir(const char *, gboolean);
 #include "redaction.h"
 #include "pdf_words.h"
 static int annotated_pdf(const char *, const char *, const char *);
+// Pango supplies script shaping, font fallback and wrapping for page-one text.
+static int seeded_pdf(char **v) {
+    int pages = atoi(v[2]);
+    double w = g_ascii_strtod(v[3], NULL), h = g_ascii_strtod(v[4], NULL);
+    double margin = MIN(42., MIN(w,h)/6.);
+    cairo_surface_t *surface = cairo_pdf_surface_create(v[1], w, h);
+    cairo_t *c = cairo_create(surface);
+    PangoLayout *layout = pango_cairo_create_layout(c);
+    PangoFontDescription *font = pango_font_description_from_string("Sans 12");
+    pango_cairo_context_set_resolution(pango_layout_get_context(layout),72);
+    pango_layout_set_font_description(layout,font);
+    pango_font_description_free(font);
+    pango_layout_set_width(layout,(w-2*margin)*PANGO_SCALE);
+    pango_layout_set_wrap(layout,PANGO_WRAP_WORD_CHAR);
+    pango_layout_set_text(layout,v[5],-1);
+    PangoRectangle ink, logical;
+    pango_layout_get_extents(layout,&ink,&logical);
+    gboolean ok = !pango_layout_get_unknown_glyphs_count(layout) &&
+        logical.height <= (h-2*margin)*PANGO_SCALE &&
+        logical.width <= (w-2*margin)*PANGO_SCALE &&
+        ink.x + ink.width <= (w-margin)*PANGO_SCALE &&
+        ink.y + ink.height <= (h-margin)*PANGO_SCALE;
+    if (ok) {
+        cairo_move_to(c,margin,margin);
+        pango_cairo_show_layout(c,layout);
+        for (int i=0; i<pages; i++) cairo_show_page(c);
+    }
+    g_object_unref(layout);
+    ok = ok && cairo_status(c)==CAIRO_STATUS_SUCCESS;
+    cairo_destroy(c);
+    cairo_surface_finish(surface);
+    ok = ok && cairo_surface_status(surface)==CAIRO_STATUS_SUCCESS;
+    cairo_surface_destroy(surface);
+    return !ok;
+}
 int codec(int argc, char **v) {
+    if (argc == 6 && !strcmp(v[0],"seeded-pdf")) return seeded_pdf(v);
     if (argc == 5 && !strcmp(v[0], "redact-pixels")) return redact_pixels(v[1], v[2], v[3], v[4]);
     if (argc == 4 && !strcmp(v[0], "annotated-pdf")) return annotated_pdf(v[1],v[2],v[3]);
     if (argc == 5 && !strcmp(v[0], "pdf-words")) return pdf_words_native(v[2], v[1], atoi(v[3]), atoi(v[4]));

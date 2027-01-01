@@ -382,11 +382,18 @@ static void pdf_pro_run_resize(W *w, Doc *d) {
     if (!*TXT(out_w) || !*TXT(spec_w)) { msg(d->s, "Enter output PDF path and target size (e.g. A4, Letter, 600x800)"); return; }
     job(d->s, NULL, "pdf-resize", TXT(out_w), (char *[]){d->pdf, (char *)TXT(spec_w), NULL}, NULL);
 }
+static void pdf_searchable_copy(W *w, Doc *d) {
+    W *out = g_object_get_data(G_OBJECT(gtk_widget_get_parent(w)), "out");
+    if (!*TXT(out)) { msg(d->s, "Choose a new PDF output path"); return; }
+    W *lang = g_object_get_data(G_OBJECT(gtk_widget_get_parent(w)), "ocr_lang");
+    job(d->s, NULL, "searchable-pdf", TXT(out), (char *[]){d->pdf, (char *)TXT(lang), NULL}, NULL);
+}
 static void pdf_pro_run_ocr(W *w, Doc *d) {
     W *box = gtk_widget_get_parent(w);
     W *ocr_w = g_object_get_data(G_OBJECT(box), "ocr_out");
     if (!*TXT(ocr_w)) { msg(d->s, "Enter a new .txt path for OCR output"); return; }
-    job(d->s, d, "ocr", TXT(ocr_w), (char *[]){d->pdf, NULL}, NULL);
+    W *lang = g_object_get_data(G_OBJECT(box), "ocr_lang");
+    job(d->s, NULL, "ocr", TXT(ocr_w), (char *[]){d->pdf, (char *)TXT(lang), NULL}, NULL);
 }
 static void pdf_pro_save_bookmarks(W *w, Doc *d) {
     W *box = gtk_widget_get_parent(w);
@@ -556,6 +563,16 @@ static void pdf_pro_open(W *w, Doc *d) {
     APP(b, resize_spec);
     g_object_set_data(G_OBJECT(b), "resize_spec", resize_spec);
     btn(b, NULL, "Resize all pages", pdf_pro_run_resize, d);
+    APP(b, label("Installed OCR languages · e.g. eng or eng+hin"));
+    W *lang = entry("Tesseract language codes");
+    gtk_editable_set_text(GTK_EDITABLE(lang), "eng");
+    g_object_set_data(G_OBJECT(b), "ocr_lang", lang);
+    APP(b, lang);
+    W *warning = gtk_label_new("Check recognized text for errors. Searchable copies flatten visible pages to images with OCR text. Forms, links, signatures and local ink are omitted. Keep the original.");
+    gtk_label_set_wrap(GTK_LABEL(warning), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(warning), 48);
+    APP(b, warning);
+    btn(b, NULL, "Create searchable PDF copy", pdf_searchable_copy, d);
     W *ocr_out = entry("New .txt path for offline OCR output");
     if (d->pdf) { S(ocr_def) = F("%s.ocr.txt", d->pdf); gtk_editable_set_text(GTK_EDITABLE(ocr_out), ocr_def); }
     APP(b, ocr_out);

@@ -18,7 +18,7 @@ fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn page_sizes(source: &Path) -> Result<Vec<(f64, f64)>> {
+pub(super) fn page_sizes(source: &Path) -> Result<Vec<(f64, f64)>> {
     let meta = source.with_extension("sizes.json");
     run(Command::new("qpdf")
         .args([
@@ -934,7 +934,7 @@ pub fn insert_pages(src: &str, staged: &Path, other_src: &str, at_page: &str) ->
 /// Create a new blank or text-seeded PDF (`spec`: `<pages>|<A4|Letter|A3|Legal|WxH>`).
 pub fn create_pdf(staged: &Path, spec: &str, text: &str) -> Result<()> {
     let mut parts = spec.splitn(2, '|');
-    let pages: usize = parts.next().unwrap_or("1").trim().parse::<usize>().unwrap_or(1).clamp(1, 200);
+    let pages: usize = parts.next().unwrap_or("1").trim().parse::<usize>()?;
     let size_spec = parts.next().unwrap_or("A4").trim();
     let (w, h) = match size_spec.to_ascii_lowercase().as_str() {
         "" | "a4" => (595.0_f64, 842.0_f64),
@@ -943,14 +943,21 @@ pub fn create_pdf(staged: &Path, spec: &str, text: &str) -> Result<()> {
         "legal" => (612.0, 1008.0),
         custom => {
             let (ws, hs) = custom.split_once('x').or_else(|| custom.split_once('X')).ok_or("Invalid page size")?;
-            (ws.trim().parse::<f64>()?.clamp(72.0, 5000.0), hs.trim().parse::<f64>()?.clamp(72.0, 5000.0))
+            (ws.trim().parse::<f64>()?, hs.trim().parse::<f64>()?)
         }
     };
-    let clean_text: String = text
-        .chars()
-        .filter(|c| *c == '\n' || (*c >= ' ' && *c <= '~'))
-        .take(4096)
-        .collect();
+    if !(1..=200).contains(&pages) || ![w,h].iter().all(|v| (72.0..=5000.0).contains(v)) {
+        return Err("Use 1–200 pages and dimensions from 72 to 5000 points".into());
+    }
+    if !text.is_empty() {
+        if text.len() > 65536 || super::native(&[
+            "seeded-pdf".into(), staged.to_str().ok_or("Invalid path")?.into(),
+            pages.to_string(), w.to_string(), h.to_string(), text.into(),
+        ], false) != 0 {
+            return Err("Cannot fit or render all text on page one. Use Docs for longer text".into());
+        }
+        return Ok(());
+    }
     let mut objs: Vec<String> = Vec::new();
     // 1: Catalog, 2: Pages, 3: Helvetica font, then pairs of (Page, Content)
     objs.push("<< /Type /Catalog /Pages 2 0 R >>".into());
@@ -963,21 +970,7 @@ pub fn create_pdf(staged: &Path, spec: &str, text: &str) -> Result<()> {
         objs.push(format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>"
         ));
-        let mut stream = String::new();
-        if i == 0 && !clean_text.is_empty() {
-            stream.push_str("BT /F1 12 Tf ");
-            let mut y = (h - 60.0).max(40.0);
-            for line in clean_text.lines().take(50) {
-                let esc = line.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
-                stream.push_str(&format!("1 0 0 1 54 {y:.1} Tm ({esc}) Tj "));
-                y -= 16.0;
-                if y < 40.0 {
-                    break;
-                }
-            }
-            stream.push_str("ET\n");
-        }
-        objs.push(format!("<< /Length {} >>\nstream\n{}endstream", stream.len(), stream));
+        objs.push("<< /Length 0 >>\nstream\nendstream".into());
     }
     let mut pdf = String::from("%PDF-1.4\n");
     let mut offsets = Vec::with_capacity(objs.len() + 1);

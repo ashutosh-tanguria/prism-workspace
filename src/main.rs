@@ -1,3 +1,4 @@
+mod ocr;
 mod bundle;
 mod space_bundle;
 mod resume;
@@ -440,34 +441,7 @@ fn worker(a: &[String]) -> Result<()> {
             }
         }
         "text" => run(Command::new("pdftotext").args([src, out]))?,
-        "ocr" => {
-            if file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
-                let dir = tempfile::tempdir()?;
-                let prefix = dir.path().join("page");
-                run(Command::new("pdftoppm")
-                    .args(["-png", "-r", "150", src])
-                    .arg(&prefix))?;
-                let mut imgs: Vec<_> = fs::read_dir(dir.path())?
-                    .filter_map(|e| e.ok().map(|x| x.path()))
-                    .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("png"))
-                    .collect();
-                imgs.sort();
-                let mut combined = String::new();
-                for (idx, img) in imgs.iter().enumerate() {
-                    let out_cmd = Command::new("tesseract").arg(img).arg("stdout").output()?;
-                    if out_cmd.status.success() {
-                        if idx > 0 { combined.push_str("\n\n"); }
-                        combined.push_str(&format!("--- Page {} ---\n", idx + 1));
-                        combined.push_str(&String::from_utf8_lossy(&out_cmd.stdout));
-                    }
-                }
-                fs::write(&staged, combined)?;
-            } else {
-                run(Command::new("tesseract")
-                    .args([src, "stdout"])
-                    .stdout(writer()?))?;
-            }
-        }
+        "ocr" | "searchable-pdf" => ocr::recognize(&file, &staged, op == "searchable-pdf", a.get(3).map_or("eng", String::as_str))?,
         "mp3" | "wav" => run(Command::new("ffmpeg").args([
             "-nostdin",
             "-v",
@@ -576,7 +550,7 @@ fn main() {
         }
         Some("--version") => println!("PRISM 0.1.0"),
         Some("--help") => println!(
-            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\noffice-import office-archive office-original office-export odf-export slide-preview merge pages insert replace rotate crop compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr mp3 wav"
+            "prism [--new-window] [FILE...] | --workspace NAME | convert OP OUTPUT INPUT...\noffice-import office-archive office-original office-export odf-export slide-preview merge pages insert replace rotate crop compress render text office images-pdf png jpeg rotate-image flip thumbnail list extract csv-sheet csv-json json-csv format-json ocr searchable-pdf pdf-create mp3 wav"
         ),
         Some("convert") => {
             if let Err(e) = worker(&a[2..]) {
