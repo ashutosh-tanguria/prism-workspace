@@ -204,7 +204,7 @@ static void pdf_pro_run_insert(W *w, Doc *d) {
     if (*at)
         job(d->s, NULL, "pdf-insert", TXT(out_w), (char *[]){d->pdf, (char *)TXT(ins_w), (char *)at, NULL}, NULL);
     else
-        job(d->s, NULL, "merge", TXT(out_w), (char *[]){d->pdf, (char *)TXT(ins_w), NULL}, NULL);
+        job(d->s, NULL, "pdf-insert", TXT(out_w), (char *[]){d->pdf, (char *)TXT(ins_w), "end", NULL}, NULL);
 }
 static void pdf_pro_run_create(W *w, Doc *d) {
     W *box = gtk_widget_get_parent(w);
@@ -410,13 +410,21 @@ static void pdf_pro_save_bookmarks(W *w, Doc *d) {
         S(line) = g_strdup(lines[i]);
         g_strstrip(line);
         if (!*line) continue;
-        char *colon = strchr(line, ':');
-        int pg = colon ? atoi(line) : 1;
-        const char *title = colon ? colon + 1 : line;
-        while (*title == ' ' || *title == '\t') title++;
-        if (!*title) continue;
+        int depth = 0;
+        const char *start = line;
+        while (*start == '>') { depth++; start++; }
+        char *end = NULL;
+        gint64 pg = g_ascii_strtoll(start, &end, 10);
+        const char *title = *end == ':' ? g_strstrip(end + 1) : "";
+        if (pg < 1 || pg > G_MAXINT || !*title || depth > 16) {
+            json_object_put(root);
+            json_object_put(arr);
+            msg(d->s, "Use page: Title on each line, with > for each nested level");
+            return;
+        }
         J *item = json_object_new_object();
-        json_object_object_add(item, "page", json_object_new_int(MAX(1, pg)));
+        json_object_object_add(item, "depth", json_object_new_int(depth));
+        json_object_object_add(item, "page", json_object_new_int((int)pg));
         json_object_object_add(item, "title", json_object_new_string(title));
         json_object_array_add(arr, item);
     }
@@ -438,13 +446,16 @@ static void pdf_pro_bookmarks_ready(Doc *d, const char *path) {
     W *out = entry("New output PDF path (never overwrites original)");
     if (d->export && *TXT(d->export)) gtk_editable_set_text(GTK_EDITABLE(out), TXT(d->export));
     APP(b, out);
-    APP(b, cl(label("One bookmark per line: page: Title (e.g. 1: Introduction)"), "muted"));
+    APP(b, cl(label("1: Chapter     >2: Section     >>3: Topic  ·  One per line"), "muted"));
+    APP(b, cl(label("Saved bookmarks open expanded at fit page."), "muted"));
     W *tv = gtk_text_view_new();
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(tv), GTK_WRAP_WORD_CHAR);
     GString *gs = g_string_new(NULL);
     J *bms = json_object_object_get(data, "bookmarks");
     for (size_t i = 0; bms && i < json_object_array_length(bms); i++) {
         J *bm = json_object_array_get_idx(bms, i);
+        int depth = json_object_get_int(json_object_object_get(bm, "depth"));
+        for (int j = 0; j < depth; j++) g_string_append_c(gs, '>');
         g_string_append_printf(gs, "%d: %s\n",
             MAX(1, json_object_get_int(json_object_object_get(bm, "page"))),
             json_object_get_string(json_object_object_get(bm, "title")) ?: "");

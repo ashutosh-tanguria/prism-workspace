@@ -773,17 +773,59 @@ pub fn resize_pages(src: &str, staged: &Path, spec: &str) -> Result<()> {
         .arg(staged))
 }
 
-fn collect_outlines(items: &[Value], out: &mut Vec<Value>) {
+fn collect_outlines(items: &[Value], out: &mut Vec<Value>, depth: usize) -> Result<()> {
     for item in items {
-        let title = item["title"].as_str().unwrap_or("").trim();
-        let page = item["destpageposfrom1"].as_u64().unwrap_or(1);
-        if !title.is_empty() {
-            out.push(json!({"title": title, "page": page}));
+        if depth > 16 || out.len() == 500 {
+            return Err("The outline editor supports 500 bookmarks and 16 nesting levels".into());
         }
+        let title = item["title"].as_str().map(str::trim)
+            .filter(|s| !s.is_empty() && !s.contains(['\n','\r','\0']))
+            .ok_or("Cannot edit blank or multiline bookmark titles")?;
+        let page = item["destpageposfrom1"].as_u64().filter(|n| *n > 0)
+            .ok_or("Non-page bookmark actions require the original PDF")?;
+        out.push(json!({"title": title, "page": page, "depth":depth}));
         if let Some(kids) = item["kids"].as_array() {
-            collect_outlines(kids, out);
+            collect_outlines(kids, out, depth + 1)?;
         }
     }
+    Ok(())
+}
+
+// Node 0 is the outline dictionary. The rest are numbered in document order.
+#[derive(Default)]
+struct Outline {
+    parent: usize,
+    previous: Option<usize>,
+    next: Option<usize>,
+    children: Vec<usize>,
+    descendants: usize,
+}
+
+fn outline_tree(items: &[Value]) -> Result<Vec<Outline>> {
+    if items.len() > 500 {
+        return Err("At most 500 bookmarks per copy".into());
+    }
+    let mut nodes = vec![Outline::default()];
+    let mut path = vec![0];
+    for item in items {
+        let depth = item.get("depth").map_or(Some(0), Value::as_u64)
+            .filter(|v| *v <= 16 && *v < path.len() as u64)
+            .ok_or("Invalid bookmark nesting")? as usize;
+        path.truncate(depth + 1);
+        let parent = path[depth];
+        let previous = nodes[parent].children.last().copied();
+        let index = nodes.len();
+        if let Some(sibling) = previous {
+            nodes[sibling].next = Some(index);
+        }
+        nodes[parent].children.push(index);
+        for &ancestor in &path {
+            nodes[ancestor].descendants += 1;
+        }
+        nodes.push(Outline { parent, previous, ..Outline::default() });
+        path.push(index);
+    }
+    Ok(nodes)
 }
 
 /// Read PDF outline bookmarks into a compact JSON file.
@@ -794,16 +836,17 @@ pub fn read_bookmarks(src: &str, staged: &Path) -> Result<()> {
         .args(["--json=2", "--json-key=outlines", "--json-stream-data=none"])
         .arg(&source)
         .stdout(File::create(&meta)?))?;
+    if meta.metadata()?.len() > 32 << 20 { return Err("Outline metadata too large".into()); }
     let doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
     let mut bookmarks = Vec::new();
     if let Some(items) = doc["outlines"].as_array() {
-        collect_outlines(items, &mut bookmarks);
+        collect_outlines(items, &mut bookmarks, 0)?;
     }
     serde_json::to_writer(File::create(staged)?, &json!({ "bookmarks": bookmarks }))?;
     Ok(())
 }
 
-/// Write flat PDF outline bookmarks from a JSON file `{ "bookmarks": [{ "title": ..., "page": 1 }] }`.
+/// Write nested PDF outline bookmarks from a JSON file `{ "bookmarks": [{ "title": ..., "page": 1 }] }`.
 pub fn write_bookmarks(src: &str, staged: &Path, patch_path: &str) -> Result<()> {
     let source = fs::canonicalize(src)?;
     if fs::metadata(&source)?.len() > 512 << 20 || fs::metadata(patch_path)?.len() > (1 << 20) {
@@ -816,6 +859,7 @@ pub fn write_bookmarks(src: &str, staged: &Path, patch_path: &str) -> Result<()>
         .args(["--json=2", "--json-key=qpdf", "--json-key=pages", "--json-stream-data=none"])
         .arg(&source)
         .stdout(File::create(&meta)?))?;
+    if meta.metadata()?.len() > 32 << 20 { return Err("Outline metadata too large".into()); }
     let mut doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
     if !doc["qpdf"][1]["trailer"]["value"]["/Encrypt"].is_null() {
         return Err("Encrypted documents require an unlocked copy first".into());
@@ -831,63 +875,42 @@ pub fn write_bookmarks(src: &str, staged: &Path, patch_path: &str) -> Result<()>
         .to_string();
     let root_key = format!("obj:{root_ref}");
     let mut root_entry = doc["qpdf"][1][&root_key].clone();
-    let mut next_id = doc["qpdf"][0]["maxobjectid"]
-        .as_u64()
-        .filter(|n| *n < i32::MAX as u64)
-        .ok_or("Invalid PDF object count")?
-        + 1;
+    let next_id = doc["qpdf"][0]["maxobjectid"].as_u64()
+        .filter(|n| *n < (i32::MAX - 502) as u64).ok_or("Invalid PDF object count")? + 1;
     let mut updates = json!({});
-    let filtered: Vec<(String, usize)> = items
-        .iter()
-        .filter_map(|it| {
-            let t = it["title"].as_str()?.trim();
-            let p = it["page"].as_u64().unwrap_or(1) as usize;
-            if t.is_empty() { None } else { Some((t.to_string(), p.clamp(1, page_count))) }
-        })
-        .take(500)
-        .collect();
-    if filtered.is_empty() {
-        if let Some(m) = root_entry["value"].as_object_mut() {
-            m.remove("/Outlines");
-        }
-        updates[root_key] = root_entry;
+    let root = root_entry["value"].as_object_mut().ok_or("Invalid catalog")?;
+    if items.is_empty() {
+        root.remove("/Outlines");
     } else {
-        let outlines_id = next_id;
-        next_id += 1;
-        let first_id = next_id;
-        let last_id = next_id + (filtered.len() as u64) - 1;
-        next_id += filtered.len() as u64;
-        let outlines_ref = format!("{outlines_id} 0 R");
-        updates[format!("obj:{outlines_ref}")] = json!({
-            "value": {
-                "/Type": "/Outlines",
-                "/First": format!("{first_id} 0 R"),
-                "/Last": format!("{last_id} 0 R"),
-                "/Count": filtered.len()
+        let tree = outline_tree(items)?;
+        let reference = |i: usize| format!("{} 0 R", next_id + i as u64);
+        root.insert("/Outlines".into(), json!(reference(0)));
+        for (i, node) in tree.iter().enumerate() {
+            let mut entry = if i == 0 {
+                json!({"/Type":"/Outlines"})
+            } else {
+                let input = &items[i-1];
+                let title = input["title"].as_str().map(str::trim)
+                    .filter(|s| !s.is_empty() && !s.contains(['\n','\r','\0']))
+                    .ok_or("Expected a nonempty single-line bookmark title")?;
+                let page = input["page"].as_u64().filter(|n| (1..=page_count as u64).contains(n))
+                    .ok_or("Bookmark outside the document")? as usize;
+                let target = pages[page-1]["object"].as_str().ok_or("Missing page ref")?;
+                json!({"/Title": format!("u:{title}"), "/Parent": reference(node.parent),
+                       "/Dest": [target, "/Fit"]})
+            };
+            if let Some(prev) = node.previous { entry["/Prev"] = json!(reference(prev)); }
+            if let Some(next) = node.next { entry["/Next"] = json!(reference(next)); }
+            if let (Some(first), Some(last)) = (node.children.first(), node.children.last()) {
+                entry["/First"] = json!(reference(*first));
+                entry["/Last"] = json!(reference(*last));
+                entry["/Count"] = json!(node.descendants);
             }
-        });
-        for (idx, (title, page)) in filtered.iter().enumerate() {
-            let id = first_id + idx as u64;
-            let page_ref = pages[*page - 1]["object"].as_str().ok_or("Missing page ref")?;
-            let mut item = json!({
-                "/Title": format!("u:{title}"),
-                "/Parent": outlines_ref,
-                "/Dest": [page_ref, "/Fit"]
-            });
-            if idx > 0 {
-                item["/Prev"] = json!(format!("{} 0 R", id - 1));
-            }
-            if idx + 1 < filtered.len() {
-                item["/Next"] = json!(format!("{} 0 R", id + 1));
-            }
-            updates[format!("obj:{id} 0 R")] = json!({ "value": item });
+            updates[format!("obj:{}", reference(i))] = json!({"value":entry});
         }
-        if let Some(m) = root_entry["value"].as_object_mut() {
-            m.insert("/Outlines".into(), json!(outlines_ref));
-        }
-        updates[root_key] = root_entry;
-        doc["qpdf"][0]["maxobjectid"] = json!(next_id - 1);
+        doc["qpdf"][0]["maxobjectid"] = json!(next_id + items.len() as u64);
     }
+    updates[root_key] = root_entry;
     doc["qpdf"][1] = updates;
     let patch = staged.with_extension("bm-patch.json");
     serde_json::to_writer(File::create(&patch)?, &doc)?;
@@ -917,15 +940,15 @@ pub fn insert_pages(src: &str, staged: &Path, other_src: &str, at_page: &str) ->
         v => v.parse::<usize>()?.clamp(0, total + 1),
     };
     let mut cmd = Command::new("qpdf");
-    cmd.args(["--empty", "--pages"]);
+    cmd.arg(&source).arg("--pages");
     if pos <= 1 {
-        cmd.arg(&other).arg("1-z").arg(&source).arg("1-z");
+        cmd.arg(&other).arg("1-z").arg(".").arg("1-z");
     } else if pos > total {
-        cmd.arg(&source).arg("1-z").arg(&other).arg("1-z");
+        cmd.arg(".").arg("1-z").arg(&other).arg("1-z");
     } else {
-        cmd.arg(&source).arg(format!("1-{}", pos - 1));
+        cmd.arg(".").arg(format!("1-{}", pos - 1));
         cmd.arg(&other).arg("1-z");
-        cmd.arg(&source).arg(format!("{pos}-z"));
+        cmd.arg(".").arg(format!("{pos}-z"));
     }
     cmd.arg("--").arg(staged);
     run(&mut cmd)
