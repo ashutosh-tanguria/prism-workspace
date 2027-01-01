@@ -73,3 +73,29 @@ The attached source tarball includes the locked Cargo dependencies. In the extra
 Opening, reopening or updating a mergeable pull request triggers Linux native tests, an Android debug build, the Windows x64 viewer smoke test and package checks on Fedora and Arch. The packaging jobs exercise the released Linux payload with the proposed recipes. Pull requests run with read-only repository access and do not publish builds. New pushes cancel superseded checks.
 
 Resolve conflicts with main before expecting a merge result. GitHub may hold workflows from new contributors for approval. Keep secrets out of build logs. Maintainers review the results and merge manually. Releases require a separate maintainer action.
+
+### Safe portable CSV conversion example
+
+The portable CLI has no GTK or network dependency. Build it with the `portable-cli`
+feature, then convert a two-row synthetic CSV into JSON in a temporary directory.
+
+```sh
+cargo build --locked --no-default-features --features portable-cli --bin prism-core
+
+tmp=$(mktemp -d)
+cat >"$tmp/input.csv" <<'CSV'
+name,score
+Ada,7
+Lin,9
+CSV
+
+target/debug/prism-core convert csv-json "$tmp/output.json" "$tmp/input.csv"
+cat "$tmp/output.json"
+# [{"name":"Ada","score":"7"},{"name":"Lin","score":"9"}]
+
+# Publication is no-replace. Reusing the destination fails instead of overwriting it.
+! target/debug/prism-core convert csv-json "$tmp/output.json" "$tmp/input.csv"
+```
+
+Use synthetic values only. The command stages the conversion before publishing, so a
+failed conversion does not replace an existing output file.
