@@ -1,5 +1,13 @@
 # PRISM — Engineering Progress
 
+## Functional integration through 241dd70 · 1 January 2027
+
+- Sheets preserves Unicode and quoted formula literals across ODS and XLSX. GTK Sheets draws linked pie, doughnut and horizontal bar plots. Pocket supports cell jumps and numeric, percent and date formats. XLSX caches preserve full numeric values and boolean types. Pocket rejects shared or array formulas it cannot edit. DOCX preserves combined bold, italic, underline and strike. GTK supports paragraph-wide changes across selections.
+- Spaces aligns and distributes unlocked cards, ungroups selections, remaps internal connectors on duplicate and keeps locked cards during erase. Spotlight v4 detects same-mtime replacements and retains unchanged recursive rows. Refresh previously indexed roots to migrate. Native project content, speaker notes and additional Word parts are searchable within extraction limits.
+- PDF resize fits visible page streams and clips to original bounds. Interactive annotations require canvas-only resizing, which may clip or reveal content. Page rotation is retained. Explicit destination coordinates and complex print geometry remain unqualified.
+- Pocket filters library and provider paths, supports cooperative cancellation and optional unmetered starts. Desktop filters requested manifests, accepts one device per invitation and serializes trusted-device updates. No external infrastructure. Real wireless routing and physical background operation remain open.
+- Passed focused checks with cargo build --locked, tests/layer_exchange.py, tests/pdf_ocr.sh, tests/index_content.py (each against target/debug/prism), PRISM_TEST_SOURCE=tests/board_view.c and tests/inline.c individually via bash tests/genesis, python3 tests/wireless.py --paths-only, Kotlin release compilation and tests/PocketExchange.java via java -ea with release Kotlin classes, Kotlin stdlib and android.jar. No new device acceptance or performance claims.
+
 ## Development resumed from 416b260 · 1 January 2027
 
 - Studio now keeps picture opacity in percent and quarter-turn rotation independent from frame angles. Picture adjustments add resettable ellipse, diamond and rounded masks. PPTX carries object orientation and solid color alpha. ODP content copies carry positioned text and internal PNG pictures and reject unsupported layer types. Unsupported ODP styling, arbitrary master layouts, group transforms and full Office fidelity remain open.

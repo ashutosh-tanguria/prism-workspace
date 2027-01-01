@@ -141,7 +141,7 @@ Engine health and diagnostics. | In progress | —
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Rich WYSIWYG editor. | In progress | ui/create/caret.h · GTK page click, drag selection, Unicode caret and typing. Table editing still uses source rows.
-Typography and paragraph controls. | In progress | Heading, bold, italic, underline, strike, list and check-prefix controls, margins, header/footer and geometry styling wired; full paragraph alignment pending.
+Typography and paragraph controls. | In progress | Multiline alignment, heading and list replacement and nested emphasis. tests/inline.c and tests/layer_exchange.py cover four simultaneous styles and DOCX reopening. UI checks pending.
 Headings, lists and alignment. | In progress | ui/create · test representative multi-page projects and exports
 Pagination. | In progress | ui/create · test representative multi-page projects and exports
 Custom page dimensions and margins. | In progress | tests/word_pictures.py and tests/inline.c · DOCX sections, inline images, rectangular tables and independent reopen. Complex layout pending.
@@ -230,14 +230,14 @@ Requirement | Status | Evidence and remaining work
 PDF creation. | Implemented but unverified | Blank and Unicode text-seeded pages, 1–200 pages, named or custom sizes. tests/pdf_ocr.sh checked Unicode extraction and rejection of overflow. GTK interaction pending.
 Images to PDF. | In progress | Rust JPEG and PNG path on desktop and portable CLI. Two RGBA pages and masks passed structural checks. Other formats use desktop compatibility path.
 Merge and split. | Implemented but unverified | merge via qpdf and split into chunked page PDFs into a new folder; split CLI checked with qpdf. GTK control unverified.
-Extract and insert pages. | In progress | —
-Reorder and duplicate. | In progress | —
+Extract and insert pages. | In progress | GTK PDF Studio and Pocket insert and extract. tests/pdf_outline.py verified primary outline page targets after insertion. UI checks pending.
+Reorder and duplicate. | In progress | Page selection supports reverse and repeated page ranges. Pocket also duplicates single pages. Device and UI checks pending.
 Replace, rotate and crop. | In progress | qpdf page rotation and selective CropBox verified. See tests/daily_pdf.py. Replacement regression still open.
 Resize and compression. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
 Text and image overlays. | Implemented but unverified | src/pdf_overlay.rs, src/pdf_tools.rs and ui/pdf_pro.h · per-page text and image stamps with position, size, colour, italic and opacity; CLI output checked with qpdf/pdftotext. UI unverified.
 Watermarks and backgrounds. | Implemented but unverified | Existing watermark plus per-page solid colour underlay with opacity; background CLI output checked. Mixed-size visual check and UI unverified.
 Page numbering. | Implemented but unverified | Desktop position and prefix export, unverified.
-Metadata and bookmarks. | In progress | Desktop Info and Pocket metadata and bookmark editing, unverified.
+Metadata and bookmarks. | In progress | Info editor and nested outlines in GTK. tests/pdf_outline.py checked nesting and invalid indices. Pocket outlines remain flat.
 Links. | In progress | PDF Studio adds internal page or HTTPS regions to a copy. Worker added, listed, retargeted and removed links on a copy, rejected a stale revision and preserved a second HTTPS link. GTK navigation and other destination types pending.
 Password protection. | In progress | Desktop qpdf and Pocket PDFBox AES-256. Interoperability and security review outstanding.
 Forms and form filling. | In progress | Pocket AcroForm text, choices and buttons. XFA excluded. Unverified.
@@ -261,7 +261,7 @@ Rich editable notes. | In progress | ui/card_links.h and tests/card_links.c · r
 Specific page and slide references. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Direct opening of linked resources. | In progress | ui/card_links.h and tests/card_links.c · relinking and page targets, tests/office.py distinguishes PDF and slide thumbnails. Full UI interaction pending.
 Drag-and-drop imports. | In progress | Existing GTK drop handler links local files at canvas coordinates. External provider coverage pending.
-Multi-selection. | In progress | —
+Multi-selection. | In progress | ui/canvas.h Shift-click, marquee, selection alignment and spacing. tests/board_view.c checked locked geometry and internal edge duplication. GTK interaction pending.
 Nested grouping. | In progress | Collection paths and Shift-drag descendants. Pointer qualification pending.
 Frames and sections. | In progress | Named frames follow grouped cards on desktop and Pocket. Independent frame geometry pending.
 Layers and locking. | In progress | —
@@ -305,7 +305,7 @@ Annotation search. | In progress | —
 Command palette. | In progress | Spotlight command list via Ctrl+K.
 Search-result snippets. | In progress | Indexed FTS, project, Space, note and annotation snippets plus relative paths for recursive filesystem results. UI unverified.
 Direct result-location navigation. | In progress | GTK Spotlight routes project hits to pages, objects, notes and cells, and Space hits to cards. SQL checks passed. UI unverified.
-Incremental indexing and stale-result cleanup. | In progress | tests/index.py · passed. Failed paths tracked by mtime/device/inode identity and retried only when changed; batch cursor advances past failures. Failure-path test pending.
+Incremental indexing and stale-result cleanup. | In progress | tests/index_content.py checked failed-file recovery, unchanged recursion and same-mtime replacement. Refresh older roots to migrate.
 
 ## K. Project Fluid — exceptional UI (4) · `ui/style.h`
 
@@ -399,15 +399,15 @@ Physical-device verification. | In progress | Signed replacement, APK byte match
 Requirement | Status | Evidence and remaining work
 ---|---|---
 Authenticated QR pairing. | In progress | —
-Trusted-device management. | In progress | One pinned library peer supported, multi-device management open.
-Device revocation. | In progress | Forget pairing and key rotation on desktop. Multi-peer revocation open.
+Trusted-device management. | In progress | Desktop registry, per-peer labels, new invitation for each pairing, one desktop pairing in Pocket. tests/wireless.py --paths-only covered two credentials locally. Device UI pending.
+Device revocation. | In progress | Desktop revoke, restore and removal checked with loopback PS3. Mid-transfer and on-device acceptance pending.
 Local network discovery. | In progress | Untrusted UDP hints during invitation. Discovery on Wi-Fi unverified.
 Manual connection fallback. | In progress | —
 Bidirectional transfers. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
 Multi-file transfers. | In progress | Explicit ZIP bundles. Desktop integrity checked. Mobile end-to-end batch pending.
 Folder transfers. | In progress | Desktop ZIP and Pocket SAF selection. Physical ADB folder sync passed.
 Streaming large files. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
-Transfer cancellation. | In progress | —
+Transfer cancellation. | In progress | Pocket foreground cancellation and job cancellation between chunks. Blocking calls can delay cancellation. Device evidence pending.
 Resume after interruption. | In progress | PR2 matching and mismatched prefix checks passed. Physical retry still pending.
 Integrity verification. | In progress | PR1 and PR2 digest checks. See tests/connect_resume.py and DAILY_DRIVER.md.
 Safe receive destinations. | In progress | PR1 temporary sessions only. See docs/CONNECT_PROTOCOL.md for limits
@@ -422,7 +422,7 @@ Direct-to-Space sharing. | In progress | Opt-in card creation after direct recei
 Explicit clipboard sharing. | In progress | Opt-in text payload up to 64 KiB. End-to-end pending.
 Reading-position handoff. | In progress | Matching document SHA-256 and explicit Continue. Physical PDF restore passed over USB tunnel.
 Annotation handoff. | In progress | Physical phone to GTK 32-point stroke persisted. Current page only. Existing local ink retained.
-Selective workspace synchronization. | In progress | PRISM Sync additive files and folders via authorized ADB. No background sync.
+Selective workspace synchronization. | In progress | Connect filters exact paths and subtrees on both peers and the provider bridge. Loopback manifest checks passed. Provider and unmetered-device acceptance pending.
 Stable revisions and conflict preservation. | In progress | Divergent files preserved as siblings on real phone. No general revision graph.
 
 ## O. Cross-platform architecture (3) · `src/platform`

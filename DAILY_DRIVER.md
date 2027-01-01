@@ -4,6 +4,8 @@
 
 Desktop PDF Studio can write a flattened searchable copy using installed Tesseract models. Keep the original for forms, links, signatures and local ink. Check recognition before relying on search. In the outline editor prefix nested entries with >, for example `>2: Methods`. Pocket supports blank-page insertion and ordered extraction such as `3-1,2`. Studio picture masks are editable in PRISM projects and baked into Office image copies. These development changes have no new installed-device or daily-driver acceptance evidence.
 
+Desktop users should refresh previously indexed folders for the v4 file identity check. In Spaces use the selection menu for equal spacing or alignment. In Pocket Connect, set paths before pairing to restrict the first transfer. Leaving paths blank syncs all files. Cancelling one pass keeps scheduling enabled. A second device needs a new invitation. Loopback checks do not establish WAN reachability.
+
 ## Current evaluation
 
 The 59 items below follow the brief’s six feature sections in order. Each bullet has equal weight. **V** means implemented with representative evidence. **I** means implemented but missing representative verification. **P** means partial and earns no implementation credit. Verification counts V only. Delivery is tracked separately. This is a daily-use evaluation, independent of the larger Zenith ledger.
@@ -124,7 +126,7 @@ Desktop OpenDocument editing and export now support explicit content-only copies
 
 Desktop Sheets now supports references such as =SUM('Actual cost'!A1:A8), explicit Rename, and Freeze at the selected cell. Filters temporarily suspend frozen rows. UI verification is deferred.
 
-Sheet chart controls are on the scrollable formatting toolbar. A new selection replaces the current chart on that sheet. One adjacent label/value series is supported. Unverified.
+Sheet chart controls are on the scrollable formatting toolbar. A new selection replaces the current chart on that sheet. Column, line and horizontal bar charts use labels and up to six value columns. Pie and doughnut charts use one value column. Unverified.
 
 Wireless → Transfers and previous versions on desktop and Connect → Transfer history on Pocket show paired changes. Restored copies do not rewind the live folder. New Pocket PDF and editor interactions are source-only, without device acceptance.
 
