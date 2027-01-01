@@ -56,6 +56,16 @@ internal data class DocumentCorners(
             else -> copy(bl = p)
         }
     }
+    // Clockwise in screen coordinates. Reject crossed edges and nearly flat triangles.
+    fun valid(): Boolean {
+        val p = points()
+        return p.indices.all { i ->
+            val a = p[(i+1)%4] - p[i]
+            val b = p[(i+2)%4] - p[(i+1)%4]
+            a.getDistance() >= .05f && a.x*b.y - a.y*b.x > .006f
+        }
+    }
+
     fun isFull(): Boolean =
         tl.x <= .001f && tl.y <= .001f && tr.x >= .999f && tr.y <= .001f &&
             br.x >= .999f && br.y >= .999f && bl.x <= .001f && bl.y >= .999f
@@ -197,7 +207,7 @@ internal object DocumentImaging {
         val matrix = Matrix()
         if (!matrix.setPolyToPoly(src, 0, dst, 0, 4)) {
             out.recycle()
-            return bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            error("Adjust the four corners and try again")
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         canvas.drawBitmap(bitmap, matrix, paint)
@@ -366,7 +376,7 @@ internal object DocumentImaging {
                 (fitted[3].second / (h - 1)).toFloat().coerceIn(0f, 1f))
         )
         val area = quadArea(corners)
-        if (area < .05f || !isConvex(corners)) return null
+        if (area < .18f || !corners.valid()) return null
         // Reject collapsed/narrow detections quickly.
         val tlP = corners.tl; val trP = corners.tr; val brP = corners.br; val blP = corners.bl
         val minEdge = min(
@@ -431,20 +441,6 @@ internal object DocumentImaging {
             area += a.x * b.y - b.x * a.y
         }
         return abs(area) / 2f
-    }
-
-    private fun isConvex(c: DocumentCorners): Boolean {
-        val p = c.points()
-        var sign = 0
-        for (i in 0..3) {
-            val a = p[i]; val b = p[(i + 1) % 4]; val d = p[(i + 2) % 4]
-            val cross = (b.x - a.x) * (d.y - b.y) - (b.y - a.y) * (d.x - b.x)
-            val s = if (cross > 0) 1 else if (cross < 0) -1 else 0
-            if (s != 0) {
-                if (sign == 0) sign = s else if (s != sign) return false
-            }
-        }
-        return sign != 0
     }
 
     fun applyFilter(source: Bitmap, adjustments: ScanAdjustments): Bitmap {

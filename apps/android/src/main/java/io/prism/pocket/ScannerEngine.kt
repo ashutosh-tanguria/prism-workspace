@@ -191,9 +191,10 @@ internal class ScanStore(private val context: Context) {
     }
 
     fun addPage(sessionId: String, bitmap: Bitmap, corners: DocumentCorners = DocumentCorners.FULL,
-                label: String = "", maxSide: Int = 2600): Pair<ScanSession, ScanPage> = synchronized(lock) {
+                label: String = "", maxSide: Int = 2600, replaceId: String? = null): Pair<ScanSession, ScanPage> = synchronized(lock) {
         val session = load(sessionId) ?: error("Scan session is unavailable")
-        require(session.pages.size < 200) { "A scan can contain at most 200 pages" }
+        val previous = replaceId?.let { key -> session.pages.single { it.id == key } }
+        require(previous != null || session.pages.size < 200) { "A scan can contain at most 200 pages" }
         val bounded = DocumentImaging.compress(bitmap, maxSide, 92)
         val id = UUID.randomUUID().toString()
         val name = "p-$id.jpg"
@@ -204,9 +205,11 @@ internal class ScanStore(private val context: Context) {
         val h = bounded.height.coerceAtLeast(1)
         if (bounded !== bitmap) bounded.recycle()
         val fixed = ScanPage(id, name, w, h, corners = corners, label = label)
-        session.pages = session.pages + fixed
+        session.pages = if (previous == null) session.pages + fixed
+            else session.pages.map { if (it == previous) fixed else it }
         if (session.pages.size == 1) session.title = session.title.ifBlank { "Scan ${stamp()}" }
         saveLocked(session)
+        previous?.let { pageFile(sessionId, it.file).delete() }
         session to fixed
     }
 
@@ -399,10 +402,10 @@ internal class ScanStore(private val context: Context) {
             val bitmap = render(sessionId, page, maxDim)
             try {
                 val jpeg = DocumentImaging.jpeg(bitmap, quality)
-                val pageW = 595f
-                val pageH = (595f * bitmap.height / bitmap.width.coerceAtLeast(1)).coerceIn(120f, 2400f)
-                val ocr = if (includeOcr && page.ocr == null) {
-                    runCatching { OcrEngine.recognize(bitmap) }.getOrNull()?.also { result ->
+                val pageW = min(595f, 2400f * bitmap.width / bitmap.height)
+                val pageH = pageW * bitmap.height / bitmap.width
+                val ocr = if (searchable && includeOcr && page.ocr == null) {
+                    OcrEngine.recognize(bitmap).also { result ->
                         storeRecognition(sessionId,page,result)
                     }
                 } else page.ocr
@@ -419,8 +422,24 @@ internal class ScanStore(private val context: Context) {
         )
         val bytes = PdfWriter.build(pages, metadata, bookmarks)
         val out = File(cacheDirSafe(), "scan-${session.id}-${System.currentTimeMillis()}.pdf")
-        out.writeBytes(bytes)
-        return out
+        try {
+            out.writeBytes(bytes)
+            // Decode the serialized PDF through an independent renderer before publishing it.
+            DocumentImaging.forEachPdfPage(context, Uri.fromFile(out), pages.size, 512) { index, image ->
+                val row = IntArray(image.width)
+                var marks = 0
+                for (y in 0 until image.height) {
+                    image.getPixels(row, 0, row.size, 0, y, row.size, 1)
+                    marks += row.count { minOf(Color.red(it), Color.green(it), Color.blue(it)) < 245 }
+                    if (marks >= 8) break
+                }
+                check(marks >= 8) { "Page ${index + 1} appears blank. Check the crop or retake it." }
+            }
+            return out
+        } catch (e: Exception) {
+            out.delete()
+            throw e
+        }
     }
 
     private fun cacheDirSafe(): File = File(context.cacheDir, "exports").apply { mkdirs() }

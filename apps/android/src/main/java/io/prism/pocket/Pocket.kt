@@ -45,8 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.*
 import java.io.*
-import com.google.zxing.*
-import com.google.zxing.common.HybridBinarizer
 
 @Composable
 internal fun motionAllowed(): Boolean {
@@ -154,6 +152,7 @@ class Pocket:ComponentActivity(){
         }
         val wireless = remember { Wireless(applicationContext) }
         var paired by remember { mutableStateOf(wireless.code.isNotEmpty()) }
+        var progress by remember { mutableStateOf("") }
         var syncing by remember { mutableStateOf(false) }
         var cycle by remember { mutableIntStateOf(0) }
         var syncOptions by remember { mutableStateOf(false) }
@@ -204,13 +203,14 @@ class Pocket:ComponentActivity(){
                 // remains available without re-pairing.
                 wireless.ensureScheduled()
                 library=withContext(Dispatchers.IO) { wireless.files() }
+                progress = ""
                 syncing=true
                 val stop = java.util.concurrent.atomic.AtomicBoolean()
                 cancelSync = stop
                 try {
                     status = withContext(Dispatchers.IO) {
                         val owner = coroutineContext[kotlinx.coroutines.Job]
-                        runCatching { wireless.run { !stop.get() && owner?.isActive != false } }.getOrElse { wireless.status }
+                        runCatching { wireless.run(progress = { i, n -> progress = "$i / $n" }) { !stop.get() && owner?.isActive != false } }.getOrElse { wireless.status }
                     }
                 } finally {
                     cancelSync = null
@@ -260,8 +260,9 @@ class Pocket:ComponentActivity(){
                     try {
                         link.join(code,incoming,true,file.name,file.length(),{file.inputStream()}) { status=it }
                         status = "Transfer verified"
+                        invitation = ""
                     } finally { file.delete() }
-                } finally { active = null; invitation = "" }
+                } finally { active = null }
             }
         }
         val pick=rememberLauncherForActivityResult(OpenDocument()){it?.let{
@@ -272,19 +273,18 @@ class Pocket:ComponentActivity(){
         val pdf=rememberLauncherForActivityResult(CreateDocument("application/pdf")){out->if(out!=null)work{makePdf(out,images);status="PDF exported"}}
         val save=rememberLauncherForActivityResult(CreateDocument("text/plain")){out->if(out!=null)work{cr.openOutputStream(out)!!.bufferedWriter().use{it.write(body)};status="Copy saved"}}
         val export=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")){out->if(out!=null)work{cr.openInputStream(uri!!)!!.use{src->cr.openOutputStream(out)!!.use{src.copyTo(it)}};status="Exported"}}
-        val scan=rememberLauncherForActivityResult(TakePicturePreview()){photo->if(photo!=null)work{
-            val pixels=IntArray(photo.width*photo.height)
-            photo.getPixels(pixels,0,photo.width,0,0,photo.width,photo.height)
-            invitation=MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(photo.width,photo.height,pixels)))).text
-        }}
-        fun launchQrCamera() {
-            runCatching { scan.launch(null) }.onFailure { status = "Camera unavailable" }
+        var scanningQr by remember { mutableStateOf(false) }
+        var manual by remember { mutableStateOf(false) }
+        var help by remember { mutableStateOf(false) }
+        var outgoing by remember { mutableStateOf<Uri?>(null) }
+        val chooseOutgoing = rememberLauncherForActivityResult(OpenDocument()) { outgoing = it }
+        fun acceptCode(raw: String) {
+            invitation = raw.trim().take(1024)
+            status = ""
+            outgoing = null
+            bundleFiles = emptyList()
+            bundleTree = null
         }
-        val qrPermission = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
-            if (allowed) launchQrCamera() else status = "Camera permission denied. Paste the invitation instead."
-        }
-        // Persist the visible page as soon as navigation occurs, without waiting
-        // for a render to finish, so sync/handoff never sends a stale page.
         LaunchedEffect(uri, page, pages) {
             val u = uri
             if (u != null && pages > 0) {
@@ -377,6 +377,19 @@ class Pocket:ComponentActivity(){
         val tabScroll = remember(tab) { ScrollState(0) }
         var menu by remember{mutableStateOf(false)}
         var search by remember{mutableStateOf("")}
+        if (scanningQr) {
+            BackHandler { scanningQr = false }
+            Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).safeDrawingPadding()) {
+                TextButton(onClick = { scanningQr = false }) { Text("✕  Close", color = androidx.compose.ui.graphics.Color.White) }
+                Text("Scan desktop QR", color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.align(Alignment.CenterHorizontally))
+                CameraScanner(false, false, onQr = {
+                    scanningQr = false
+                    if (it.substringBefore('|') in listOf("PR1","PR2","PR2W","PS3")) acceptCode(it)
+                    else status = "Use a PRISM desktop QR"
+                }, onCaptured = { bitmap, _ -> bitmap.recycle() }, onError = { status = it })
+            }
+            return
+        }
         val activeRoute = route
         if (activeRoute != null) {
             fun openTarget(target: Uri, targetPage: Int) {
@@ -531,7 +544,7 @@ class Pocket:ComponentActivity(){
                     TextButton(onClick={theme(if(style in 5..6)0 else 5)}){Text(if(style in 5..6)"Dark" else "Light")}
                 }
                 if (tab != 0) Text(sections[tab],style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-                if(status.isNotEmpty())Text(status,style=MaterialTheme.typography.bodyMedium)
+                if(status.isNotEmpty() && (tab != 4 || status != wireless.status)) Text(status,style=MaterialTheme.typography.bodyMedium)
                 when(tab){
                     0->{
                         Surface(
@@ -749,44 +762,42 @@ class Pocket:ComponentActivity(){
                         if(images.isNotEmpty())OutlinedButton(onClick={pdf.launch("Prism.pdf")}){Text(if (images.size == 1) "Export 1 page" else "Export ${images.size} pages")}
                     }
                     4->{
-                        Surface(shape=RoundedCornerShape(22.dp),color=colors.primary.copy(alpha=.09f),contentColor=colors.onSurface) {
-                            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                                Text("Wireless library",style=MaterialTheme.typography.titleLarge)
-                                TextButton(onClick = { route = PocketRoute.Transfers }) { Text("Transfer history and previous versions") }
-                                TextButton(enabled = !syncing, onClick = { syncOptions = true }) {
-                                    Text("Sync settings · " + (if (wireless.paths.isBlank()) "All files" else "Selected paths") +
-                                        (if (wireless.unmetered) " · Unmetered" else ""))
-                                }
-                                if (paired) {
-                                    if (cancelSync != null) TextButton(onClick = { cancelSync?.set(true) }) { Text("Cancel sync") }
-                                    Text(if (syncing) "Syncing…" else wireless.status)
-                                    if (!wireless.scheduled) Text("Automatic sync unavailable. Use Sync now.",color=colors.error)
-                                    Text("Files appear in Files. Selecting a folder merges its contents with Phone on desktop. With write access, changes sync back and may replace originals. Prior versions are available in transfer history. Network use follows sync settings.")
-                                    OutlinedButton(enabled=!syncing,onClick={chooseSync.launch(null)}) { Text("Select phone folder") }
+                        val fields = invitation.split('|')
+                        val direct = fields.size == 5 && fields[0] in listOf("PR1", "PR2", "PR2W")
+                        val sending = direct && fields.last() == "R"
+                        val receiving = direct && fields.last() == "S"
+                        if (paired) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                    Text("Paired desktop · ${wireless.code.take(8)}", fontWeight = FontWeight.SemiBold)
+                                    Text(if (syncing) "Syncing $progress" else wireless.status)
+                                    if (syncing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    if (!wireless.scheduled) Text("Auto sync unavailable", color = colors.error)
                                     Row {
-                                        Button(enabled=!syncing,onClick={cycle++}) { Text("Sync now") }
-                                        TextButton(enabled=!syncing,onClick={scope.launch {
-                                            syncing = true
-                                            try {
-                                                withContext(Dispatchers.IO) { wireless.forget() }
-                                                status = "Pairing removed"
-                                            } catch (e: Exception) { status = e.message ?: "Check pairing and folder access" }
-                                            finally {
-                                                paired = wireless.code.isNotEmpty()
-                                                if (!paired) { showLibrary = false; library = emptyList() }
-                                                syncing = false
+                                        if (syncing) TextButton(onClick = { cancelSync?.set(true) }) { Text("Cancel") }
+                                        else {
+                                            Button(enabled = active == null, onClick = { cycle++ }) {
+                                                Text(if (wireless.status.startsWith("Offline")) "Retry" else "Sync now")
                                             }
-                                        }}) { Text("Forget") }
+                                            TextButton(onClick = {
+                                                syncing = true
+                                                scope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) { wireless.forget() }
+                                                        status = "Disconnected"
+                                                    } catch (e: Exception) { status = "Check folder access" }
+                                                    finally {
+                                                        paired = wireless.code.isNotEmpty()
+                                                        if (!paired) { showLibrary = false; library = emptyList() }
+                                                        syncing = false
+                                                    }
+                                                }
+                                            }) { Text("Disconnect") }
+                                        }
                                     }
-                                } else {
-                                    Text("Choose Wireless in PRISM Sync on desktop. Scan or paste its private code below to sync automatically. Set paths and mobile data preferences before pairing.")
-                                    Button(enabled=invitation.startsWith("PS3|"),onClick={
-                                        runCatching { wireless.pair(invitation); invitation=""; paired=true }
-                                            .onFailure { status=if (it is IllegalArgumentException) "Invalid library code" else "Could not save pairing" }
-                                    }) { Text("Trust desktop and sync") }
                                 }
                             }
-                        }
+                        } else if (!direct) Text("No paired desktop", color = colors.onSurfaceVariant)
                         var nearby by remember { mutableStateOf("") }
                         LaunchedEffect(Unit) {
                             withContext(Dispatchers.IO) {
@@ -812,17 +823,40 @@ class Pocket:ComponentActivity(){
                             }
                         }
                         if(nearby.isNotEmpty()) Text(nearby,color=colors.primary)
-                        Text("LAN or private VPN · Compare the six digits before approving on desktop.")
-                        OutlinedTextField(invitation,{invitation=it.take(300)},label={Text("Desktop invitation")},
-                            modifier=Modifier.fillMaxWidth(),singleLine=true,
-                            visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+                        if (active == null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Button(onClick = { scanningQr = true }) { Text("Scan QR") }
+                                TextButton(onClick = { manual = !manual }) { Text("Enter code") }
+                                if (invitation.isNotEmpty()) TextButton(onClick = { acceptCode("") }) { Text("Clear") }
+                            }
+                            if (manual) OutlinedTextField(invitation, ::acceptCode, label = { Text("Desktop code") },
+                                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                            if (invitation.startsWith("PS3|")) {
+                                if (paired) Text("Disconnect first to pair another desktop")
+                                else Button(enabled = !syncing, onClick = {
+                                    syncing = true
+                                    val code = invitation
+                                    scope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) { wireless.pair(code) }
+                                            invitation = ""
+                                            manual = false
+                                            paired = true
+                                        } catch (e: Exception) { status = "Check the desktop code" }
+                                        finally { syncing = false }
+                                    }
+                                }) { Text("Pair & sync") }
+                            } else if (sending || receiving) {
+                                Text("Desktop · ${fields[1].substringBefore(':')}", fontWeight = FontWeight.SemiBold)
+                            } else if (invitation.isNotEmpty()) Text("Enter the full desktop code")
+                        }
                         if (invitation.trim().startsWith("PR2W|")) Row(verticalAlignment=Alignment.CenterVertically) {
                             Checkbox(internetAllowed,{internetAllowed=it},enabled=active==null)
                             Text("Allow Internet transfer to "+invitation.trim().split('|').getOrNull(1))
                         }
-                        OutlinedButton(onClick={if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-                            launchQrCamera() else qrPermission.launch(android.Manifest.permission.CAMERA)}){Text("Scan QR with camera")}
-                        if (active==null) {
+                        if (active == null && sending) {
+                            Button(onClick = { chooseOutgoing.launch(arrayOf("*/*")) }) { Text("Choose file") }
                             val doc = uri
                             val slides = deck
                             val count = pages
@@ -852,7 +886,7 @@ class Pocket:ComponentActivity(){
                                     }) { Text("Continue") }
                                 }
                             }
-                            Row {
+                            Row(Modifier.horizontalScroll(rememberScrollState())) {
                                 TextButton(onClick={chooseBatch.launch(arrayOf("*/*"))}) { Text("Pick files") }
                                 TextButton(onClick={chooseTree.launch(null)}) { Text("Pick folder") }
                                 TextButton(onClick={
@@ -875,7 +909,7 @@ class Pocket:ComponentActivity(){
                                 }) { Text(if (bundleTree!=null) "Send selected folder" else "Send ${bundleFiles.size} files") }
                             }
                         }
-                        if (active==null) TextButton(onClick={
+                        if (active==null && receiving) TextButton(onClick={
                             receiveChoices = SpacesStore(this@Pocket).boards()
                         }) { Text(receiveBoard?.let { "Receive into Incoming + ${it.name}" } ?: "Receive into Incoming") }
                         receiveChoices?.let { choices ->
@@ -886,8 +920,9 @@ class Pocket:ComponentActivity(){
                                 confirmButton={TextButton(onClick={receiveBoard=null;receiveChoices=null}) {Text("Incoming only")}})
                         }
                         if(active!=null)Button(onClick={active?.cancel()}){Text("Cancel")}
-                        else for(send in listOf(false,true)){
-                            val u=uri
+                        else if (sending || receiving) {
+                            val send = sending
+                            val u = outgoing ?: uri
                             Button(enabled=!send||u!=null,onClick={
                                 val code=invitation;val link=Direct(internetAllowed);active=link;status="Connecting…"
                                 work{
@@ -913,11 +948,24 @@ class Pocket:ComponentActivity(){
                                             else -> "Transfer interrupted. Check Wi-Fi, access and storage."
                                         }
                                     } finally {
-                                        invitation = ""
                                         active = null
                                     }
                                 }
-                            }){Text(if(send) if(u==null) "Open a file to send" else "Send $filename" else "Receive one file")}
+                            }){Text(if(send) if(u==null) "Select a file" else "Send ${outgoing?.lastPathSegment?.substringAfterLast('/') ?: filename}" else "Receive file")}
+                        }
+                        if (active == null) {
+                            Row {
+                                TextButton(enabled = !syncing, onClick = { syncOptions = true }) { Text("Sync settings") }
+                                TextButton(onClick = { route = PocketRoute.Transfers }) { Text("History") }
+                                TextButton(onClick = { help = !help }) { Text(if (help) "Less" else "Help") }
+                            }
+                            if (help) {
+                                Text("On the same Wi-Fi, open PRISM Sync. Choose Wireless for library sync or Send / Receive for a single transfer. Compare the six digits before approving.")
+                                if (paired) {
+                                    Text("Folder sync can replace originals. Previous versions are in History.")
+                                    OutlinedButton(enabled = !syncing, onClick = { chooseSync.launch(null) }) { Text("Select phone folder") }
+                                }
+                            }
                         }
                     }
                 }

@@ -169,7 +169,7 @@ internal object PdfWriter {
             }
             if (p.jpeg != null && plan.imageObj != 0) {
                 val rect = p.imageRect ?: RectF(0f, 0f, p.width, p.height)
-                content("q ${num(rect.width())} 0 0 ${num(rect.height())} ${num(rect.left)} ${num(rect.bottom)} cm /Im0 Do Q\n")
+                content("q ${num(rect.width())} 0 0 ${num(rect.height())} ${num(rect.left)} ${num(p.height - rect.bottom)} cm /Im0 Do Q\n")
             }
             for (op in p.text) {
                 val clean = op.text.replace('\n', ' ').replace('\r', ' ').trim()

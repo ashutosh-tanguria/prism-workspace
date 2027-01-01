@@ -33,13 +33,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 @SuppressLint("MissingPermission")
 private class CameraController(
     private val context: Context,
     private val texture: TextureView,
     private val onPreviewCorners: (DocumentCorners?) -> Unit,
+    private val onQr: ((String) -> Unit)?,
+    private val onShutter: () -> Unit,
     private val onPhoto: (Bitmap, DocumentCorners) -> Unit,
     private val onError: (String) -> Unit
 ) : TextureView.SurfaceTextureListener {
@@ -94,17 +101,19 @@ private class CameraController(
         if (closed) return
         closed = true
         texture.surfaceTextureListener = null
-        runCatching { session?.stopRepeating() }
-        runCatching { session?.close() }
-        session = null
-        runCatching { device?.close() }
-        device = null
-        runCatching { analysisReader?.close() }
-        analysisReader = null
-        runCatching { captureReader?.close() }
-        captureReader = null
-        previewTarget?.release()
-        previewTarget = null
+        handler.post {
+            runCatching { session?.stopRepeating() }
+            runCatching { session?.close() }
+            session = null
+            runCatching { device?.close() }
+            device = null
+            runCatching { analysisReader?.close() }
+            analysisReader = null
+            runCatching { captureReader?.close() }
+            captureReader = null
+            previewTarget?.release()
+            previewTarget = null
+        }
         thread.quitSafely()
     }
 
@@ -150,7 +159,7 @@ private class CameraController(
             captureReader = ImageReader.newInstance(captureSize.width, captureSize.height,
                 ImageFormat.JPEG, 2).apply {
                 setOnImageAvailableListener({ reader ->
-                    val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+                    val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
                     try {
                         val bytes = image.planes[0].buffer.let { buf ->
                             val copy = ByteArray(buf.remaining())
@@ -163,12 +172,12 @@ private class CameraController(
                         main.post { if (closed) bitmap.recycle() else onPhoto(bitmap,crop) }
                     } catch (e: Exception) {
                         main.post {
+                            capturing = false
                             needsNewPage = false
                             if (!closed) onError(e.message?.take(120) ?: "Cannot process photo")
                         }
                     } finally {
                         image.close()
-                        capturing = false
                     }
                 }, handler)
             }
@@ -182,11 +191,11 @@ private class CameraController(
                 }
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close(); device = null
-                    main.post { onError("Camera disconnected") }
+                    main.post { if (!closed) onError("Camera disconnected") }
                 }
                 override fun onError(camera: CameraDevice, error: Int) {
                     camera.close(); device = null
-                    main.post { onError("Camera unavailable ($error)") }
+                    main.post { if (!closed) onError("Camera unavailable ($error)") }
                 }
             }, handler)
         } catch (e: Exception) {
@@ -236,15 +245,15 @@ private class CameraController(
                             if (flash) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
                         s.setRepeatingRequest(request.build(), null, handler)
                     } catch (e: Exception) {
-                        main.post { onError("Camera preview failed") }
+                        main.post { if (!closed) onError("Camera preview failed") }
                     }
                 }
                 override fun onConfigureFailed(s: CameraCaptureSession) {
-                    main.post { onError("Camera session could not start") }
+                    main.post { if (!closed) onError("Camera session could not start") }
                 }
             }, handler)
         } catch (e: Exception) {
-            main.post { onError("Camera session could not start") }
+            main.post { if (!closed) onError("Camera session could not start") }
         }
     }
 
@@ -253,7 +262,7 @@ private class CameraController(
     }.getOrNull()
 
     private fun analyze(reader: ImageReader) {
-        val image = reader.acquireLatestImage() ?: return
+        val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return
         try {
             val now = System.currentTimeMillis()
             if (now - lastAnalysis < 350 || capturing) return
@@ -262,6 +271,13 @@ private class CameraController(
             val buffer = plane.buffer
             val data = ByteArray(buffer.remaining())
             buffer.get(data)
+            if (onQr != null) {
+                val source = PlanarYUVLuminanceSource(data, plane.rowStride, image.height,
+                    0, 0, image.width, image.height, false)
+                val code = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+                main.post { if (!closed) onQr.invoke(code.trim()) }
+                return
+            }
             val result = DocumentImaging.detectDocumentCornersFromLuma(data, image.width, image.height, plane.rowStride)
             main.post {
                 if (closed) return@post
@@ -318,6 +334,10 @@ private class CameraController(
             if (flash) request.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
             request.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
             s.capture(request.build(), object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest,
+                                              timestamp: Long, frameNumber: Long) {
+                    main.post { if (!closed) onShutter() }
+                }
                 override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) {
                     capturing = false
                     main.post { needsNewPage = false; if (!closed) onError("Capture failed. Try again.") }
@@ -345,6 +365,8 @@ private class CameraController(
 internal fun CameraScanner(
     autoCapture: Boolean,
     flash: Boolean,
+    onGallery: (() -> Unit)? = null,
+    onQr: ((String) -> Unit)? = null,
     onCaptured: (Bitmap, DocumentCorners) -> Unit,
     onError: (String) -> Unit,
     onPreviewCorners: (DocumentCorners?) -> Unit = {}
@@ -370,6 +392,7 @@ internal fun CameraScanner(
         }
         return
     }
+    var processing by remember { mutableStateOf(false) }
     var corners by remember { mutableStateOf<DocumentCorners?>(null) }
     var error by remember { mutableStateOf("") }
     var controller by remember { mutableStateOf<CameraController?>(null) }
@@ -383,6 +406,7 @@ internal fun CameraScanner(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
             resumed = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
             if (!resumed) {
+                processing = false
                 controller?.stop()
                 controller = null
                 corners = null
@@ -397,7 +421,11 @@ internal fun CameraScanner(
     if (!resumed) return
     val captureCallback by rememberUpdatedState(onCaptured)
     MainThreadAutoCapture(autoCapture, controller, { lastAuto }) { lastAuto = System.currentTimeMillis() }
-    Box(Modifier.fillMaxSize().background(ComposeColor.Black)) {
+    Column(Modifier.fillMaxSize().background(ComposeColor.Black)) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        Box(Modifier.aspectRatio(if (landscape) 4f/3f else 3f/4f)) {
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
                 TextureView(ctx).apply {
@@ -408,8 +436,13 @@ internal fun CameraScanner(
                                     corners = c2
                                     onPreviewCorners(c2)
                                 },
+                                onQr = onQr,
+                                onShutter = {
+                                    processing = true
+                                    performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                                },
                                 onPhoto = { bitmap, crop -> captureCallback(bitmap,crop) },
-                                onError = { msg -> error = msg; onError(msg) })
+                                onError = { msg -> processing = false; error = msg; onError(msg) })
                             controller = c
                             c.start()
                         }
@@ -432,6 +465,11 @@ internal fun CameraScanner(
             drawPath(path, ComposeColor(0xFF58E0B5), style = Stroke(width = 4f))
             for (p in pts) drawCircle(ComposeColor.White, 7f, p)
         }
+        if (processing) {
+            Box(Modifier.fillMaxSize().background(ComposeColor.White.copy(alpha = .32f)),
+                contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        }
+        }
         if (error.isNotBlank()) {
             Surface(Modifier.align(Alignment.TopCenter).padding(12.dp),
                 color = ComposeColor(0xCC331111), shape = MaterialTheme.shapes.medium) {
@@ -439,19 +477,26 @@ internal fun CameraScanner(
             }
         }
         if (autoCapture) {
-            Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = 108.dp),
+            Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 color = ComposeColor(0xAA111111), shape = MaterialTheme.shapes.small) {
                 Text(if (controller?.needsNewPage == true) "Lift the page out of view to rearm, or tap capture"
                     else "Auto capture · hold steady over the document", color = ComposeColor.White,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)
+        }
+        if (onQr == null) Box(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        if (onGallery != null) TextButton(enabled = !processing, onClick = onGallery,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp)) {
+            Text("Gallery", color = ComposeColor.White)
+        }
+        Box(Modifier.align(Alignment.Center).semantics { contentDescription = "Capture" }
             .size(72.dp).background(ComposeColor.White.copy(alpha = .92f), CircleShape)
             .padding(7.dp).background(ComposeColor(0xFF161922), CircleShape)
-            .clickable { controller?.capture() }) {
+            .clickable(enabled = !processing) { controller?.capture() }) {
             Box(Modifier.align(Alignment.Center).size(48.dp)
                 .background(ComposeColor.White, CircleShape))
+        }
         }
     }
 }

@@ -639,7 +639,7 @@ internal class Wireless(private val context: Context) {
         config.edit().putInt("page:$hash",next).putString("ink:$hash",layers.toString()).apply()
     }
 
-    fun run(active: () -> Boolean = { true }): String = synchronized(lock) {
+    fun run(progress: (Int, Int) -> Unit = { _, _ -> }, active: () -> Boolean = { true }): String = synchronized(lock) {
         val session = code
         if (session.isEmpty()) return "No paired library"
         try {
@@ -679,7 +679,7 @@ internal class Wireless(private val context: Context) {
             checkActive()
             val addresses = sequence { yield(host); yield(discover(pin)); yieldAll(relays) }.filterNotNull().filter { it.isNotBlank() }.distinct()
             val (address,socket) = addresses.mapNotNull { addr -> runCatching { addr to connect(addr,pin) }.getOrNull() }
-                .firstOrNull() ?: error("Offline · direct, discovery and ${relays.size} tunnel routes failed")
+                .firstOrNull() ?: error("Offline · check Wi-Fi and retry")
             socket.use {
                 check(code==session)
                 checkActive()
@@ -692,7 +692,8 @@ internal class Wireless(private val context: Context) {
                 require(names.size<=8192)
                 var changed = 0
                 TransferHistory(context).use { history ->
-                    for (name in names) {
+                    for ((index, name) in names.withIndex()) {
+                        progress(index + 1, names.size)
                         checkActive()
                         check(code==session && validPath(name))
                         val file = File(root,name)
