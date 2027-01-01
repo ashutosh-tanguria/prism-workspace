@@ -266,7 +266,7 @@ internal object DocxEngine {
 
 // ------------------------------- SHEETS ---------------------------------
 
-internal data class CellStyle(val bold: Boolean = false, val italic: Boolean = false, val fill: Int? = null)
+internal data class CellStyle(val bold: Boolean = false, val italic: Boolean = false, val fill: Int? = null, val numberFormat: Int = 0)
 
 internal data class SheetCell(var input: String, var style: CellStyle = CellStyle())
 
@@ -336,7 +336,7 @@ internal object SheetRefs {
 
     fun parse(ref: String): Pair<Int, Int>? {
         val m = cellRegex.matchEntire(ref.trim()) ?: return null
-        val col = colIndex(m.groupValues[1])
+        val col = runCatching { colIndex(m.groupValues[1]) }.getOrNull() ?: return null
         val row = m.groupValues[2].toIntOrNull()?.takeIf { it in 1..1_048_576 } ?: return null
         return col to row
     }
@@ -397,10 +397,32 @@ internal class FormulaEvaluator(private val workbook: SheetWorkbook) {
         return EvalValue.Text(raw)
     }
 
+    fun formatted(sheet: SheetData, ref: String): String {
+        val number = (evaluateSheet(sheet, ref) as? EvalValue.Num)?.value ?: return display(sheet, ref)
+        return when (sheet.cells[ref]?.style?.numberFormat) {
+            1 -> "%.0f".format(Locale.US, number)
+            2 -> "%.2f".format(Locale.US, number)
+            3 -> "%,.0f".format(Locale.US, number)
+            4 -> "%,.2f".format(Locale.US, number)
+            9 -> "%.0f%%".format(Locale.US, number * 100)
+            10 -> "%.2f%%".format(Locale.US, number * 100)
+            14 -> {
+                val day = kotlin.math.floor(number).toLong()
+                when {
+                    day == 60L -> "1900-02-29"
+                    day in 1..2958465 -> java.time.LocalDate.of(1899, 12, 31)
+                        .plusDays(if (day < 60) day else day - 1).toString()
+                    else -> display(sheet, ref)
+                }
+            }
+            else -> display(sheet, ref)
+        }
+    }
+
     fun display(sheet: SheetData, ref: String): String {
         return when (val v = evaluateSheet(sheet, ref)) {
             is EvalValue.Num -> if (v.value == v.value.toLong().toDouble()) v.value.toLong().toString()
-                else "%.6g".format(Locale.US, v.value)
+                else v.value.toString()
             is EvalValue.Text -> v.value
             is EvalValue.Bool -> if (v.value) "TRUE" else "FALSE"
             is EvalValue.Err -> v.code
@@ -861,7 +883,7 @@ internal object SheetEngine {
                 }
             }
         }
-        val styles = parseStyles(parts["xl/styles.xml"])
+        val styles = parseStyles(parts["xl/styles.xml"], warnings)
         val rels = HashMap<String, String>()
         parts["xl/_rels/workbook.xml.rels"]?.let { raw ->
             val p = OfficePackage.parser(raw)
@@ -894,7 +916,7 @@ internal object SheetEngine {
         var charts = 0
         for ((name, target) in sheetDefs) {
             val sheet = SheetData(name)
-            val raw = parts[target] ?: parts[target.removePrefix("xl/")] ?: continue
+            val raw = parts[target] ?: parts[target.removePrefix("xl/")] ?: error("Missing sheet: $name")
             val p = OfficePackage.parser(raw)
             var cellRef: String? = null
             var type: String? = null
@@ -912,7 +934,12 @@ internal object SheetEngine {
                             styleIdx = OfficePackage.attr(p, "s")?.toIntOrNull() ?: 0
                             formula = null; value = null; inline = StringBuilder(); inInline = false
                         }
-                        "f" -> formula = p.nextText()
+                        "f" -> {
+                            require(OfficePackage.attr(p, "t") in listOf(null,"normal")) {
+                                "Shared or array formulas require desktop editing"
+                            }
+                            formula = p.nextText()
+                        }
                         "v" -> value = p.nextText()
                         "is" -> inInline = true
                         "t" -> if (inInline) inline.append(p.nextText())
@@ -923,15 +950,16 @@ internal object SheetEngine {
                         "is" -> inInline = false
                         "c" -> {
                             val ref = cellRef?.uppercase(Locale.US)?.let { SheetRefs.normalize(it) }
-                            if (ref != null) {
+                            require(ref != null) { "Missing or unsupported cell reference" }
+                            run {
                                 val input = when {
                                     formula != null -> "=$formula"
-                                    type == "s" -> value?.toIntOrNull()?.let { shared.getOrNull(it) } ?: ""
+                                    type == "s" -> value?.toIntOrNull()?.let { shared.getOrNull(it) } ?: error("Invalid shared string")
                                     type == "inlineStr" -> inline.toString()
                                     type == "b" -> if (value == "1") "TRUE" else "FALSE"
                                     else -> value ?: ""
                                 }
-                                if (input.isNotEmpty()) {
+                                if (input.isNotEmpty() || styleIdx != 0) {
                                     val stored = if (formula == null && type in setOf("inlineStr","str","s")) "'$input" else input
                                     sheet.cells[ref] = SheetCell(stored, styles.getOrNull(styleIdx) ?: CellStyle())
                                 }
@@ -949,15 +977,15 @@ internal object SheetEngine {
         return SheetWorkbook(sheets.toMutableList()) to warnings
     }
 
-    private fun parseStyles(raw: ByteArray?): List<CellStyle> {
+    private fun parseStyles(raw: ByteArray?, warnings: MutableList<String>): List<CellStyle> {
         if (raw == null) return emptyList()
         val p = OfficePackage.parser(raw)
         val fonts = ArrayList<Pair<Boolean, Boolean>>()
         val fills = ArrayList<Int?>()
-        val xfs = ArrayList<Pair<Int, Int>>()
+        val xfs = ArrayList<Triple<Int, Int, Int>>()
         var section = ""
         var bold = false; var italic = false; var fillColor: Int? = null
-        var fontId = 0; var fillId = 0
+        var fontId = 0; var fillId = 0; var formatId = 0
         while (true) {
             val ev = p.next()
             if (ev == XmlPullParser.END_DOCUMENT) break
@@ -969,6 +997,12 @@ internal object SheetEngine {
                         "font" -> if (section == "fonts") { bold = false; italic = false }
                         "fill" -> if (section == "fills") fillColor = null
                         "xf" -> if (section == "cellXfs") {
+                            formatId = OfficePackage.attr(p, "numFmtId")?.toIntOrNull() ?: 0
+                            if (formatId !in setOf(0,1,2,3,4,9,10,14)) {
+                                val warning = "Unsupported number formats use General on mobile and in exported copies"
+                                if (warning !in warnings) warnings.add(warning)
+                                formatId = 0
+                            }
                             fontId = OfficePackage.attr(p, "fontId")?.toIntOrNull() ?: 0
                             fillId = OfficePackage.attr(p, "fillId")?.toIntOrNull() ?: 0
                         }
@@ -976,20 +1010,20 @@ internal object SheetEngine {
                         "i" -> if (section == "fonts") italic = true
                         "fgColor" -> if (section == "fills") {
                             val rgb = OfficePackage.attr(p, "rgb")
-                            fillColor = rgb?.takeLast(6)?.toIntOrNull(16)
+                            fillColor = rgb?.takeLast(6)?.toIntOrNull(16)?.or(0xff000000.toInt())
                         }
                     }
                 }
                 XmlPullParser.END_TAG -> when (OfficePackage.local(p)) {
                     "font" -> if (section == "fonts") fonts.add(bold to italic)
                     "fill" -> if (section == "fills") fills.add(fillColor)
-                    "xf" -> if (section == "cellXfs") xfs.add(fontId to fillId)
+                    "xf" -> if (section == "cellXfs") xfs.add(Triple(fontId, fillId, formatId))
                 }
             }
         }
-        return xfs.map { (f, fl) ->
+        return xfs.map { (f, fl, fmt) ->
             val font = fonts.getOrNull(f) ?: (false to false)
-            CellStyle(font.first, font.second, fills.getOrNull(fl))
+            CellStyle(font.first, font.second, fills.getOrNull(fl), fmt)
         }
     }
 
@@ -1001,31 +1035,40 @@ internal object SheetEngine {
         stylesUsed[CellStyle()] = 0
         val sheetXml = ArrayList<ByteArray>()
         for (sheet in sheets) {
-            val rows = sheet.cells.keys.mapNotNull { ref ->
-                SheetRefs.parse(ref)?.let { (c, r) -> Triple(r, c, ref) }
+            require(sheet.name.length in 1..31) { "Invalid sheet name" }
+            val rows = sheet.cells.keys.map { ref ->
+                val (c,r) = requireNotNull(SheetRefs.parse(ref)) { "Invalid cell address" }
+                Triple(r,c,ref)
             }.sortedWith(compareBy({ it.first }, { it.second })).groupBy { it.first }
             val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
             sb.append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>")
             for ((rowNum, cells) in rows) {
                 sb.append("<row r=\"$rowNum\">")
-                for ((_, col, ref) in cells.sortedBy { it.second }) {
+                for ((_, col, ref) in cells) {
                     val cell = sheet.cells[ref] ?: continue
                     val styleIdx = stylesUsed.getOrPut(cell.style) {
-                        if (stylesUsed.size >= 250) 0 else stylesUsed.size
+                        require(stylesUsed.size < 4096) { "Workbook exceeds the mobile format limit" }
+                        stylesUsed.size
                     }
                     val sAttr = if (styleIdx > 0) " s=\"$styleIdx\"" else ""
                     if (cell.input.startsWith("=")) {
                         val formula = cell.input.substring(1)
-                        val display = evaluator.display(sheet, ref)
-                        val type = when (evaluator.evaluateSheet(sheet, ref)) {
-                            is EvalValue.Err -> " t=\"e\""
-                            is EvalValue.Text -> " t=\"str\""
-                            else -> ""
+                        val (type, cached) = when (val result = evaluator.evaluateSheet(sheet, ref)) {
+                            is EvalValue.Num -> "" to result.value.takeIf { it.isFinite() }?.toString()
+                            is EvalValue.Text -> " t=\"str\"" to result.value
+                            is EvalValue.Bool -> " t=\"b\"" to if (result.value) "1" else "0"
+                            // Leave unsupported expressions for recalculation by the receiving application.
+                            else -> "" to null
                         }
                         sb.append("<c r=\"$ref\"$sAttr$type><f>${OfficePackage.xmlEscape(formula)}</f>")
-                        if (display.isNotEmpty()) sb.append("<v>${OfficePackage.xmlEscape(display)}</v>")
+                        if (cached != null) sb.append("<v>${OfficePackage.xmlEscape(cached)}</v>")
                         sb.append("</c>")
                     } else {
+                        if (cell.input.equals("TRUE",true) || cell.input.equals("FALSE",true)) {
+                            val value = if (cell.input.equals("TRUE",true)) 1 else 0
+                            sb.append("<c r=\"$ref\"$sAttr t=\"b\"><v>$value</v></c>")
+                            continue
+                        }
                         val num = cell.input.toDoubleOrNull()
                         val numeric = num != null && num.isFinite() &&
                             cell.input.trim().matches(Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?"))
@@ -1063,7 +1106,7 @@ internal object SheetEngine {
         styles.append("</fonts><fills count=\"${fillColors.size}\">")
         styles.append("<fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>")
         for (i in 2 until fillColors.size) {
-            val rgb = String.format(Locale.US, "FF%06X", fillColors[i] ?: 0)
+            val rgb = String.format(Locale.US, "FF%06X", (fillColors[i] ?: 0) and 0xffffff)
             styles.append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"$rgb\"/><bgColor indexed=\"64\"/></patternFill></fill>")
         }
         styles.append("</fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>")
@@ -1072,7 +1115,8 @@ internal object SheetEngine {
         for ((style, _) in stylesUsed.entries.sortedBy { it.value }) {
             val fontId = fontMap[style.bold to style.italic] ?: 0
             val fillId = style.fill?.let { fillMap[it] } ?: 0
-            styles.append("<xf numFmtId=\"0\" fontId=\"$fontId\" fillId=\"$fillId\" borderId=\"0\" xfId=\"0\"" +
+            styles.append("<xf numFmtId=\"${style.numberFormat}\" fontId=\"$fontId\" fillId=\"$fillId\" borderId=\"0\" xfId=\"0\"" +
+                (if (style.numberFormat != 0) " applyNumberFormat=\"1\"" else "") +
                 (if (style.bold || style.italic) " applyFont=\"1\"" else "") +
                 (if (fillId > 0) " applyFill=\"1\"" else "") + "/>")
         }

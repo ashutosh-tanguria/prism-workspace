@@ -242,6 +242,7 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
     var busy by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     var newSheetName by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
     var colStart by remember { mutableIntStateOf(1) }
     var rowStart by remember { mutableIntStateOf(1) }
 
@@ -307,12 +308,8 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                     }
                 }
                 if (kind == "share") {
-                    val xlsx = withContext(Dispatchers.IO) { SheetEngine.writeXlsx(wb) }
-                    val name = safeFileName(filename.substringBeforeLast('.') + ".xlsx")
-                    val uri = shareBytes(context, xlsx, name,
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                    launchShare(context, uri,
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Share spreadsheet")
+                    val uri = withContext(Dispatchers.IO) { shareBytes(context, bytes, outName, mime) }
+                    launchShare(context, uri, mime, "Share spreadsheet")
                 } else {
                     withContext(Dispatchers.IO) { saveToDownloads(context, bytes, outName, mime) }
                     message = "Saved $outName to ${destinationLabel()}"
@@ -353,7 +350,7 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
         val sheet = wb.sheets[sheetIndex]
         val evaluator = remember(wb,revision) { FormulaEvaluator(wb) }
         val selectedCell = sheet.cells[selected]
-        val computed = evaluator.display(sheet, selected)
+        val computed = evaluator.formatted(sheet, selected)
         ChipRow {
             wb.sheets.forEachIndexed { i, s ->
                 SmallChip(s.name, i == sheetIndex) {
@@ -364,7 +361,7 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
             ActionButton("Rename") { newSheetName = sheet.name; dialog = "rename" }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(selected, Modifier.width(52.dp), fontWeight = FontWeight.Bold)
+            TextButton(onClick = { address = selected; dialog = "address" }) { Text(selected) }
             OutlinedTextField(editValue, { editValue = it.take(8000) },
                 Modifier.weight(1f), singleLine = true, label = { Text("Value or =FORMULA") })
             TextButton(onClick = {
@@ -384,6 +381,7 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                 cell.style = cell.style.copy(italic = !cell.style.italic)
                 sheet.cells[selected] = cell; revision++
             }
+            ActionButton("Number format") { dialog = "format" }
             ActionButton("Fill") {
                 val cell = sheet.cells[selected] ?: SheetCell("")
                 val fills = listOf<Int?>(null, 0xFFFFF3A8.toInt(), 0xFFCDE7FF.toInt(), 0xFFD8F5D0.toInt(), 0xFFFFD6D6.toInt())
@@ -395,9 +393,9 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                 sheet.cells.remove(selected); editValue = ""; wb.invalidate(); revision++
             }
             ActionButton("Col ◀", enabled = colStart > 1) { colStart = (colStart - 6).coerceAtLeast(1) }
-            ActionButton("Col ▶") { colStart += 6 }
+            ActionButton("Col ▶", enabled = colStart + 5 < 16384) { colStart = (colStart + 6).coerceAtMost(16379) }
             ActionButton("Row ▲", enabled = rowStart > 1) { rowStart = (rowStart - 24).coerceAtLeast(1) }
-            ActionButton("Row ▼") { rowStart += 24 }
+            ActionButton("Row ▼", enabled = rowStart + 23 < 1048576) { rowStart = (rowStart + 24).coerceAtMost(1048553) }
             ActionButton("CSV") { save("csv") }
             ActionButton("Share") { save("share") }
         }
@@ -431,7 +429,9 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                                 selected = ref
                                 editValue = sheet.cells[ref]?.input.orEmpty()
                             }.padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
-                            Text(evaluator.display(sheet, ref), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            Text(evaluator.formatted(sheet, ref),
+                                color = if (cell?.style?.fill != null) Color.Black else MaterialTheme.colorScheme.onSurface,
+                                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 fontWeight = if (cell?.style?.bold == true) FontWeight.Bold else FontWeight.Normal,
                                 fontStyle = if (cell?.style?.italic == true) FontStyle.Italic else FontStyle.Normal)
                         }
@@ -453,6 +453,42 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
             dismissButton = {
                 TextButton(onClick = { dialog = ""; chooseCsv.launch(arrayOf("text/*", "*/*")) }) { Text("Open CSV") }
             })
+    }
+    if (dialog == "address") {
+        val position = SheetRefs.parse(address)
+        AlertDialog(onDismissRequest = { dialog = "" }, title = { Text("Go to cell") },
+            text = { OutlinedTextField(address, { address = it.take(16) }, label = { Text("Cell address") },
+                singleLine = true, isError = position == null) },
+            confirmButton = { TextButton(enabled = position != null, onClick = {
+                val (col,row) = requireNotNull(position)
+                commitInput()
+                selected = SheetRefs.colName(col) + row
+                colStart = col.coerceAtMost(16379)
+                rowStart = row.coerceAtMost(1048553)
+                editValue = workbook?.sheets?.get(sheetIndex)?.cells?.get(selected)?.input.orEmpty()
+                dialog = ""
+            }) { Text("Go") } },
+            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } })
+    }
+    if (dialog == "format") {
+        val sheet = workbook?.sheets?.get(sheetIndex)
+        AlertDialog(onDismissRequest = { dialog = "" }, title = { Text("Format $selected") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for ((id, label) in listOf(0 to "General", 1 to "Integer", 2 to "Two decimals",
+                        3 to "1,234", 4 to "1,234.00", 9 to "Percent", 10 to "Percent with decimals", 14 to "Date")) {
+                        TextButton(onClick = {
+                            commitInput()
+                            val cell = sheet?.cells?.getOrPut(selected) { SheetCell("") }
+                            if (cell != null) {
+                                cell.style = cell.style.copy(numberFormat = id)
+                                revision++
+                            }
+                            dialog = ""
+                        }) { Text(if ((sheet?.cells?.get(selected)?.style?.numberFormat ?: 0) == id) "✓ $label" else label) }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Close") } })
     }
     if (dialog == "sheet" || dialog == "rename") {
         val wb = workbook
