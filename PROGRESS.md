@@ -1,5 +1,13 @@
 # PRISM — Engineering Progress
 
+## Stopped by user · 1 January 2027 · development/prism-integration-1231
+
+Last source commit `ce553dc` is an unfinished AcroForm checkpoint. Last pre-form checkpoint `08007cd`. The following documentation commit is the handoff. Preserve existing untracked Python caches. No new packages, installs or Phase III work.
+
+Resume only on explicit instruction. Start at `src/pdf_tools.rs` Form::visit, form_fields and fill_forms. Source-byte revision, inherited flags, reference validation and widget appearance changes passed cargo check only before stop. In `ui/pdf_pro.h` pdf_pro_forms_ready and pdf_pro_save_form, wire radio options and multiline controls, avoid defaulting unset choices and submit only changed fields. Existing GTK submits unchanged values and may cause rejection. Review password handling and signed/XFA refusals. Include private pdf-fill and pdf-bookmarks-set inputs in `ui/main.c` free_job_arguments cleanup. Then check actual saved appearances, invalid references, read-only fields and stale revisions. No form acceptance credit.
+
+Since 241dd70, Pocket gained ODT/ODS content import and export plus ODP text extraction. Focused desktop/JVM content interchange passed before stop. Complex layouts and physical Android remain unverified. GTK file properties now calculate sizes and hashes asynchronously with cancellation and incomplete totals. No measured speedup. See COMPLETION.md for subsystem metrics. Real WAN paths, physical device behavior and certificate/redaction evidence remain outstanding. No external routing or signing environment was qualified.
+
 ## Functional integration through 241dd70 · 1 January 2027
 
 - Sheets preserves Unicode and quoted formula literals across ODS and XLSX. GTK Sheets draws linked pie, doughnut and horizontal bar plots. Pocket supports cell jumps and numeric, percent and date formats. XLSX caches preserve full numeric values and boolean types. Pocket rejects shared or array formulas it cannot edit. DOCX preserves combined bold, italic, underline and strike. GTK supports paragraph-wide changes across selections.

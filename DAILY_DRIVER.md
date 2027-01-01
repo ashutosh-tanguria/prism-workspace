@@ -1,5 +1,9 @@
 # PRISM daily driver · 31 December 2026
 
+## Stopped · 1 January 2027 · source `ce553dc`
+
+Installed versions unchanged. Pocket ODT/ODS content copies passed focused JVM interchange checks. Keep originals for layout and embedded content. ODP support here covers text extraction. Desktop file properties can report partial totals. Treat desktop PDF filling as experimental pending GTK integration and saved-copy checks. No new device, WAN, security or performance qualification. Resume details are in PROGRESS.md.
+
 ## Development source · 1 January 2027
 
 Desktop PDF Studio can write a flattened searchable copy using installed Tesseract models. Keep the original for forms, links, signatures and local ink. Check recognition before relying on search. In the outline editor prefix nested entries with >, for example `>2: Methods`. Pocket supports blank-page insertion and ordered extraction such as `3-1,2`. Studio picture masks are editable in PRISM projects and baked into Office image copies. These development changes have no new installed-device or daily-driver acceptance evidence.

@@ -1,5 +1,11 @@
 # Zenith acceptance ledger
 
+### Stop snapshot · 1 January 2027 · source `ce553dc`
+
+Phase I implemented 27/280 (9.64%), verified 8/280 (2.86%). Phase II proxy implemented and verified 1/63 (1.59%). Weighted roadmap implementation 9.87%, verification 3.51%. The subsystem table below remains current. Partial rows receive no completion credit. Pocket ODF content interchange and asynchronous file properties remain partial. AcroForm backend changes are unfinished and have only a Rust compile check.
+
+Remaining functional work includes Office fidelity and authoring, PDF forms and security, creative editing, canvas recovery, bulk file operations, mobile scanning and providers, real WAN and background sync, shared persistence and recovery. Appearance, accessibility, interruptible motion, reader gestures and performance measurements remain open. Phase III has not started for this checkpoint.
+
 ### Development metrics · 1 January 2027
 
 Run `python3 scripts/coverage.py` for the current totals. Add `--refresh` to regenerate the subsystem table from the individual rows. Phase I uses A–J, M, N, O and Q. Phase II uses K, L and P as a proxy for craftsmanship. Mixed requirements retain their original sections. R contributes to the full weighted roadmap only. The later dated and stopped entries below are historical.
