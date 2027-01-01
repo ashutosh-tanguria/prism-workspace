@@ -7,7 +7,7 @@ Use a separate branch and small Conventional Commits. Include a reproducible exa
 Use modern stable Rust with edition 2024, Bash, GCC, xxd, pkg-config and the development libraries below. Package names are for Ubuntu. Install dependencies only on a machine you manage.
 
 ```sh
-sudo apt install build-essential pkg-config xxd libgtk-4-dev libgtksourceview-5-dev libarchive-dev libjson-c-dev libsqlite3-dev libssl-dev qpdf poppler-utils python3-pil python3-gi gir1.2-rsvg-2.0 desktop-file-utils
+sudo apt install build-essential pkg-config xxd libpoppler-glib-dev libgtk-4-dev libgtksourceview-5-dev libarchive-dev libjson-c-dev libsqlite3-dev libssl-dev qpdf poppler-utils python3-pil python3-gi gir1.2-rsvg-2.0 desktop-file-utils
 cargo build --locked
 cargo run --locked -- path/to/file.pdf
 cargo fmt --check
@@ -37,12 +37,12 @@ The sole source is [prism-premium.svg](assets/prism-premium.svg). Run scripts/ic
 
 ## Pocket
 
-Use JDK 17, Android SDK 35, build tools 35.0.0, Gradle 8.12 and ANDROID_HOME. Run bash scripts/android for a debug APK. It fetches and checks the ZXing JAR when absent. For an optimized local evaluation, run (cd apps/android && gradle assembleRelease) then bash scripts/sign-test. This last script uses or creates a private evaluation key in .dev/signing. Keep those files local. Never use that identity for distribution. Run scripts/package again to include the evaluation APK in local checksums. Build success does not validate device behavior.
+Use JDK 17, Android SDK 35, build tools 35.0.0, Gradle 8.12.1 and ANDROID_HOME. Run bash scripts/android for a debug APK. It fetches and checks the ZXing JAR when absent. For an optimized local evaluation, run (cd apps/android && gradle assembleRelease) then bash scripts/sign-test. This last script uses or creates a private evaluation key in .dev/signing. Keep those files local. Never use that identity for distribution. Build success does not validate device behavior.
 
 ### Velocity math regression
 Run `bash tests/velocity` for independent C reader geometry tests and, when kotlinc and a JDK are available, standalone Kotlin transform tests. These do not replace the existing native integration and physical-device checks. The Android Gradle project defaults to the pinned Maven Central ZXing coordinate `com.google.zxing:core:3.5.3`; `scripts/android` can explicitly pass its checksummed local JAR through `-PprismZxingJar`. Never commit local SDKs or signing material.
 
 ## Refinement checkpoint
-Run `bash tests/refinement` for the standalone motion, scheduler, geometry and Kotlin gesture checks. These are not substitutes for `cargo build --locked` and the native regression suites. Android clean-source CI uses the pinned Maven ZXing dependency and Gradle 8.12.1. Review `docs/REFINEMENT_REPORT.md` before integrating the source archive. The project remains GPL-3.0-or-later.
+Run `bash tests/refinement` for the standalone motion, scheduler, geometry and Kotlin gesture checks. These are not substitutes for `cargo build --locked` and the native regression suites. Android clean-source CI uses the pinned Maven ZXing dependency and Gradle 8.12.1. The project remains GPL-3.0-or-later.
 
 For the optional Office integration check, install python-pptx in your test environment plus LibreOffice Impress, Bubblewrap, coreutils and Poppler. Run `python3 tests/office.py target/debug/prism`. The test creates a temporary two-slide deck. Never attach personal documents to a regression report.

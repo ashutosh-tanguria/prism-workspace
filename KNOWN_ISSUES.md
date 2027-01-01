@@ -4,11 +4,11 @@ For 0.1.1 see [current release limitations](docs/RELEASE-0.1.1.md). Earlier snap
 
 ## Apex update
 
-See [current gates](PROGRESS.md). Earlier build and Office availability notes below are historical. The repaired sandbox previews the reported presentation. Remaining gaps include external Office dependence, renderer fidelity, failure classification for namespace versus engine startup, and unverified native Wayland gestures.
+Earlier build and Office availability notes below are historical. The repaired sandbox previews the reported presentation. Remaining gaps include external Office dependence, renderer fidelity, failure classification for namespace versus engine startup, and unverified native Wayland gestures.
 
 ## Historical issues
 
-Earlier test host lacked Office and FFmpeg; dependency availability must be detected on the target installation. Large text preview capped at 2 MiB. See PROGRESS.md for gate status.
+Earlier test host lacked Office and FFmpeg; dependency availability must be detected on the target installation. Large text preview capped at 2 MiB.
 
 ## Handoff
 - Xvfb produced transient GTK zero-width warnings on Zen changes. Portal/file chooser integration unverified. Peek return and spreadsheet focus fixes need retest. Earlier sheet screenshot showed formulas after focus loss.
