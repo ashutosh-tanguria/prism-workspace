@@ -286,6 +286,25 @@ pub(super) fn png(l: &Value) -> Result<Vec<u8>> {
     if x + y + right + bottom > 0 {
         img = image::imageops::crop_imm(&img, x, y, w - x - right, h - y - bottom).to_image();
     }
+    // The mask uses normalized cropped coordinates, before bitmap orientation.
+    if let Some(mask) = l["mask"].as_f64().filter(|v| *v != 0.) {
+        if !matches!(mask, 1. | 2. | 3.) {
+            return Err("Unknown picture mask".into());
+        }
+        let (w, h) = img.dimensions();
+        for (x, y, pixel) in img.enumerate_pixels_mut() {
+            let dx = ((2. * x as f64 + 1.) / w as f64 - 1.).abs();
+            let dy = ((2. * y as f64 + 1.) / h as f64 - 1.).abs();
+            let inside = match mask as u8 {
+                1 => dx * dx + dy * dy <= 1.,
+                2 => dx + dy <= 1.,
+                _ => (dx - 0.7).max(0.).powi(2) + (dy - 0.7).max(0.).powi(2) <= 0.09,
+            };
+            if !inside {
+                pixel.0 = [0; 4];
+            }
+        }
+    }
     if l["flip"].as_f64() == Some(1.) {
         image::imageops::flip_horizontal_in_place(&mut img)
     }

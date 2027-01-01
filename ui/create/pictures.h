@@ -47,7 +47,25 @@ static void place_bitmap(cairo_t *c, J *l, double x, double y, double w, double 
     int left=pw*integer(l,"leftCrop")/100, top=ph*integer(l,"topCrop")/100;
     int cw=MAX(1,pw-left-pw*integer(l,"rightCrop")/100);
     int ch=MAX(1,ph-top-ph*integer(l,"bottomCrop")/100);
-    cairo_rectangle(c,-w/2,-h/2,w,h);
+    cairo_save(c);
+    cairo_scale(c,w/2,h/2);
+    cairo_new_path(c);
+    switch (integer(l,"mask")) {
+    case 1: cairo_arc(c,0,0,1,0,2*G_PI); break;
+    case 2:
+        cairo_move_to(c,0,-1); cairo_line_to(c,1,0);
+        cairo_line_to(c,0,1); cairo_line_to(c,-1,0); cairo_close_path(c);
+        break;
+    case 3:
+        cairo_arc(c,.7,-.7,.3,-G_PI_2,0);
+        cairo_arc(c,.7,.7,.3,0,G_PI_2);
+        cairo_arc(c,-.7,.7,.3,G_PI_2,G_PI);
+        cairo_arc(c,-.7,-.7,.3,G_PI,3*G_PI_2);
+        cairo_close_path(c);
+        break;
+    default: cairo_rectangle(c,-1,-1,2,2);
+    }
+    cairo_restore(c);
     cairo_clip(c);
     cairo_scale(c,(integer(l,"flip") ? -1. : 1.)*w/cw,h/ch);
     cairo_set_source_surface(c,image,-cw/2.-left,-ch/2.-top);

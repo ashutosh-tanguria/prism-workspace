@@ -202,8 +202,10 @@ static void paint_layer_range(cairo_t *c, J *p, int paper, int selected, size_t 
         if (integer(l, "inline"))
             continue;
         double x = val(l, "x"), y = val(l, "y"), w = val(l, "w"), h = val(l, "h");
-        double rot = field(l, "rotation") ? val(l, "rotation") : 0.0;
-        double alpha = field(l, "opacity") ? CLAMP(val(l, "opacity"), 0.05, 1.0) : 1.0;
+        // Bitmap quarter turns and percent opacity are applied by place_bitmap.
+        gboolean bitmap = integer(l,"type") == 4;
+        double rot = val(l, bitmap ? "frameRotation" : "rotation");
+        double alpha = !bitmap && field(l, "opacity") ? CLAMP(val(l, "opacity"), 0.05, 1.0) : 1.0;
         gboolean fh = integer(l, "type") != 5 && integer(l, "flipH");
         gboolean fv = integer(l, "type") != 5 && integer(l, "flipV");
         cairo_save(c);

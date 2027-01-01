@@ -338,6 +338,33 @@ impl TextBox<'_> {
     }
 }
 
+pub(super) fn oriented(xml: String, layer: &Value) -> Result<String> {
+    let bitmap = layer["type"].as_f64() == Some(4.);
+    let angle = layer[if bitmap { "frameRotation" } else { "rotation" }]
+        .as_f64().unwrap_or_default();
+    if !(0.0..=360.).contains(&angle) {
+        return Err("Invalid object rotation".into());
+    }
+    let rot = (angle * 60000.).round() as i64;
+    let h = index(layer, "flipH", 1)?;
+    let v = index(layer, "flipV", 1)?;
+    let mut out = xml;
+    if rot != 0 || h != 0 || v != 0 {
+        if !out.contains("<a:xfrm>") {
+            return Err("Transformed tables and charts require PDF or PRISM export".into());
+        }
+        out = out.replacen("<a:xfrm>", &format!(r#"<a:xfrm rot="{rot}" flipH="{h}" flipV="{v}">"#), 1);
+    }
+    if !bitmap && let Some(alpha) = layer["opacity"].as_f64().filter(|a| *a < 1.) {
+        if !out.contains("<a:srgbClr ") || out.contains("<p:graphicFrame>") {
+            return Err("Transparent object requires PDF or PRISM export".into());
+        }
+        let amt = (alpha.clamp(0., 1.) * 100000.).round() as u32;
+        out = out.replace("\"/></a:solidFill>", &format!(r#""><a:alpha val="{amt}"/></a:srgbClr></a:solidFill>"#));
+    }
+    Ok(out)
+}
+
 pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
     let kind = index(l, "type", 6)?;
     let coord = |k: &str, min: f64, max: f64| {
@@ -358,9 +385,6 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
         let group=meta_attr(l)?;
         if kind==5 {
             let route=["straightConnector1","bentConnector2","curvedConnector3"][index(l,"route",2)?];
-            let h=index(l,"flipH",1)?;
-            let v=index(l,"flipV",1)?;
-            let xfrm=xfrm.replacen("<a:xfrm>",&format!(r#"<a:xfrm flipH="{h}" flipV="{v}">"#),1);
             let head=["none","triangle"][index(l,"arrowStart",1)?];
             let tail=["none","triangle"][index(l,"arrow",1)?];
             return Ok(format!(r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{id}" name="Connector {id}"{group}/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>{xfrm}<a:prstGeom prst="{route}"><a:avLst/></a:prstGeom><a:ln w="{width}">{stroke}<a:headEnd type="{head}"/><a:tailEnd type="{tail}"/></a:ln></p:spPr></p:cxnSp>"#));

@@ -99,7 +99,8 @@ static gboolean valid_project(J *root) {
                 (field(l, "flipH") && !ordinal(l, "flipH", 1)) ||
                 (field(l, "flipV") && !ordinal(l, "flipV", 1)) ||
                 (field(l, "rotation") && !numeric(l, "rotation", 0, 360)) ||
-                (field(l, "opacity") && !numeric(l, "opacity", .05, 1)) ||
+                (field(l, "frameRotation") && !numeric(l, "frameRotation", 0, 360)) ||
+                (integer(l,"type") != 4 && field(l, "opacity") && !numeric(l, "opacity", .05, 1)) ||
                 (field(l, "arrow") && !ordinal(l, "arrow", 1)) ||
                 (field(l, "arrowStart") && !ordinal(l, "arrowStart", 1)) ||
                 (field(l, "route") && !ordinal(l, "route", 2)) ||
@@ -114,6 +115,7 @@ static gboolean valid_project(J *root) {
             if (field(l,"group") && !bounded_text(l,"group",512)) return FALSE;
             if (field(l,"locked") && ((integer(root,"kind") != ART && integer(root,"kind") != SLIDES) || !ordinal(l,"locked",1))) return FALSE;
             if (integer(l, "type") == 4) {
+                if (field(l,"mask") && !ordinal(l,"mask",3)) return FALSE;
                 const char *adjust[] = {"brightness","contrast","opacity","gray","leftCrop","rightCrop","topCrop","bottomCrop"};
                 for (int k=0;k<8;k++)
                     if (field(l,adjust[k]) && !numeric(l,adjust[k],k<2 ? -100 : 0,100)) return FALSE;

@@ -121,11 +121,11 @@ fn slide_media(
         }
         let shape = j + 4;
         if l["barChart"].as_f64() == Some(1.) {
-            pictures += &slide_chart::write(w, l, i, j, &mut rels)?;
+            pictures += &slides::oriented(slide_chart::write(w, l, i, j, &mut rels)?, l)?;
             continue;
         }
         if l["type"].as_f64() != Some(4.) {
-            pictures += &slides::object(l, p, shape)?;
+            pictures += &slides::oriented(slides::object(l, p, shape)?, l)?;
             continue;
         }
         let bytes = pictures::png(l)?;
@@ -161,9 +161,9 @@ fn slide_media(
             return Err("Invalid picture size".into());
         }
         let group = slides::meta_attr(l)?;
-        pictures += &format!(
+        pictures += &slides::oriented(format!(
             r#"<p:pic><p:nvPicPr><p:cNvPr id="{shape}" name="Picture {shape}"{group}/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip xmlns:r="{REL}" r:embed="rId{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
-        )
+        ), l)?
     }
     if !rels.is_empty() {
         w.links(&format!("ppt/slides/_rels/slide{i}.xml.rels"), &rels)?

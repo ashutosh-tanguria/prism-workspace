@@ -15,13 +15,16 @@ static void apply_adjustments(W *button, Studio *s) {
         gtk_label_set_text(g_object_get_data(G_OBJECT(button),"error"),"Keep at least 1% of each dimension");
         return;
     }
+    GtkDropDown *mask = g_object_get_data(G_OBJECT(button),"mask");
     remember_state(s);
+    setj(l,"mask",jd(gtk_drop_down_get_selected(mask)));
     for (int i=0; i<G_N_ELEMENTS(v); i++) setj(l,adjust_keys[i],jd(v[i]));
     json_object_set_userdata(l,NULL,NULL);
     studio_save(s);
     dismiss(button);
 }
 static void reset_adjustments(W *button, W *apply) {
+    gtk_drop_down_set_selected(g_object_get_data(G_OBJECT(apply),"mask"),0);
     for (int i=0; i<G_N_ELEMENTS(adjust_keys); i++)
         gtk_spin_button_set_value(g_object_get_data(G_OBJECT(apply),adjust_keys[i]),i==2 ? 100 : 0);
 }
@@ -31,7 +34,7 @@ static void adjust_picture(W *trigger, Studio *s) {
         msg(s->d->s,"Select an unlocked image");
         return;
     }
-    W *body = dialog(s->d->s,"Adjust picture",360,440);
+    W *body = dialog(s->d->s,"Adjust picture",380,540);
     W *actions = box(0,6);
     W *apply = btn(actions,NULL,"Apply",apply_adjustments,s);
     btn(actions,NULL,"Reset",reset_adjustments,apply);
@@ -44,6 +47,12 @@ static void adjust_picture(W *trigger, Studio *s) {
         APP(row,spin);
         g_object_set_data(G_OBJECT(apply),adjust_keys[i],spin);
     }
+    const char *masks[] = {"No mask","Ellipse","Diamond","Rounded corners",NULL};
+    W *mask = gtk_drop_down_new_from_strings(masks);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(mask),integer(l,"mask"));
+    gtk_widget_set_tooltip_text(mask,"Clip the cropped picture without changing the source");
+    g_object_set_data(G_OBJECT(apply),"mask",mask);
+    APP(body,mask);
     W *error = gtk_label_new("");
     APP(body,error);
     g_object_set_data(G_OBJECT(apply),"error",error);

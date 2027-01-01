@@ -115,10 +115,10 @@ static void save_geometry(W *w,Studio *s) {
         }
         GtkSpinButton *rot_spin=g_object_get_data(G_OBJECT(w),"rotation");
         double rot_v=gtk_spin_button_get_value(rot_spin);
-        if (rot_v!=*(double*)g_object_get_data(G_OBJECT(rot_spin),"initial")) setj(l,"rotation",jd(rot_v));
+        if (rot_v!=*(double*)g_object_get_data(G_OBJECT(rot_spin),"initial")) setj(l,integer(l,"type")==4?"frameRotation":"rotation",jd(rot_v));
         GtkSpinButton *op_spin=g_object_get_data(G_OBJECT(w),"opacity");
         double op_v=gtk_spin_button_get_value(op_spin);
-        if (op_v!=*(double*)g_object_get_data(G_OBJECT(op_spin),"initial")) setj(l,"opacity",jd(op_v/100.0));
+        if (op_v!=*(double*)g_object_get_data(G_OBJECT(op_spin),"initial")) setj(l,"opacity",jd(integer(l,"type")==4?op_v:op_v/100.0));
     }
     setj(s->p,"gridStep",jd(v[5]));
     const char *colors[]={"background","ink","fill"};
@@ -176,8 +176,10 @@ static void geometry_dialog(W *w,Studio *s) {
     for(int i=0;i<2;i++) {
         W *xrow=box(0,8); APP(body,xrow);
         APP(xrow,wide(gtk_label_new(xnames[i])));
-        W *spin=gtk_spin_button_new_with_range(i?10:0,i?100:360,i?5:15);
-        double cur=i?(l && field(l,"opacity")?round(val(l,"opacity")*100.0):100.0):(l && field(l,"rotation")?round(val(l,"rotation")):0.0);
+        gboolean bitmap=l && integer(l,"type")==4;
+        W *spin=gtk_spin_button_new_with_range(i && !bitmap?5:0,i?100:360,1);
+        double cur=i ? (l && field(l,"opacity") ? round(val(l,"opacity")*(bitmap?1:100)) : 100)
+                     : (l ? round(val(l,bitmap?"frameRotation":"rotation")) : 0);
         gtk_spin_button_set_value(GTK_SPIN_BUTTON(spin),cur);
         double *init=g_new(double,1); *init=cur;
         g_object_set_data_full(G_OBJECT(spin),"initial",init,g_free);

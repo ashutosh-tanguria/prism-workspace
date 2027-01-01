@@ -143,6 +143,24 @@ impl Templates {
             return None;
         }
         let mut frame = json!({"x":x,"y":y,"w":w,"h":h});
+        if let Some(t) = sp.descendants().find(|n| named(*n, "xfrm")) {
+            for key in ["flipH", "flipV"] {
+                if matches!(t.attribute(key), Some("1" | "true")) {
+                    frame[key] = 1.into();
+                }
+            }
+            if let Some(rot) = t.attribute("rot").and_then(|s| s.parse::<i32>().ok()) {
+                let key = if named(sp, "pic") { "frameRotation" } else { "rotation" };
+                frame[key] = ((rot as f64 / 60000.).rem_euclid(360.)).into();
+            }
+        }
+        if !named(sp, "pic")
+            && let Some(amt) = sp.descendants().find(|n| named(*n, "alpha"))
+                .and_then(|n| n.attribute("val")).and_then(|v| v.parse::<u32>().ok())
+            && (5000..100000).contains(&amt)
+        {
+            frame["opacity"] = (amt as f64 / 100000.).into();
+        }
         if named(sp, "sp") {
             let title = matches!(kind, "title" | "ctrTitle");
             let mut size = if title {
