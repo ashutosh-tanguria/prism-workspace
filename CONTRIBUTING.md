@@ -67,3 +67,9 @@ For the optional Office integration check, install python-pptx in your test envi
 ## Distribution source archive
 
 The attached source tarball includes the locked Cargo dependencies. In the extracted folder, run `cargo build --release --locked --offline` with the native prerequisites above. The source snapshot in `linux-0.1.1-src/` corresponds to the unchanged 0.1.1 Linux executable. To build that snapshot in a disposable copy, rename `src` to `preview-src` and rename `linux-0.1.1-src` to `src` first. Keep the default tree for Windows. GitHub's automatic source downloads require Cargo registry access on the first build.
+
+## Pull request checks
+
+Opening, reopening or updating a mergeable pull request triggers Linux native tests, an Android debug build, the Windows x64 viewer smoke test and package checks on Fedora and Arch. The packaging jobs exercise the released Linux payload with the proposed recipes. Pull requests run with read-only repository access and do not publish builds. New pushes cancel superseded checks.
+
+Resolve conflicts with main before expecting a merge result. GitHub may hold workflows from new contributors for approval. Keep secrets out of build logs. Maintainers review the results and merge manually. Releases require a separate maintainer action.

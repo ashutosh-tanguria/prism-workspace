@@ -1,8 +1,12 @@
 name: Linux package checks
 on:
+  pull_request:
   workflow_dispatch:
   push:
     paths: ['packaging/arch/**', 'packaging/fedora/**', 'scripts/check-linux-package', '.github/workflows/packages.yml']
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -15,6 +19,8 @@ jobs:
         distro: ['fedora:43', 'archlinux:base']
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Fetch pinned payload
         run: |
           mkdir out
@@ -40,6 +46,7 @@ jobs:
             bash -x scripts/check-linux-package
           '
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: linux-${{ strategy.job-index }}
           path: out/

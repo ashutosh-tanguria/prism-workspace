@@ -26,7 +26,7 @@ Read a PDF, pull out the pages you need and keep your notes and linked files tog
 |---|---|
 | Ubuntu 26.04 amd64 | Primary test platform, DEB |
 | Fedora 43 x86_64 | Experimental RPM, container smoke test |
-| Arch Linux x86_64 | Experimental PKGBUILD |
+| Arch Linux x86_64 | Experimental package and PKGBUILD, container smoke test |
 | Windows x64 | [Portable developer preview](packaging/windows/README.md) with a read-only viewer, session files and image-to-PDF export |
 | Android | Local evaluation only, [distribution checklist](docs/ANDROID.md) |
 | Debian and other Linux versions | Source builds only, compatibility unverified |

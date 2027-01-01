@@ -1,5 +1,8 @@
 name: Native checks
 on: [push, pull_request]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -8,6 +11,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: |
           sudo apt-get update
           sudo apt-get install -y build-essential xxd pkg-config libpoppler-glib-dev libgtk-4-dev libgtksourceview-5-dev libarchive-dev libjson-c-dev libsqlite3-dev libssl-dev qpdf poppler-utils python3-venv python3-pil python3-gi gir1.2-rsvg-2.0 desktop-file-utils
