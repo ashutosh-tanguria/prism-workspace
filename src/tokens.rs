@@ -225,7 +225,11 @@ mod tests {
             let body = contrast_ratio(t.on_surface, t.surface);
             let accent = contrast_ratio(t.accent, t.background);
             assert!(body >= 4.5, "{} body contrast {body:.2} < 4.5", t.name);
-            assert!(accent >= 4.5, "{} accent contrast {accent:.2} < 4.5", t.name);
+            assert!(
+                accent >= 4.5,
+                "{} accent contrast {accent:.2} < 4.5",
+                t.name
+            );
         }
     }
 
@@ -234,7 +238,10 @@ mod tests {
         let mut pill = ElasticPill::new(0);
         pill.select(3, false);
         let (l, r) = pill.step(0.016);
-        assert!(r - l > 1.0, "right edge should stretch ahead when moving right");
+        assert!(
+            r - l > 1.0,
+            "right edge should stretch ahead when moving right"
+        );
         for _ in 0..200 {
             pill.step(0.016);
         }

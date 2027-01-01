@@ -123,8 +123,8 @@ fn related<'a>(links: &'a Links, kind: &str) -> Option<&'a str> {
 fn page(body: &str) -> Value {
     json!({"body":body,"notes":"","paper":0,"font":0,"layers":[],"cells":{}})
 }
-pub(crate) mod grid;
 mod chart;
+pub(crate) mod grid;
 mod sheet_styles;
 pub fn import(input: &Path, output: &Path) -> Result<()> {
     let file = File::open(input)?;
@@ -294,9 +294,9 @@ pub fn import(input: &Path, output: &Path) -> Result<()> {
 }
 mod legacy_ppt;
 mod pictures;
+mod slide_chart;
 mod slide_layout;
 mod slide_table;
-mod slide_chart;
 mod slides;
 mod table;
 mod word;

@@ -271,7 +271,13 @@ fn read_sector(data: &[u8], sector: usize, id: i32) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn read_chain(data: &[u8], sector: usize, table: &[i32], start: i32, limit: usize) -> Result<Vec<u8>> {
+fn read_chain(
+    data: &[u8],
+    sector: usize,
+    table: &[i32],
+    start: i32,
+    limit: usize,
+) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let mut id = start;
@@ -314,7 +320,11 @@ fn slide_texts(bytes: &[u8]) -> Result<Vec<String>> {
         }
         let mut clean = String::new();
         for ch in text.chars() {
-            let ch = if ch == '\r' || ch == '\u{000B}' { '\n' } else { ch };
+            let ch = if ch == '\r' || ch == '\u{000B}' {
+                '\n'
+            } else {
+                ch
+            };
             if ch == '\n' || ch == '\t' || ch >= ' ' {
                 clean.push(ch);
             }
@@ -389,7 +399,10 @@ fn slide_texts(bytes: &[u8]) -> Result<Vec<String>> {
         Ok(())
     }
     walk(bytes, 0, bytes.len(), 0, false, &mut slides, &mut total)?;
-    let mut texts: Vec<String> = slides.into_iter().filter(|s| !s.trim().is_empty()).collect();
+    let mut texts: Vec<String> = slides
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .collect();
     if texts.is_empty() {
         texts.push(String::new());
     }

@@ -121,9 +121,7 @@ impl Templates {
         Ok(())
     }
     pub(super) fn background(&self, rels: &Links) -> Option<String> {
-        self.backgrounds
-            .get(related(rels, "slideLayout")?)
-            .cloned()
+        self.backgrounds.get(related(rels, "slideLayout")?).cloned()
     }
     pub(super) fn frame(&self, rels: &Links, sp: Node, sx: f64, sy: f64) -> Option<Value> {
         let placeholder = ph(sp);
@@ -150,13 +148,20 @@ impl Templates {
                 }
             }
             if let Some(rot) = t.attribute("rot").and_then(|s| s.parse::<i32>().ok()) {
-                let key = if named(sp, "pic") { "frameRotation" } else { "rotation" };
+                let key = if named(sp, "pic") {
+                    "frameRotation"
+                } else {
+                    "rotation"
+                };
                 frame[key] = ((rot as f64 / 60000.).rem_euclid(360.)).into();
             }
         }
         if !named(sp, "pic")
-            && let Some(amt) = sp.descendants().find(|n| named(*n, "alpha"))
-                .and_then(|n| n.attribute("val")).and_then(|v| v.parse::<u32>().ok())
+            && let Some(amt) = sp
+                .descendants()
+                .find(|n| named(*n, "alpha"))
+                .and_then(|n| n.attribute("val"))
+                .and_then(|v| v.parse::<u32>().ok())
             && (5000..100000).contains(&amt)
         {
             frame["opacity"] = (amt as f64 / 100000.).into();

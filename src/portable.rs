@@ -47,8 +47,13 @@ fn run() -> Result<()> {
         if dest.try_exists()? {
             return Err("Destination exists".into());
         }
-        let parent = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let stage = tempfile::Builder::new().prefix("prism-space-").tempdir_in(parent)?;
+        let parent = dest
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let stage = tempfile::Builder::new()
+            .prefix("prism-space-")
+            .tempdir_in(parent)?;
         let out = stage.path().join("space");
         space_bundle::unpack(source, &out, dest)?;
         std::fs::rename(out, dest)?;

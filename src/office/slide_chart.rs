@@ -1,5 +1,5 @@
 use super::*;
-use write::{NS, REL, PackageWriter, escape, link};
+use write::{NS, PackageWriter, REL, escape, link};
 
 fn number(text: &str) -> Result<f64> {
     text.trim()
@@ -66,7 +66,11 @@ pub(super) fn read(
     } else {
         return Ok(false);
     };
-    let series: Vec<_> = node.children().filter(|n| named(*n, "ser")).take(6).collect();
+    let series: Vec<_> = node
+        .children()
+        .filter(|n| named(*n, "ser"))
+        .take(6)
+        .collect();
     if series.is_empty() {
         return Ok(false);
     }
@@ -156,7 +160,11 @@ pub(super) fn write(
         }
     }
     let mut series_xml = String::new();
-    let max_series = if chart_kind == 3 { 1 } else { series_cols.len() };
+    let max_series = if chart_kind == 3 {
+        1
+    } else {
+        series_cols.len()
+    };
     for (s, vals) in series_cols.iter().take(max_series).enumerate() {
         let mut pts = String::new();
         for (i, v) in vals.iter().enumerate() {

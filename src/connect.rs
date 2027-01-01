@@ -145,7 +145,9 @@ fn transfer(mut s: impl Read + Write, send: bool, path: &Path) -> Result<()> {
                 let mut chunk = [0u8; 65536];
                 loop {
                     let n = ef.read(&mut chunk)?;
-                    if n == 0 { break; }
+                    if n == 0 {
+                        break;
+                    }
                     h.update(&chunk[..n]);
                 }
                 Ok(h.finish())
@@ -197,8 +199,12 @@ fn transfer(mut s: impl Read + Write, send: bool, path: &Path) -> Result<()> {
 fn record_direct(direction: &str, name: &str, size: u64, sha: &str) {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")));
-    let Some(dir) = base.map(|b| b.join("prism")) else { return };
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
+        });
+    let Some(dir) = base.map(|b| b.join("prism")) else {
+        return;
+    };
     let _ = fs::create_dir_all(&dir);
     let journal = dir.join("connect-history.jsonl");
     let ts = std::time::SystemTime::now()
@@ -219,7 +225,13 @@ fn record_direct(direction: &str, name: &str, size: u64, sha: &str) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        if let Ok(mut f) = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&journal) {
+        if let Ok(mut f) = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&journal)
+        {
             let _ = f.write_all((lines.join("\n") + "\n").as_bytes());
         }
     }
@@ -229,26 +241,44 @@ fn record_direct(direction: &str, name: &str, size: u64, sha: &str) {
     }
 }
 fn internet_endpoint(addr: SocketAddr) -> bool {
-    let IpAddr::V4(ip) = addr.ip() else { return false };
-    let [a,b,c,_]=ip.octets();
-    addr.port() >= 1024 && !local(addr.ip()) && !ip.is_link_local() && !ip.is_documentation()
-        && a!=0 && a<224 && !(a==198 && matches!(b,18|19)) && !(a==192 && b==0 && c==0)
+    let IpAddr::V4(ip) = addr.ip() else {
+        return false;
+    };
+    let [a, b, c, _] = ip.octets();
+    addr.port() >= 1024
+        && !local(addr.ip())
+        && !ip.is_link_local()
+        && !ip.is_documentation()
+        && a != 0
+        && a < 224
+        && !(a == 198 && matches!(b, 18 | 19))
+        && !(a == 192 && b == 0 && c == 0)
 }
 
 pub fn start(a: &[String]) -> Result<()> {
-    let wan = matches!(a.first().map(String::as_str),Some("host2w"|"join2w"));
-    let advertised=if a.first().is_some_and(|v|v=="host2w") {
-        let endpoint=a.get(5).ok_or("Expected public endpoint")?.parse::<SocketAddr>()?;
-        if !internet_endpoint(endpoint) { return Err("Use a public IPv4 address and port 1024–65535".into()); }
+    let wan = matches!(a.first().map(String::as_str), Some("host2w" | "join2w"));
+    let advertised = if a.first().is_some_and(|v| v == "host2w") {
+        let endpoint = a
+            .get(5)
+            .ok_or("Expected public endpoint")?
+            .parse::<SocketAddr>()?;
+        if !internet_endpoint(endpoint) {
+            return Err("Use a public IPv4 address and port 1024–65535".into());
+        }
         Some(endpoint)
-    } else { None };
-    let transport=DirectTls{wan,advertised};
+    } else {
+        None
+    };
+    let transport = DirectTls { wan, advertised };
     let role = match a.first().map(String::as_str) {
         Some("host" | "host2") if matches!(a.len(), 4 | 5) => Role::Host {
             bind: a[3].parse()?,
             qr: a.get(4).map(Path::new),
         },
-        Some("host2w") if a.len()==6 => Role::Host {bind:a[3].parse()?,qr:Some(Path::new(&a[4]))},
+        Some("host2w") if a.len() == 6 => Role::Host {
+            bind: a[3].parse()?,
+            qr: Some(Path::new(&a[4])),
+        },
         Some("join" | "join2" | "join2w") if a.len() == 3 => Role::Join,
         _ => return Err("Invalid Connect role or arguments".into()),
     };
@@ -269,7 +299,10 @@ fn run(provider: &impl Transport, role: Role<'_>, direction: Direction, path: &P
     transfer(channel, direction == Direction::Send, path)
 }
 
-struct DirectTls { wan: bool, advertised: Option<SocketAddr> }
+struct DirectTls {
+    wan: bool,
+    advertised: Option<SocketAddr>,
+}
 impl Transport for DirectTls {
     type Channel = SslStream<TcpStream>;
     fn approve(
@@ -278,7 +311,9 @@ impl Transport for DirectTls {
         role: Role<'_>,
         direction: Direction,
     ) -> Result<Self::Channel> {
-        let version = if self.wan { "PR2W" } else if protocol == Protocol::ResumableV2 {
+        let version = if self.wan {
+            "PR2W"
+        } else if protocol == Protocol::ResumableV2 {
             "PR2"
         } else {
             "PR1"
@@ -290,7 +325,7 @@ impl Transport for DirectTls {
             if !local(bind) {
                 return Err("Choose a private IPv4 address".into());
             }
-            let l = TcpListener::bind((bind, self.advertised.map_or(0,|ep|ep.port())))?;
+            let l = TcpListener::bind((bind, self.advertised.map_or(0, |ep| ep.port())))?;
             let mut random = [0u8; 24];
             rand_bytes(&mut random)?;
             let token = hex(&random);

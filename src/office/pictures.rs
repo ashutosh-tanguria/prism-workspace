@@ -29,15 +29,9 @@ pub(super) fn read(
     let mut layers = vec![];
     let mut excluded = HashSet::new();
     let mut frames = HashMap::new();
-    for pic in slide
-        .descendants()
-        .filter(|n| {
-            named(*n, "pic")
-                || named(*n, "sp")
-                || named(*n, "cxnSp")
-                || named(*n, "graphicFrame")
-        })
-    {
+    for pic in slide.descendants().filter(|n| {
+        named(*n, "pic") || named(*n, "sp") || named(*n, "cxnSp") || named(*n, "graphicFrame")
+    }) {
         let Some(mut layer) = templates.frame(rels, pic, sx, sy) else {
             continue;
         };
@@ -49,7 +43,10 @@ pub(super) fn read(
             layer["equation"] = 1.into();
         }
         if named(pic, "graphicFrame") {
-            if layers.len() < 64 && (slide_table::read(pic, &mut layer)? || slide_chart::read(pkg,rels,pic,&mut layer)?) {
+            if layers.len() < 64
+                && (slide_table::read(pic, &mut layer)?
+                    || slide_chart::read(pkg, rels, pic, &mut layer)?)
+            {
                 layers.push(layer);
                 excluded.insert(pic.id());
             }

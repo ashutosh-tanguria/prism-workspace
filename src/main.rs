@@ -1,13 +1,13 @@
-mod ocr;
 mod bundle;
-mod space_bundle;
-mod resume;
 mod connect;
+mod ocr;
 mod pdf_crop;
 mod pdf_tools;
 #[cfg(target_os = "linux")]
 #[path = "platform/linux.rs"]
 mod platform;
+mod resume;
+mod space_bundle;
 use platform::{limit, publish};
 use std::{
     env,
@@ -80,7 +80,11 @@ fn worker(a: &[String]) -> Result<()> {
         "result.pdf"
     });
     if op == "pdf-create" {
-        pdf_tools::create_pdf(&staged, a.get(2).map(String::as_str).unwrap_or("1|A4"), a.get(3).map(String::as_str).unwrap_or(""))?;
+        pdf_tools::create_pdf(
+            &staged,
+            a.get(2).map(String::as_str).unwrap_or("1|A4"),
+            a.get(3).map(String::as_str).unwrap_or(""),
+        )?;
         return publish(&staged, dest);
     }
     let file = fs::canonicalize(&a[2])?;
@@ -126,52 +130,109 @@ fn worker(a: &[String]) -> Result<()> {
     let writer = || File::create(&staged);
     let arg = a.get(3).map(String::as_str).unwrap_or("1");
     match op {
-        "images-pdf" if a[2..].iter().all(|input| {
-            Path::new(input).extension().and_then(|ext|ext.to_str()).is_some_and(|ext|
-                matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))
-        }) => prism::convert::staged(op,&a[2..],&staged)?,
+        "images-pdf"
+            if a[2..].iter().all(|input| {
+                Path::new(input)
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg")
+                    })
+            }) =>
+        {
+            prism::convert::staged(op, &a[2..], &staged)?
+        }
         "format-json" | "csv-json" | "json-csv" | "office-import" | "office-export"
-        | "office-archive" | "office-original" | "odf-export" | "csv-sheet" => prism::convert::staged(op,&[&file],&staged)?,
-        "space-pack" => space_bundle::pack(&file,&staged)?,
-        "space-unpack" => space_bundle::unpack(&file,&staged,dest)?,
+        | "office-archive" | "office-original" | "odf-export" | "csv-sheet" => {
+            prism::convert::staged(op, &[&file], &staged)?
+        }
+        "space-pack" => space_bundle::pack(&file, &staged)?,
+        "space-unpack" => space_bundle::unpack(&file, &staged, dest)?,
         "bundle" => bundle::pack(&a[2..], &staged)?,
         "space-video" => {
             run(Command::new("ffmpeg").args([
-                "-nostdin", "-v", "error", "-i", src, "-frames:v", "1", "-vf",
-                "scale=320:-2:force_original_aspect_ratio=decrease", "-f", "image2", "-c:v", "png",
-                "-y", out,
+                "-nostdin",
+                "-v",
+                "error",
+                "-i",
+                src,
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=320:-2:force_original_aspect_ratio=decrease",
+                "-f",
+                "image2",
+                "-c:v",
+                "png",
+                "-y",
+                out,
             ]))?;
         }
         "redact-preview" => {
             let page = arg.parse::<u32>()?.to_string();
-            if native(&["pdf-native".into(), out.into(), src.into(), page, "1600".into()], false) != 0 {
+            if native(
+                &[
+                    "pdf-native".into(),
+                    out.into(),
+                    src.into(),
+                    page,
+                    "1600".into(),
+                ],
+                false,
+            ) != 0
+            {
                 return Err("Cannot render the redaction preview".into());
             }
         }
         "redact-pixels" => {
             let regions = a.get(4).ok_or("Select at least one region")?;
-            if native(&[op.into(), out.into(), src.into(), arg.into(), regions.clone()], false) != 0 {
+            if native(
+                &[
+                    op.into(),
+                    out.into(),
+                    src.into(),
+                    arg.into(),
+                    regions.clone(),
+                ],
+                false,
+            ) != 0
+            {
                 return Err("Redaction failed or page changed. Reopen the preview.".into());
             }
         }
-        "pdf-sign" => pdf_tools::sign(src, &staged, a.get(3).ok_or("Choose a signing certificate")?)?,
-        "pdf-verify" | "pdf-certificates" => pdf_tools::report(src, &staged, op == "pdf-certificates")?,
+        "pdf-sign" => pdf_tools::sign(
+            src,
+            &staged,
+            a.get(3).ok_or("Choose a signing certificate")?,
+        )?,
+        "pdf-verify" | "pdf-certificates" => {
+            pdf_tools::report(src, &staged, op == "pdf-certificates")?
+        }
         "annotated-pdf" => {
             let original = a.get(3).map_or(a[2].as_str(), String::as_str);
             if native(&[op.into(), out.into(), src.into(), original.into()], false) != 0 {
                 return Err("Could not render annotated PDF".into());
             }
         }
-        "pdf-links" => pdf_crop::page_links(src,&staged,arg,None)?,
-        "pdf-link-edit" => pdf_crop::page_links(src,&staged,arg,Some(a.get(4).ok_or("Missing target")?))?,
+        "pdf-links" => pdf_crop::page_links(src, &staged, arg, None)?,
+        "pdf-link-edit" => {
+            pdf_crop::page_links(src, &staged, arg, Some(a.get(4).ok_or("Missing target")?))?
+        }
         "pdf-link" => pdf_crop::link(src, &staged, arg, a.get(4).ok_or("Missing target")?)?,
         "pdf-forms" => pdf_tools::list_forms(src, &staged)?,
         "pdf-fill" => return Err("Form filling is disabled in this release".into()),
         "pdf-info" => pdf_tools::read_metadata(src, &staged)?,
-        "pdf-resize" | "pdf-canvas" => pdf_tools::resize_pages(src, &staged, arg, op == "pdf-resize")?,
+        "pdf-resize" | "pdf-canvas" => {
+            pdf_tools::resize_pages(src, &staged, arg, op == "pdf-resize")?
+        }
         "pdf-bookmarks-get" => pdf_tools::read_bookmarks(src, &staged)?,
         "pdf-bookmarks-set" => pdf_tools::write_bookmarks(src, &staged, arg)?,
-        "pdf-insert" => pdf_tools::insert_pages(src, &staged, arg, a.get(4).map(String::as_str).unwrap_or("end"))?,
+        "pdf-insert" => pdf_tools::insert_pages(
+            src,
+            &staged,
+            arg,
+            a.get(4).map(String::as_str).unwrap_or("end"),
+        )?,
         "engine-diagnostics" => {
             let has = |cmd: &str| {
                 Command::new("which")
@@ -194,25 +255,66 @@ fn worker(a: &[String]) -> Result<()> {
                 std::env::consts::OS,
                 std::env::consts::ARCH,
                 if has("qpdf") { "available" } else { "missing" },
-                if has("pdftotext") { "available" } else { "missing" },
-                if has("pdfsig") { "available" } else { "missing" },
-                if has("ffmpeg") { "available" } else { "missing" },
-                if office_ok { "available" } else { "unavailable" },
+                if has("pdftotext") {
+                    "available"
+                } else {
+                    "missing"
+                },
+                if has("pdfsig") {
+                    "available"
+                } else {
+                    "missing"
+                },
+                if has("ffmpeg") {
+                    "available"
+                } else {
+                    "missing"
+                },
+                if office_ok {
+                    "available"
+                } else {
+                    "unavailable"
+                },
             );
             fs::write(&staged, report)?;
         }
         "crop" => pdf_crop::export(src, &staged, arg)?,
         "stamp-text" => {
             let av = |i: usize| a.get(i).map(String::as_str).ok_or("Missing argument");
-            pdf_tools::stamp_text(src, &staged, av(3)?, av(4)?, av(5)?, av(6)?, av(7)?, av(8)?, av(9)?, av(10)?)?
+            pdf_tools::stamp_text(
+                src,
+                &staged,
+                av(3)?,
+                av(4)?,
+                av(5)?,
+                av(6)?,
+                av(7)?,
+                av(8)?,
+                av(9)?,
+                av(10)?,
+            )?
         }
         "stamp-image" => {
             let av = |i: usize| a.get(i).map(String::as_str).ok_or("Missing argument");
-            pdf_tools::stamp_image(src, &staged, av(3)?, av(4)?, av(5)?, av(6)?, av(7)?, av(8)?, av(9)?)?
+            pdf_tools::stamp_image(
+                src,
+                &staged,
+                av(3)?,
+                av(4)?,
+                av(5)?,
+                av(6)?,
+                av(7)?,
+                av(8)?,
+                av(9)?,
+            )?
         }
         "background" => pdf_tools::background(src, &staged, arg, a.get(4).map(String::as_str))?,
         "watermark" => pdf_tools::watermark(src, &staged, arg, a.get(4).map(String::as_str))?,
-        "page-numbers" => pdf_tools::page_numbers(src, &staged, a.get(3).map(String::as_str).unwrap_or("bottom-center:1:"))?,
+        "page-numbers" => pdf_tools::page_numbers(
+            src,
+            &staged,
+            a.get(3).map(String::as_str).unwrap_or("bottom-center:1:"),
+        )?,
         "metadata" => pdf_tools::set_metadata(src, &staged, arg)?,
         "encrypt" => pdf_tools::encrypt(src, &staged, arg)?,
         "decrypt" => pdf_tools::unlock(src, &staged, arg)?,
@@ -441,7 +543,12 @@ fn worker(a: &[String]) -> Result<()> {
             }
         }
         "text" => run(Command::new("pdftotext").args([src, out]))?,
-        "ocr" | "searchable-pdf" => ocr::recognize(&file, &staged, op == "searchable-pdf", a.get(3).map_or("eng", String::as_str))?,
+        "ocr" | "searchable-pdf" => ocr::recognize(
+            &file,
+            &staged,
+            op == "searchable-pdf",
+            a.get(3).map_or("eng", String::as_str),
+        )?,
         "mp3" | "wav" => run(Command::new("ffmpeg").args([
             "-nostdin",
             "-v",

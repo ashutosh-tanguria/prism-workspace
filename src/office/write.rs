@@ -71,7 +71,11 @@ fn sheet(p: &Value, names: &HashSet<String>) -> Result<String> {
             r#"<sheetViews><sheetView workbookViewId="0"><pane xSplit="{x}" ySplit="{y}" topLeftCell="{cell}" activePane="{active}" state="frozen"/><selection pane="{active}" activeCell="{cell}" sqref="{cell}"/></sheetView></sheetViews>"#
         );
     }
-    let drawing = if p.get("chart").is_some() { r#"<drawing r:id="rId1"/>"# } else { "" };
+    let drawing = if p.get("chart").is_some() {
+        r#"<drawing r:id="rId1"/>"#
+    } else {
+        ""
+    };
     Ok(format!(
         r#"<worksheet xmlns:r="{REL}" xmlns="{NS}/spreadsheetml/2006/main">{views}<sheetData>{rows}</sheetData>{drawing}</worksheet>"#
     ))
@@ -161,9 +165,12 @@ fn slide_media(
             return Err("Invalid picture size".into());
         }
         let group = slides::meta_attr(l)?;
-        pictures += &slides::oriented(format!(
-            r#"<p:pic><p:nvPicPr><p:cNvPr id="{shape}" name="Picture {shape}"{group}/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip xmlns:r="{REL}" r:embed="rId{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
-        ), l)?
+        pictures += &slides::oriented(
+            format!(
+                r#"<p:pic><p:nvPicPr><p:cNvPr id="{shape}" name="Picture {shape}"{group}/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip xmlns:r="{REL}" r:embed="rId{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
+            ),
+            l,
+        )?
     }
     if !rels.is_empty() {
         w.links(&format!("ppt/slides/_rels/slide{i}.xml.rels"), &rels)?
@@ -222,19 +229,36 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                 if !comment.is_empty() || !url.is_empty() {
                     body += r#"<w:p><w:pPr><w:pStyle w:val="PrismReview"/></w:pPr>"#;
                     if !url.is_empty() {
-                        let host = url.strip_prefix("https://").and_then(|s| s.split(['/','?','#']).next()).unwrap_or("");
-                        if url.len()>2048 || host.is_empty() || host.contains('@') || url.contains('\\') || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                        let host = url
+                            .strip_prefix("https://")
+                            .and_then(|s| s.split(['/', '?', '#']).next())
+                            .unwrap_or("");
+                        if url.len() > 2048
+                            || host.is_empty()
+                            || host.contains('@')
+                            || url.contains('\\')
+                            || url.chars().any(|c| c.is_whitespace() || c.is_control())
+                        {
                             return Err("Enter a valid HTTPS page source".into());
                         }
                         let safe = escape(url)?;
-                        links += &format!(r#"<Relationship Id="source{i}" Type="{REL}/hyperlink" Target="{safe}" TargetMode="External"/>"#);
-                        body += &format!(r#"<w:hyperlink r:id="source{i}"><w:r><w:rPr><w:color w:val="245AAF"/><w:u w:val="single"/></w:rPr><w:t>{safe}</w:t></w:r></w:hyperlink>"#);
+                        links += &format!(
+                            r#"<Relationship Id="source{i}" Type="{REL}/hyperlink" Target="{safe}" TargetMode="External"/>"#
+                        );
+                        body += &format!(
+                            r#"<w:hyperlink r:id="source{i}"><w:r><w:rPr><w:color w:val="245AAF"/><w:u w:val="single"/></w:rPr><w:t>{safe}</w:t></w:r></w:hyperlink>"#
+                        );
                     }
                     if !comment.is_empty() {
-                        if comment.len()>16384 { return Err("Comment too long".into()); }
+                        if comment.len() > 16384 {
+                            return Err("Comment too long".into());
+                        }
                         comments += &format!(r#"<w:comment w:id="{i}" w:author="PRISM">"#);
                         for line in comment.split('\n') {
-                            comments += &format!(r#"<w:p><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,escape(line)?);
+                            comments += &format!(
+                                r#"<w:p><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+                                escape(line)?
+                            );
                         }
                         comments += "</w:comment>";
                         body += &format!(r#"<w:r><w:commentReference w:id="{i}"/></w:r>"#);
@@ -284,7 +308,7 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
                 {
                     return Err("Use unique valid sheet titles up to 31 characters".into());
                 }
-                chart::write(&mut w,i,&name,p)?;
+                chart::write(&mut w, i, &name, p)?;
                 let path = format!("worksheets/sheet{i}.xml");
                 links += &link(i, "worksheet", &path);
                 body += &format!(
@@ -347,7 +371,9 @@ pub fn export(input: &Path, output: &Path) -> Result<()> {
     };
     if kind == 0 {
         if !comments.is_empty() {
-            links += &format!(r#"<Relationship Id="comments" Type="{REL}/comments" Target="comments.xml"/>"#);
+            links += &format!(
+                r#"<Relationship Id="comments" Type="{REL}/comments" Target="comments.xml"/>"#
+            );
             w.part("word/comments.xml","wordprocessingml.comments",&format!(r#"<w:comments xmlns:w="{NS}/wordprocessingml/2006/main">{comments}</w:comments>"#))?;
         }
         w.links(

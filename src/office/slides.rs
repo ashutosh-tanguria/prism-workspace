@@ -74,9 +74,9 @@ pub(super) fn shape_preset(n: Node) -> Option<&'static str> {
         "downArrow" => "downArrow",
         "chevron" => "chevron",
         "homePlate" => "homePlate",
-        "line" | "straightConnector1" | "bentConnector2" | "bentConnector3"
-        | "bentConnector4" | "bentConnector5" | "curvedConnector2" | "curvedConnector3"
-        | "curvedConnector4" | "curvedConnector5" => "line",
+        "line" | "straightConnector1" | "bentConnector2" | "bentConnector3" | "bentConnector4"
+        | "bentConnector5" | "curvedConnector2" | "curvedConnector3" | "curvedConnector4"
+        | "curvedConnector5" => "line",
         _ => return None,
     })
 }
@@ -98,10 +98,16 @@ pub(super) fn arrows(n: Node) -> (bool, bool) {
     let mut start = false;
     let mut end = false;
     for x in n.descendants() {
-        if named(x, "headEnd") && x.attribute("type").is_some_and(|v| v != "none" && !v.is_empty()) {
+        if named(x, "headEnd")
+            && x.attribute("type")
+                .is_some_and(|v| v != "none" && !v.is_empty())
+        {
             start = true;
         }
-        if named(x, "tailEnd") && x.attribute("type").is_some_and(|v| v != "none" && !v.is_empty()) {
+        if named(x, "tailEnd")
+            && x.attribute("type")
+                .is_some_and(|v| v != "none" && !v.is_empty())
+        {
             end = true;
         }
     }
@@ -280,9 +286,15 @@ pub(super) fn shape_meta<'a>(n: Node<'a, '_>) -> (Option<&'a str>, bool) {
     };
     if let Some(rest) = meta.strip_prefix("group:") {
         if let Some(group) = rest.strip_suffix(" | equation") {
-            return ((!group.is_empty() && group.len() <= 512).then_some(group), true);
+            return (
+                (!group.is_empty() && group.len() <= 512).then_some(group),
+                true,
+            );
         }
-        return ((!rest.is_empty() && rest.len() <= 512).then_some(rest), false);
+        return (
+            (!rest.is_empty() && rest.len() <= 512).then_some(rest),
+            false,
+        );
     }
     (None, meta == "equation")
 }
@@ -341,7 +353,8 @@ impl TextBox<'_> {
 pub(super) fn oriented(xml: String, layer: &Value) -> Result<String> {
     let bitmap = layer["type"].as_f64() == Some(4.);
     let angle = layer[if bitmap { "frameRotation" } else { "rotation" }]
-        .as_f64().unwrap_or_default();
+        .as_f64()
+        .unwrap_or_default();
     if !(0.0..=360.).contains(&angle) {
         return Err("Invalid object rotation".into());
     }
@@ -353,14 +366,21 @@ pub(super) fn oriented(xml: String, layer: &Value) -> Result<String> {
         if !out.contains("<a:xfrm>") {
             return Err("Transformed tables and charts require PDF or PRISM export".into());
         }
-        out = out.replacen("<a:xfrm>", &format!(r#"<a:xfrm rot="{rot}" flipH="{h}" flipV="{v}">"#), 1);
+        out = out.replacen(
+            "<a:xfrm>",
+            &format!(r#"<a:xfrm rot="{rot}" flipH="{h}" flipV="{v}">"#),
+            1,
+        );
     }
     if !bitmap && let Some(alpha) = layer["opacity"].as_f64().filter(|a| *a < 1.) {
         if !out.contains("<a:srgbClr ") || out.contains("<p:graphicFrame>") {
             return Err("Transparent object requires PDF or PRISM export".into());
         }
         let amt = (alpha.clamp(0., 1.) * 100000.).round() as u32;
-        out = out.replace("\"/></a:solidFill>", &format!(r#""><a:alpha val="{amt}"/></a:srgbClr></a:solidFill>"#));
+        out = out.replace(
+            "\"/></a:solidFill>",
+            &format!(r#""><a:alpha val="{amt}"/></a:srgbClr></a:solidFill>"#),
+        );
     }
     Ok(out)
 }
@@ -380,32 +400,53 @@ pub(super) fn object(l: &Value, p: &Value, id: usize) -> Result<String> {
     ];
     if kind == 5 || kind == 6 {
         let xfrm = transform(rect);
-        let width = (l["strokeWidth"].as_f64().unwrap_or(1.).clamp(0.1,64.)*12700.).round() as i64;
-        let stroke=fill(rgb(l,"stroke").unwrap_or("4B5563"));
-        let group=meta_attr(l)?;
-        if kind==5 {
-            let route=["straightConnector1","bentConnector2","curvedConnector3"][index(l,"route",2)?];
-            let head=["none","triangle"][index(l,"arrowStart",1)?];
-            let tail=["none","triangle"][index(l,"arrow",1)?];
-            return Ok(format!(r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{id}" name="Connector {id}"{group}/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>{xfrm}<a:prstGeom prst="{route}"><a:avLst/></a:prstGeom><a:ln w="{width}">{stroke}<a:headEnd type="{head}"/><a:tailEnd type="{tail}"/></a:ln></p:spPr></p:cxnSp>"#));
+        let width =
+            (l["strokeWidth"].as_f64().unwrap_or(1.).clamp(0.1, 64.) * 12700.).round() as i64;
+        let stroke = fill(rgb(l, "stroke").unwrap_or("4B5563"));
+        let group = meta_attr(l)?;
+        if kind == 5 {
+            let route =
+                ["straightConnector1", "bentConnector2", "curvedConnector3"][index(l, "route", 2)?];
+            let head = ["none", "triangle"][index(l, "arrowStart", 1)?];
+            let tail = ["none", "triangle"][index(l, "arrow", 1)?];
+            return Ok(format!(
+                r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{id}" name="Connector {id}"{group}/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>{xfrm}<a:prstGeom prst="{route}"><a:avLst/></a:prstGeom><a:ln w="{width}">{stroke}<a:headEnd type="{head}"/><a:tailEnd type="{tail}"/></a:ln></p:spPr></p:cxnSp>"#
+            ));
         }
-        let shape=match l["shape"].as_str().unwrap_or("") {
-            "document"=>"flowChartDocument",
-            s @ ("roundRect"|"rect"|"ellipse"|"triangle"|"rtTriangle"|"diamond"|"parallelogram"|"trapezoid"|"pentagon"|"hexagon"|"octagon"|"star5"|"plus"|"can"|"rightArrow"|"leftArrow"|"upArrow"|"downArrow"|"chevron"|"homePlate")=>s,
-            _=>return Err("Unknown shape".into())
+        let shape = match l["shape"].as_str().unwrap_or("") {
+            "document" => "flowChartDocument",
+            s @ ("roundRect" | "rect" | "ellipse" | "triangle" | "rtTriangle" | "diamond"
+            | "parallelogram" | "trapezoid" | "pentagon" | "hexagon" | "octagon" | "star5"
+            | "plus" | "can" | "rightArrow" | "leftArrow" | "upArrow" | "downArrow"
+            | "chevron" | "homePlate") => s,
+            _ => return Err("Unknown shape".into()),
         };
-        let bg=fill(rgb(l,"fill").unwrap_or(TONES[index(p,"paper",6)?]));
-        let line=if rgb(l,"stroke").is_some(){format!(r#"<a:ln w="{width}">{stroke}</a:ln>"#)}else{"<a:ln><a:noFill/></a:ln>".into()};
-        let mut paragraphs=String::new();
-        let ink=fill(rgb(l,"ink").unwrap_or(INKS[index(p,"paper",6)?]));
-        let align=["l","ctr","r"][index(l,"align",2)?];
-        let sz=(l["size"].as_f64().unwrap_or(16.).clamp(4.,180.)*100.).round() as i64;
-        let bold=index(l,"bold",1)?;
-        let italic=index(l,"italic",1)?;
-        for text in l["text"].as_str().filter(|s|s.len()<=4096).ok_or("Invalid shape text")?.split('\n') {
-            paragraphs+=&format!(r#"<a:p><a:pPr algn="{align}"/><a:r><a:rPr sz="{sz}" b="{bold}" i="{italic}">{ink}</a:rPr><a:t>{}</a:t></a:r></a:p>"#,escape(text)?);
+        let bg = fill(rgb(l, "fill").unwrap_or(TONES[index(p, "paper", 6)?]));
+        let line = if rgb(l, "stroke").is_some() {
+            format!(r#"<a:ln w="{width}">{stroke}</a:ln>"#)
+        } else {
+            "<a:ln><a:noFill/></a:ln>".into()
+        };
+        let mut paragraphs = String::new();
+        let ink = fill(rgb(l, "ink").unwrap_or(INKS[index(p, "paper", 6)?]));
+        let align = ["l", "ctr", "r"][index(l, "align", 2)?];
+        let sz = (l["size"].as_f64().unwrap_or(16.).clamp(4., 180.) * 100.).round() as i64;
+        let bold = index(l, "bold", 1)?;
+        let italic = index(l, "italic", 1)?;
+        for text in l["text"]
+            .as_str()
+            .filter(|s| s.len() <= 4096)
+            .ok_or("Invalid shape text")?
+            .split('\n')
+        {
+            paragraphs += &format!(
+                r#"<a:p><a:pPr algn="{align}"/><a:r><a:rPr sz="{sz}" b="{bold}" i="{italic}">{ink}</a:rPr><a:t>{}</a:t></a:r></a:p>"#,
+                escape(text)?
+            );
         }
-        return Ok(format!(r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Shape {id}"{group}/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom>{bg}{line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"#));
+        return Ok(format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Shape {id}"{group}/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}<a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom>{bg}{line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"#
+        ));
     }
     if kind == 2 && l.get("tableCols").is_some() {
         return slide_table::write(l, rect, id);

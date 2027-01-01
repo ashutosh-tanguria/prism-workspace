@@ -123,15 +123,42 @@ mod tests {
 
     #[test]
     fn reconcile_preserves_conflicts() {
-        assert_eq!(reconcile_hash(Some("a"), Some("a"), Some("a")), SyncAction::UpToDate);
-        assert_eq!(reconcile_hash(Some("a"), Some("b"), Some("a")), SyncAction::PushLocal);
-        assert_eq!(reconcile_hash(Some("a"), Some("a"), Some("c")), SyncAction::PullRemote);
-        assert_eq!(reconcile_hash(Some("a"), Some("b"), Some("c")), SyncAction::KeepBothConflict);
-        assert_eq!(reconcile_hash(None, Some("b"), Some("c")), SyncAction::KeepBothConflict);
+        assert_eq!(
+            reconcile_hash(Some("a"), Some("a"), Some("a")),
+            SyncAction::UpToDate
+        );
+        assert_eq!(
+            reconcile_hash(Some("a"), Some("b"), Some("a")),
+            SyncAction::PushLocal
+        );
+        assert_eq!(
+            reconcile_hash(Some("a"), Some("a"), Some("c")),
+            SyncAction::PullRemote
+        );
+        assert_eq!(
+            reconcile_hash(Some("a"), Some("b"), Some("c")),
+            SyncAction::KeepBothConflict
+        );
+        assert_eq!(
+            reconcile_hash(None, Some("b"), Some("c")),
+            SyncAction::KeepBothConflict
+        );
         assert_eq!(reconcile_hash(None, Some("b"), None), SyncAction::PushLocal);
-        assert_eq!(reconcile_hash(None, None, Some("c")), SyncAction::PullRemote);
-        assert_eq!(reconcile_hash(Some("a"), None, Some("c")), SyncAction::KeepBothConflict);
-        assert_eq!(conflict_sibling("Papers/notes.pdf", "deadbeef1234"), "Papers/notes.Pocket-deadbeef.pdf");
-        assert_eq!(conflict_sibling("README", "0123abcd99"), "README.Pocket-0123abcd");
+        assert_eq!(
+            reconcile_hash(None, None, Some("c")),
+            SyncAction::PullRemote
+        );
+        assert_eq!(
+            reconcile_hash(Some("a"), None, Some("c")),
+            SyncAction::KeepBothConflict
+        );
+        assert_eq!(
+            conflict_sibling("Papers/notes.pdf", "deadbeef1234"),
+            "Papers/notes.Pocket-deadbeef.pdf"
+        );
+        assert_eq!(
+            conflict_sibling("README", "0123abcd99"),
+            "README.Pocket-0123abcd"
+        );
     }
 }

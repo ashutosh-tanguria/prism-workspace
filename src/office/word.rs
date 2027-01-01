@@ -25,16 +25,28 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
     let mut body = String::new();
     let mut newline = false;
     let mut comments = HashMap::new();
-    if let Some(path) = related(links,"comments") {
+    if let Some(path) = related(links, "comments") {
         let raw = pkg.part(path)?;
-        for c in xml(&raw)?.root_element().children().filter(|c|named(*c,"comment")) {
-            let lines = c.children().filter(|p|named(*p,"p")).map(|p|
-                p.descendants().filter(|t|named(*t,"t")).filter_map(|t|t.text()).collect::<String>()
-            ).collect::<Vec<_>>().join("\n");
-            comments.insert(attr(c,"id").unwrap_or("").to_owned(),lines);
+        for c in xml(&raw)?
+            .root_element()
+            .children()
+            .filter(|c| named(*c, "comment"))
+        {
+            let lines = c
+                .children()
+                .filter(|p| named(*p, "p"))
+                .map(|p| {
+                    p.descendants()
+                        .filter(|t| named(*t, "t"))
+                        .filter_map(|t| t.text())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            comments.insert(attr(c, "id").unwrap_or("").to_owned(), lines);
         }
     }
-    let mut reviews: HashMap<usize,(String,String)> = HashMap::new();
+    let mut reviews: HashMap<usize, (String, String)> = HashMap::new();
     let mut section = Section::default();
     let mut first = 0;
     let layout = layout(doc);
@@ -58,21 +70,34 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
             push(&mut pages, &mut body, &mut layers)?;
             newline = false
         }
-        let review = props.is_some_and(|n|n.children().any(|v|named(v,"pStyle") && attr(v,"val")==Some("PrismReview")));
-        for reference in p.descendants().filter(|n|named(*n,"commentReference")) {
-            if let Some(text)=attr(reference,"id").and_then(|id|comments.get(id)) {
+        let review = props.is_some_and(|n| {
+            n.children()
+                .any(|v| named(v, "pStyle") && attr(v, "val") == Some("PrismReview"))
+        });
+        for reference in p.descendants().filter(|n| named(*n, "commentReference")) {
+            if let Some(text) = attr(reference, "id").and_then(|id| comments.get(id)) {
                 let notes = &mut reviews.entry(pages.len()).or_default().0;
-                if !notes.is_empty() { notes.push('\n'); }
-                if notes.len()+text.len()>16384 {return Err("Page comments exceed 16 KiB".into());}
+                if !notes.is_empty() {
+                    notes.push('\n');
+                }
+                if notes.len() + text.len() > 16384 {
+                    return Err("Page comments exceed 16 KiB".into());
+                }
                 notes.push_str(text);
             }
         }
         if review {
-            let text = p.descendants().filter(|n|named(*n,"t")).filter_map(|n|n.text()).collect::<String>();
+            let text = p
+                .descendants()
+                .filter(|n| named(*n, "t"))
+                .filter_map(|n| n.text())
+                .collect::<String>();
             let url = &mut reviews.entry(pages.len()).or_default().1;
-            if text.is_empty() {continue;}
-            if url.is_empty() && text.starts_with("https://") && text.len()<=2048 {
-                *url=text;
+            if text.is_empty() {
+                continue;
+            }
+            if url.is_empty() && text.starts_with("https://") && text.len() <= 2048 {
+                *url = text;
                 continue;
             }
         }
@@ -112,20 +137,24 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
             if run.ancestors().find(|n| named(*n, "p")) != Some(p) {
                 continue;
             }
-            let properties = run.children().find(|n| named(*n,"rPr"));
-            let styles: Vec<_> = [("b","**"),("i","//"),("u","__"),("strike","~~")]
+            let properties = run.children().find(|n| named(*n, "rPr"));
+            let styles: Vec<_> = [("b", "**"), ("i", "//"), ("u", "__"), ("strike", "~~")]
                 .into_iter()
-                .filter(|(key,_)| properties.is_some_and(|n| enabled(n,key)))
-                .map(|(_,code)| code)
+                .filter(|(key, _)| properties.is_some_and(|n| enabled(n, key)))
+                .map(|(_, code)| code)
                 .collect();
             for item in run.children().filter(|n| n.is_element()) {
                 match item.tag_name().name() {
                     "t" => {
                         let value = item.text().unwrap_or("");
                         if !value.is_empty() {
-                            for code in &styles { body += code; }
+                            for code in &styles {
+                                body += code;
+                            }
                             body += value;
-                            for code in styles.iter().rev() { body += code; }
+                            for code in styles.iter().rev() {
+                                body += code;
+                            }
                             newline = true
                         }
                     }
@@ -201,10 +230,10 @@ pub(super) fn read(doc: Node, pkg: &mut Package, links: &Links) -> Result<Vec<Va
     {
         section.apply(node, pkg, links, &mut pages[first..], layout)?;
     }
-    for (index,(comment,url)) in reviews {
+    for (index, (comment, url)) in reviews {
         let p = pages.get_mut(index).ok_or("Missing comment page")?;
-        p["notes"]=comment.into();
-        p["sourceUrl"]=url.into();
+        p["notes"] = comment.into();
+        p["sourceUrl"] = url.into();
     }
     Ok(pages)
 }
@@ -243,17 +272,23 @@ pub(super) fn paragraph(line: &str) -> String {
 }
 
 fn styled_runs(mut rest: &str, active: u8, out: &mut String) {
-    const STYLES: [(&str, &str);4] = [
-        ("**","<w:b/>"), ("//","<w:i/>"),
-        ("__",r#"<w:u w:val="single"/>"#), ("~~","<w:strike/>"),
+    const STYLES: [(&str, &str); 4] = [
+        ("**", "<w:b/>"),
+        ("//", "<w:i/>"),
+        ("__", r#"<w:u w:val="single"/>"#),
+        ("~~", "<w:strike/>"),
     ];
     let emit = |out: &mut String, value: &str| {
-        if value.is_empty() { return; }
+        if value.is_empty() {
+            return;
+        }
         out.push_str("<w:r>");
         if active != 0 {
             out.push_str("<w:rPr>");
             for (index, (_, tag)) in STYLES.iter().enumerate() {
-                if active & (1<<index) != 0 { out.push_str(tag); }
+                if active & (1 << index) != 0 {
+                    out.push_str(tag);
+                }
             }
             out.push_str("</w:rPr>");
         }
@@ -265,21 +300,23 @@ fn styled_runs(mut rest: &str, active: u8, out: &mut String) {
     while !rest.is_empty() {
         let mut matched = false;
         for (index, (token, _)) in STYLES.iter().enumerate() {
-            if active & (1<<index) == 0
+            if active & (1 << index) == 0
                 && let Some(after) = rest.strip_prefix(token)
-                && let Some((value,tail)) = after.split_once(token)
+                && let Some((value, tail)) = after.split_once(token)
             {
-                emit(out, &start[..start.len()-rest.len()]);
-                styled_runs(value, active | (1<<index), out);
+                emit(out, &start[..start.len() - rest.len()]);
+                styled_runs(value, active | (1 << index), out);
                 rest = tail;
                 start = tail;
                 matched = true;
                 break;
             }
         }
-        if !matched { rest = &rest[rest.chars().next().unwrap().len_utf8()..]; }
+        if !matched {
+            rest = &rest[rest.chars().next().unwrap().len_utf8()..];
+        }
     }
-    emit(out,start);
+    emit(out, start);
 }
 
 pub(super) fn layout(doc: Node) -> usize {
@@ -358,16 +395,26 @@ impl Section {
             p["header"] = self.header.clone().into();
             p["footer"] = self.footer.clone().into();
             p["margin"] = margin.into();
-            if let Some(size)=node.children().find(|n|named(*n,"pgSz")) {
-                let dim=|key|attr(size,key)?.parse::<u32>().ok().filter(|v|(3600..=32000).contains(v)).map(|v|(v+10)/20);
-                if let (Some(width),Some(height))=(dim("w"),dim("h")) {
-                    p["pageWidth"]=width.into();
-                    p["pageHeight"]=height.into();
-                    if let Some(m)=node.children().find(|n|named(*n,"pgMar")) {
-                        let read=|key|attr(m,key)?.parse::<u32>().ok();
-                        if let Some(t)=read("top") && ["bottom","left","right"].iter().all(|k|read(k)==Some(t))
-                            && t<=width.min(height)*10-1440 {
-                            p["inset"]=(t as f64/20.).into();
+            if let Some(size) = node.children().find(|n| named(*n, "pgSz")) {
+                let dim = |key| {
+                    attr(size, key)?
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|v| (3600..=32000).contains(v))
+                        .map(|v| (v + 10) / 20)
+                };
+                if let (Some(width), Some(height)) = (dim("w"), dim("h")) {
+                    p["pageWidth"] = width.into();
+                    p["pageHeight"] = height.into();
+                    if let Some(m) = node.children().find(|n| named(*n, "pgMar")) {
+                        let read = |key| attr(m, key)?.parse::<u32>().ok();
+                        if let Some(t) = read("top")
+                            && ["bottom", "left", "right"]
+                                .iter()
+                                .all(|k| read(k) == Some(t))
+                            && t <= width.min(height) * 10 - 1440
+                        {
+                            p["inset"] = (t as f64 / 20.).into();
                         }
                     }
                 }

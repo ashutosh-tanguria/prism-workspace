@@ -67,7 +67,9 @@ impl SharedFormula<'_> {
             let (word, tail) = rest.split_at(n);
             rest = tail;
             if !word.contains('$')
-                && (matches!(word.to_ascii_uppercase().as_str(), "TRUE" | "FALSE") || word.bytes().all(|b| b.is_ascii_digit()) || tail.trim_start().starts_with('('))
+                && (matches!(word.to_ascii_uppercase().as_str(), "TRUE" | "FALSE")
+                    || word.bytes().all(|b| b.is_ascii_digit())
+                    || tail.trim_start().starts_with('('))
             {
                 out.push_str(word);
                 continue;
@@ -286,16 +288,74 @@ pub(super) fn local_formula(f: &str) -> bool {
         let (token, tail) = rest.split_at(n);
         let call = tail.trim_start().starts_with('(');
         if call {
-            if !matches!(token, "SUM" | "MIN" | "MAX" | "AVERAGE" | "COUNT"
-                | "IF" | "IFERROR" | "ISBLANK" | "ISNUMBER" | "ISTEXT" | "ISERROR" | "CHOOSE"
-                | "ABS" | "INT" | "NOT" | "SQRT" | "POWER" | "MOD" | "ROUND" | "PRODUCT" | "AND" | "OR"
-                | "PI" | "ROUNDUP" | "ROUNDDOWN" | "EXP" | "LN" | "LOG10" | "SIGN" | "TRUNC"
-                | "CEILING" | "FLOOR" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN"
-                | "RADIANS" | "DEGREES"
-                | "TODAY" | "DATE" | "YEAR" | "MONTH" | "DAY"
-                | "LEN" | "UPPER" | "LOWER" | "TRIM" | "LEFT" | "RIGHT" | "MID"
-                | "CONCAT" | "CONCATENATE" | "EXACT" | "VALUE" | "SUBSTITUTE" | "FIND"
-                | "COUNTIF" | "SUMIF" | "AVERAGEIF" | "INDEX" | "MATCH" | "VLOOKUP" | "HLOOKUP") {
+            if !matches!(
+                token,
+                "SUM"
+                    | "MIN"
+                    | "MAX"
+                    | "AVERAGE"
+                    | "COUNT"
+                    | "IF"
+                    | "IFERROR"
+                    | "ISBLANK"
+                    | "ISNUMBER"
+                    | "ISTEXT"
+                    | "ISERROR"
+                    | "CHOOSE"
+                    | "ABS"
+                    | "INT"
+                    | "NOT"
+                    | "SQRT"
+                    | "POWER"
+                    | "MOD"
+                    | "ROUND"
+                    | "PRODUCT"
+                    | "AND"
+                    | "OR"
+                    | "PI"
+                    | "ROUNDUP"
+                    | "ROUNDDOWN"
+                    | "EXP"
+                    | "LN"
+                    | "LOG10"
+                    | "SIGN"
+                    | "TRUNC"
+                    | "CEILING"
+                    | "FLOOR"
+                    | "SIN"
+                    | "COS"
+                    | "TAN"
+                    | "ASIN"
+                    | "ACOS"
+                    | "ATAN"
+                    | "RADIANS"
+                    | "DEGREES"
+                    | "TODAY"
+                    | "DATE"
+                    | "YEAR"
+                    | "MONTH"
+                    | "DAY"
+                    | "LEN"
+                    | "UPPER"
+                    | "LOWER"
+                    | "TRIM"
+                    | "LEFT"
+                    | "RIGHT"
+                    | "MID"
+                    | "CONCAT"
+                    | "CONCATENATE"
+                    | "EXACT"
+                    | "VALUE"
+                    | "SUBSTITUTE"
+                    | "FIND"
+                    | "COUNTIF"
+                    | "SUMIF"
+                    | "AVERAGEIF"
+                    | "INDEX"
+                    | "MATCH"
+                    | "VLOOKUP"
+                    | "HLOOKUP"
+            ) {
                 return false;
             }
         } else if !matches!(token, "TRUE" | "FALSE")

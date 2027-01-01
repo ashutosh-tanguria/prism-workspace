@@ -1,8 +1,8 @@
 //! Desktop PDF Studio Pro operations backed by qpdf and pure overlays.
 //! Passwords are passed through private staging job JSON files, never
 //! exposed in process command-line arguments.
-use super::{fs, run, Command, File, Path, Result};
-use serde_json::{json, Value};
+use super::{Command, File, Path, Result, fs, run};
+use serde_json::{Value, json};
 use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
@@ -122,7 +122,11 @@ pub fn watermark(src: &str, staged: &Path, text: &str, opacity_pct: Option<&str>
         .arg(staged))
 }
 
-fn stamp_page(src: &str, staged: &Path, page: &str) -> Result<(std::path::PathBuf, usize, f64, f64)> {
+fn stamp_page(
+    src: &str,
+    staged: &Path,
+    page: &str,
+) -> Result<(std::path::PathBuf, usize, f64, f64)> {
     if fs::metadata(src)?.len() > 512 << 20 {
         return Err("PDF exceeds 512 MiB".into());
     }
@@ -150,7 +154,10 @@ fn apply_overlay(source: &Path, staged: &Path, overlay_bytes: &[u8], page: usize
 }
 
 fn color_rgb(value: &str) -> Result<[f64; 3]> {
-    let hex = value.trim().strip_prefix('#').ok_or("Use a #RRGGBB colour")?;
+    let hex = value
+        .trim()
+        .strip_prefix('#')
+        .ok_or("Use a #RRGGBB colour")?;
     if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("Use a #RRGGBB colour".into());
     }
@@ -185,8 +192,18 @@ pub fn stamp_text(
         .map(|p| (p / 100.0).clamp(0.05, 1.0))
         .unwrap_or(0.9);
     let rgb = color_rgb(color)?;
-    let overlay =
-        prism::pdf_overlay::text_overlay_pdf(text, w, h, x, y, size, rgb, alpha, italic == "1", 0.0)?;
+    let overlay = prism::pdf_overlay::text_overlay_pdf(
+        text,
+        w,
+        h,
+        x,
+        y,
+        size,
+        rgb,
+        alpha,
+        italic == "1",
+        0.0,
+    )?;
     apply_overlay(&source, staged, &overlay, number)
 }
 
@@ -215,16 +232,8 @@ pub fn stamp_image(
     if image.trim().is_empty() {
         return Err("Choose an image or signature file".into());
     }
-    let overlay = prism::pdf_overlay::image_overlay_pdf(
-        Path::new(image.trim()),
-        pw,
-        ph,
-        x,
-        y,
-        w,
-        h,
-        alpha,
-    )?;
+    let overlay =
+        prism::pdf_overlay::image_overlay_pdf(Path::new(image.trim()), pw, ph, x, y, w, h, alpha)?;
     apply_overlay(&source, staged, &overlay, number)
 }
 
@@ -420,14 +429,20 @@ pub fn report(src: &str, staged: &Path, list: bool) -> Result<()> {
 
 fn qpdf_resolve<'a>(objects: &'a Value, v: &'a Value) -> Option<&'a Value> {
     match v.as_str() {
-        Some(r) if r.ends_with(" R") => objects.get(format!("obj:{r}")).and_then(|o| o.get("value")),
+        Some(r) if r.ends_with(" R") => {
+            objects.get(format!("obj:{r}")).and_then(|o| o.get("value"))
+        }
         _ => Some(v),
     }
 }
 
 fn qpdf_str(v: &Value) -> String {
     match v.as_str() {
-        Some(s) => s.strip_prefix("u:").or_else(|| s.strip_prefix("b:")).unwrap_or(s).to_owned(),
+        Some(s) => s
+            .strip_prefix("u:")
+            .or_else(|| s.strip_prefix("b:"))
+            .unwrap_or(s)
+            .to_owned(),
         None => String::new(),
     }
 }
@@ -520,7 +535,7 @@ impl Form {
             Some("/Btn") => "checkbox",
             Some("/Ch") => "choice",
             Some("/Sig") if attrs.value.is_some_and(|v| !v.is_null()) => {
-                return Err("Cannot rewrite signed forms".into())
+                return Err("Cannot rewrite signed forms".into());
             }
             _ => return Ok(()),
         };
@@ -654,10 +669,13 @@ fn forms_snapshot(src: &str, staged: &Path) -> Result<(std::path::PathBuf, Value
     let mut buf = [0; 65536];
     loop {
         let count = input.read(&mut buf)?;
-        if count == 0 { break; }
+        if count == 0 {
+            break;
+        }
         digest.update(&buf[..count]);
     }
-    let revision = digest.finish()
+    let revision = digest
+        .finish()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
@@ -686,7 +704,12 @@ pub fn read_metadata(src: &str, staged: &Path) -> Result<()> {
     }
     let meta = staged.with_extension("info.json");
     run(Command::new("qpdf")
-        .args(["--json=2", "--json-key=qpdf", "--json-key=pages", "--json-stream-data=none"])
+        .args([
+            "--json=2",
+            "--json-key=qpdf",
+            "--json-key=pages",
+            "--json-stream-data=none",
+        ])
         .arg(src)
         .stdout(File::create(&meta)?))?;
     if fs::metadata(&meta)?.len() > 32 << 20 {
@@ -700,7 +723,12 @@ pub fn read_metadata(src: &str, staged: &Path) -> Result<()> {
         .as_str()
         .and_then(|r| objects.get(format!("obj:{r}")))
         .and_then(|o| o.get("value"));
-    let field = |k: &str| info_obj.and_then(|d| d.get(k)).map(qpdf_str).unwrap_or_default();
+    let field = |k: &str| {
+        info_obj
+            .and_then(|d| d.get(k))
+            .map(qpdf_str)
+            .unwrap_or_default()
+    };
     serde_json::to_writer(
         File::create(staged)?,
         &json!({
@@ -729,52 +757,99 @@ pub fn fill_forms(src: &str, staged: &Path, patch_path: &str) -> Result<()> {
     if expected != revision {
         return Err("PDF changed since form was opened. Reopen the form dialog.".into());
     }
-    let values = patch_doc["values"].as_array().ok_or("Missing form values")?;
+    let values = patch_doc["values"]
+        .as_array()
+        .ok_or("Missing form values")?;
     let mut updates = json!({});
     let objects = &doc["qpdf"][1];
     let fields = form_fields(&doc)?;
-    if values.is_empty() || values.len()>fields.len() { return Err("Invalid number of field changes".into()); }
+    if values.is_empty() || values.len() > fields.len() {
+        return Err("Invalid number of field changes".into());
+    }
     for item in values {
         let r = item["ref"].as_str().ok_or("Missing field reference")?;
-        let field=fields.iter().find(|f| f["ref"]==r).ok_or("Unknown field")?;
-        if field["readonly"]!=false || field["kind"]!=item["kind"] {return Err("Read-only or mismatched field".into());}
-        let key=format!("obj:{r}");
-        if updates.get(&key).is_some() { return Err("Duplicate field change".into()); }
-        let kind=field["kind"].as_str().unwrap();
-        let val=item["value"].as_str().ok_or("Missing field value")?;
-        if val.len()>4096 || val.chars().any(|c| c.is_control() && !(field["multiline"]==true && matches!(c,'\r'|'\n'|'\t')))
-            || field["maxLen"].as_u64().is_some_and(|n| val.chars().count() as u64>n) {
+        let field = fields
+            .iter()
+            .find(|f| f["ref"] == r)
+            .ok_or("Unknown field")?;
+        if field["readonly"] != false || field["kind"] != item["kind"] {
+            return Err("Read-only or mismatched field".into());
+        }
+        let key = format!("obj:{r}");
+        if updates.get(&key).is_some() {
+            return Err("Duplicate field change".into());
+        }
+        let kind = field["kind"].as_str().unwrap();
+        let val = item["value"].as_str().ok_or("Missing field value")?;
+        if val.len() > 4096
+            || val.chars().any(|c| {
+                c.is_control() && !(field["multiline"] == true && matches!(c, '\r' | '\n' | '\t'))
+            })
+            || field["maxLen"]
+                .as_u64()
+                .is_some_and(|n| val.chars().count() as u64 > n)
+        {
             return Err("Invalid form field value or length".into());
         }
-        let opts=field["options"].as_array().unwrap();
-        if (kind=="radio" || (kind=="choice" && !opts.is_empty())) && !opts.iter().any(|s| s==val) {
+        let opts = field["options"].as_array().unwrap();
+        if (kind == "radio" || (kind == "choice" && !opts.is_empty()))
+            && !opts.iter().any(|s| s == val)
+        {
             return Err("Invalid form selection".into());
         }
-        let button=matches!(kind,"checkbox"|"radio");
-        let state=if kind=="checkbox" {
+        let button = matches!(kind, "checkbox" | "radio");
+        let state = if kind == "checkbox" {
             match val {
-                "1"|"true"=>field["onState"].as_str().ok_or("Missing checkbox state")?,
-                "0"|"false"=>"Off",
-                _=>return Err("Invalid checkbox value".into()),
+                "1" | "true" => field["onState"].as_str().ok_or("Missing checkbox state")?,
+                "0" | "false" => "Off",
+                _ => return Err("Invalid checkbox value".into()),
             }
-        } else {val};
-        updates[&key]=objects[&key].clone();
-        let dict=updates[&key]["value"].as_object_mut().ok_or("Invalid field")?;
-        dict.insert("/V".into(),if button {json!(format!("/{state}"))} else {json!(format!("u:{val}"))});
-        if kind=="choice" {dict.remove("/I");}
-        for widget in field["widgets"].as_array().unwrap() {
-            let id=widget.as_str().unwrap();
-            let wk=format!("obj:{id}");
-            if id!=r {updates[&wk]=objects[&wk].clone();}
-            let w=updates[&wk]["value"].as_object_mut().ok_or("Invalid widget")?;
+        } else {
+            val
+        };
+        updates[&key] = objects[&key].clone();
+        let dict = updates[&key]["value"]
+            .as_object_mut()
+            .ok_or("Invalid field")?;
+        dict.insert(
+            "/V".into(),
             if button {
-                w.insert("/AS".into(),if field["states"][id]==state {json!(format!("/{state}"))} else {json!("/Off")});
-            } else {w.remove("/AP");}
+                json!(format!("/{state}"))
+            } else {
+                json!(format!("u:{val}"))
+            },
+        );
+        if kind == "choice" {
+            dict.remove("/I");
+        }
+        for widget in field["widgets"].as_array().unwrap() {
+            let id = widget.as_str().unwrap();
+            let wk = format!("obj:{id}");
+            if id != r {
+                updates[&wk] = objects[&wk].clone();
+            }
+            let w = updates[&wk]["value"]
+                .as_object_mut()
+                .ok_or("Invalid widget")?;
+            if button {
+                w.insert(
+                    "/AS".into(),
+                    if field["states"][id] == state {
+                        json!(format!("/{state}"))
+                    } else {
+                        json!("/Off")
+                    },
+                );
+            } else {
+                w.remove("/AP");
+            }
         }
     }
     // Set /NeedAppearances true on /AcroForm so readers draw updated field text.
     if let Some(root_ref) = objects["trailer"]["value"]["/Root"].as_str() {
-        let root_val = objects.get(format!("obj:{root_ref}")).and_then(|o| o.get("value"));
+        let root_val = objects
+            .get(format!("obj:{root_ref}"))
+            .and_then(|o| o.get("value"));
         if let Some(af_val) = root_val.and_then(|d| d.get("/AcroForm")) {
             if let Some(af_ref) = af_val.as_str().filter(|s| s.ends_with(" R")) {
                 let af_key = format!("obj:{af_ref}");
@@ -823,7 +898,11 @@ pub fn resize_pages(src: &str, staged: &Path, spec: &str, fit: bool) -> Result<(
             }
             let pw: f64 = parts[0].trim().parse()?;
             let ph: f64 = parts[1].trim().parse()?;
-            if !pw.is_finite() || !ph.is_finite() || !(72.0..=14400.0).contains(&pw) || !(72.0..=14400.0).contains(&ph) {
+            if !pw.is_finite()
+                || !ph.is_finite()
+                || !(72.0..=14400.0).contains(&pw)
+                || !(72.0..=14400.0).contains(&ph)
+            {
                 return Err("Page dimensions must be 72–14400 pt".into());
             }
             (pw, ph)
@@ -831,25 +910,37 @@ pub fn resize_pages(src: &str, staged: &Path, spec: &str, fit: bool) -> Result<(
     };
     let meta = staged.with_extension("resize-meta.json");
     run(Command::new("qpdf")
-        .args(["--json=2", "--json-key=qpdf", "--json-key=pages", "--json-stream-data=none"])
+        .args([
+            "--json=2",
+            "--json-key=qpdf",
+            "--json-key=pages",
+            "--json-stream-data=none",
+        ])
         .arg(&source)
         .stdout(File::create(&meta)?))?;
-    if meta.metadata()?.len() > 32 << 20 { return Err("PDF metadata exceeds 32 MiB".into()); }
+    if meta.metadata()?.len() > 32 << 20 {
+        return Err("PDF metadata exceeds 32 MiB".into());
+    }
     let mut doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
     if !doc["qpdf"][1]["trailer"]["value"]["/Encrypt"].is_null() {
         return Err("Encrypted documents require an unlocked copy first".into());
     }
     if fit {
-        super::pdf_crop::fit_pages(&mut doc,w,h)?;
+        super::pdf_crop::fit_pages(&mut doc, w, h)?;
     } else {
         let mut updates = json!({});
         for page in doc["pages"].as_array().ok_or("Missing pages")? {
             let key = page["object"].as_str().ok_or("Missing page id")?;
             let id = format!("obj:{key}");
-            let mut entry = doc["qpdf"][1].get(&id).ok_or("Missing page object")?.clone();
-            let dict = entry["value"].as_object_mut().ok_or("Invalid page object")?;
-            dict.insert("/MediaBox".into(), json!([0,0,w,h]));
-            dict.insert("/CropBox".into(), json!([0,0,w,h]));
+            let mut entry = doc["qpdf"][1]
+                .get(&id)
+                .ok_or("Missing page object")?
+                .clone();
+            let dict = entry["value"]
+                .as_object_mut()
+                .ok_or("Invalid page object")?;
+            dict.insert("/MediaBox".into(), json!([0, 0, w, h]));
+            dict.insert("/CropBox".into(), json!([0, 0, w, h]));
             updates[id] = entry;
         }
         doc["qpdf"][1] = updates;
@@ -867,10 +958,14 @@ fn collect_outlines(items: &[Value], out: &mut Vec<Value>, depth: usize) -> Resu
         if depth > 16 || out.len() == 500 {
             return Err("The outline editor supports 500 bookmarks and 16 nesting levels".into());
         }
-        let title = item["title"].as_str().map(str::trim)
-            .filter(|s| !s.is_empty() && !s.contains(['\n','\r','\0']))
+        let title = item["title"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.contains(['\n', '\r', '\0']))
             .ok_or("Cannot edit blank or multiline bookmark titles")?;
-        let page = item["destpageposfrom1"].as_u64().filter(|n| *n > 0)
+        let page = item["destpageposfrom1"]
+            .as_u64()
+            .filter(|n| *n > 0)
             .ok_or("Non-page bookmark actions require the original PDF")?;
         out.push(json!({"title": title, "page": page, "depth":depth}));
         if let Some(kids) = item["kids"].as_array() {
@@ -897,7 +992,9 @@ fn outline_tree(items: &[Value]) -> Result<Vec<Outline>> {
     let mut nodes = vec![Outline::default()];
     let mut path = vec![0];
     for item in items {
-        let depth = item.get("depth").map_or(Some(0), Value::as_u64)
+        let depth = item
+            .get("depth")
+            .map_or(Some(0), Value::as_u64)
             .filter(|v| *v <= 16 && *v < path.len() as u64)
             .ok_or("Invalid bookmark nesting")? as usize;
         path.truncate(depth + 1);
@@ -911,7 +1008,11 @@ fn outline_tree(items: &[Value]) -> Result<Vec<Outline>> {
         for &ancestor in &path {
             nodes[ancestor].descendants += 1;
         }
-        nodes.push(Outline { parent, previous, ..Outline::default() });
+        nodes.push(Outline {
+            parent,
+            previous,
+            ..Outline::default()
+        });
         path.push(index);
     }
     Ok(nodes)
@@ -925,7 +1026,9 @@ pub fn read_bookmarks(src: &str, staged: &Path) -> Result<()> {
         .args(["--json=2", "--json-key=outlines", "--json-stream-data=none"])
         .arg(&source)
         .stdout(File::create(&meta)?))?;
-    if meta.metadata()?.len() > 32 << 20 { return Err("Outline metadata too large".into()); }
+    if meta.metadata()?.len() > 32 << 20 {
+        return Err("Outline metadata too large".into());
+    }
     let doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
     let mut bookmarks = Vec::new();
     if let Some(items) = doc["outlines"].as_array() {
@@ -942,13 +1045,22 @@ pub fn write_bookmarks(src: &str, staged: &Path, patch_path: &str) -> Result<()>
         return Err("Input exceeds limits".into());
     }
     let patch_doc: Value = serde_json::from_slice(&fs::read(patch_path)?)?;
-    let items = patch_doc["bookmarks"].as_array().ok_or("Missing bookmarks array")?;
+    let items = patch_doc["bookmarks"]
+        .as_array()
+        .ok_or("Missing bookmarks array")?;
     let meta = staged.with_extension("bm-src.json");
     run(Command::new("qpdf")
-        .args(["--json=2", "--json-key=qpdf", "--json-key=pages", "--json-stream-data=none"])
+        .args([
+            "--json=2",
+            "--json-key=qpdf",
+            "--json-key=pages",
+            "--json-stream-data=none",
+        ])
         .arg(&source)
         .stdout(File::create(&meta)?))?;
-    if meta.metadata()?.len() > 32 << 20 { return Err("Outline metadata too large".into()); }
+    if meta.metadata()?.len() > 32 << 20 {
+        return Err("Outline metadata too large".into());
+    }
     let mut doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
     if !doc["qpdf"][1]["trailer"]["value"]["/Encrypt"].is_null() {
         return Err("Encrypted documents require an unlocked copy first".into());
@@ -964,10 +1076,15 @@ pub fn write_bookmarks(src: &str, staged: &Path, patch_path: &str) -> Result<()>
         .to_string();
     let root_key = format!("obj:{root_ref}");
     let mut root_entry = doc["qpdf"][1][&root_key].clone();
-    let next_id = doc["qpdf"][0]["maxobjectid"].as_u64()
-        .filter(|n| *n < (i32::MAX - 502) as u64).ok_or("Invalid PDF object count")? + 1;
+    let next_id = doc["qpdf"][0]["maxobjectid"]
+        .as_u64()
+        .filter(|n| *n < (i32::MAX - 502) as u64)
+        .ok_or("Invalid PDF object count")?
+        + 1;
     let mut updates = json!({});
-    let root = root_entry["value"].as_object_mut().ok_or("Invalid catalog")?;
+    let root = root_entry["value"]
+        .as_object_mut()
+        .ok_or("Invalid catalog")?;
     if items.is_empty() {
         root.remove("/Outlines");
     } else {
@@ -978,18 +1095,28 @@ pub fn write_bookmarks(src: &str, staged: &Path, patch_path: &str) -> Result<()>
             let mut entry = if i == 0 {
                 json!({"/Type":"/Outlines"})
             } else {
-                let input = &items[i-1];
-                let title = input["title"].as_str().map(str::trim)
-                    .filter(|s| !s.is_empty() && !s.contains(['\n','\r','\0']))
+                let input = &items[i - 1];
+                let title = input["title"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && !s.contains(['\n', '\r', '\0']))
                     .ok_or("Expected a nonempty single-line bookmark title")?;
-                let page = input["page"].as_u64().filter(|n| (1..=page_count as u64).contains(n))
+                let page = input["page"]
+                    .as_u64()
+                    .filter(|n| (1..=page_count as u64).contains(n))
                     .ok_or("Bookmark outside the document")? as usize;
-                let target = pages[page-1]["object"].as_str().ok_or("Missing page ref")?;
+                let target = pages[page - 1]["object"]
+                    .as_str()
+                    .ok_or("Missing page ref")?;
                 json!({"/Title": format!("u:{title}"), "/Parent": reference(node.parent),
                        "/Dest": [target, "/Fit"]})
             };
-            if let Some(prev) = node.previous { entry["/Prev"] = json!(reference(prev)); }
-            if let Some(next) = node.next { entry["/Next"] = json!(reference(next)); }
+            if let Some(prev) = node.previous {
+                entry["/Prev"] = json!(reference(prev));
+            }
+            if let Some(next) = node.next {
+                entry["/Next"] = json!(reference(next));
+            }
             if let (Some(first), Some(last)) = (node.children.first(), node.children.last()) {
                 entry["/First"] = json!(reference(*first));
                 entry["/Last"] = json!(reference(*last));
@@ -1016,7 +1143,10 @@ pub fn insert_pages(src: &str, staged: &Path, other_src: &str, at_page: &str) ->
     if fs::metadata(&source)?.len() > 512 << 20 || fs::metadata(&other)?.len() > 512 << 20 {
         return Err("Input exceeds 512 MiB limit".into());
     }
-    let out = Command::new("qpdf").arg("--show-npages").arg(&source).output()?;
+    let out = Command::new("qpdf")
+        .arg("--show-npages")
+        .arg(&source)
+        .output()?;
     if !out.status.success() {
         return Err("Could not read page count".into());
     }
@@ -1054,19 +1184,33 @@ pub fn create_pdf(staged: &Path, spec: &str, text: &str) -> Result<()> {
         "a3" => (842.0, 1191.0),
         "legal" => (612.0, 1008.0),
         custom => {
-            let (ws, hs) = custom.split_once('x').or_else(|| custom.split_once('X')).ok_or("Invalid page size")?;
+            let (ws, hs) = custom
+                .split_once('x')
+                .or_else(|| custom.split_once('X'))
+                .ok_or("Invalid page size")?;
             (ws.trim().parse::<f64>()?, hs.trim().parse::<f64>()?)
         }
     };
-    if !(1..=200).contains(&pages) || ![w,h].iter().all(|v| (72.0..=5000.0).contains(v)) {
+    if !(1..=200).contains(&pages) || ![w, h].iter().all(|v| (72.0..=5000.0).contains(v)) {
         return Err("Use 1–200 pages and dimensions from 72 to 5000 points".into());
     }
     if !text.is_empty() {
-        if text.len() > 65536 || super::native(&[
-            "seeded-pdf".into(), staged.to_str().ok_or("Invalid path")?.into(),
-            pages.to_string(), w.to_string(), h.to_string(), text.into(),
-        ], false) != 0 {
-            return Err("Cannot fit or render all text on page one. Use Docs for longer text".into());
+        if text.len() > 65536
+            || super::native(
+                &[
+                    "seeded-pdf".into(),
+                    staged.to_str().ok_or("Invalid path")?.into(),
+                    pages.to_string(),
+                    w.to_string(),
+                    h.to_string(),
+                    text.into(),
+                ],
+                false,
+            ) != 0
+        {
+            return Err(
+                "Cannot fit or render all text on page one. Use Docs for longer text".into(),
+            );
         }
         return Ok(());
     }
@@ -1074,7 +1218,11 @@ pub fn create_pdf(staged: &Path, spec: &str, text: &str) -> Result<()> {
     // 1: Catalog, 2: Pages, 3: Helvetica font, then pairs of (Page, Content)
     objs.push("<< /Type /Catalog /Pages 2 0 R >>".into());
     let kids: Vec<String> = (0..pages).map(|i| format!("{} 0 R", 4 + i * 2)).collect();
-    objs.push(format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages));
+    objs.push(format!(
+        "<< /Type /Pages /Kids [{}] /Count {} >>",
+        kids.join(" "),
+        pages
+    ));
     objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into());
     for i in 0..pages {
         let page_id = 4 + i * 2;
@@ -1092,7 +1240,10 @@ pub fn create_pdf(staged: &Path, spec: &str, text: &str) -> Result<()> {
         pdf.push_str(&format!("{} 0 obj\n{}\nendobj\n", idx + 1, body));
     }
     let xref_pos = pdf.len();
-    pdf.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1));
+    pdf.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objs.len() + 1
+    ));
     for off in offsets.iter().skip(1) {
         pdf.push_str(&format!("{off:010} 00000 n \n"));
     }

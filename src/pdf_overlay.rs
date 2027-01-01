@@ -130,8 +130,12 @@ pub fn text_overlay_pdf(
     if !width.is_finite() || !height.is_finite() || width < 10.0 || height < 10.0 {
         return Err("Invalid page dimensions".into());
     }
-    if !x_pct.is_finite() || !y_pct.is_finite() || !(0.0..=100.0).contains(&x_pct) ||
-        !(0.0..=100.0).contains(&y_pct) || !size.is_finite() || !(4.0..=240.0).contains(&size)
+    if !x_pct.is_finite()
+        || !y_pct.is_finite()
+        || !(0.0..=100.0).contains(&x_pct)
+        || !(0.0..=100.0).contains(&y_pct)
+        || !size.is_finite()
+        || !(4.0..=240.0).contains(&size)
     {
         return Err("Coordinates must be 0–100% and size 4–240 points".into());
     }
@@ -185,8 +189,10 @@ pub fn image_overlay_pdf(
     if !width.is_finite() || !height.is_finite() || width < 10.0 || height < 10.0 {
         return Err("Invalid page dimensions".into());
     }
-    if !(0.0..=100.0).contains(&x_pct) || !(0.0..=100.0).contains(&y_pct) ||
-        !(1.0..=100.0).contains(&w_pct) || !(1.0..=100.0).contains(&h_pct)
+    if !(0.0..=100.0).contains(&x_pct)
+        || !(0.0..=100.0).contains(&y_pct)
+        || !(1.0..=100.0).contains(&w_pct)
+        || !(1.0..=100.0).contains(&h_pct)
     {
         return Err("Use positions 0–100% and size 1–100%".into());
     }
@@ -220,7 +226,12 @@ pub fn image_overlay_pdf(
         let mask: Vec<u8> = rgba.pixels().map(|p| p[3]).collect();
         let mut mzip = ZlibEncoder::new(Vec::new(), Compression::default());
         mzip.write_all(&mask)?;
-        zip.write_all(&rgba.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>())?;
+        zip.write_all(
+            &rgba
+                .pixels()
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect::<Vec<_>>(),
+        )?;
         let image_data = zip.finish()?;
         let mask_data = mzip.finish()?;
         let alpha = opacity.clamp(0.03, 1.0);
@@ -266,7 +277,14 @@ pub fn image_overlay_pdf(
         for offset in &offsets {
             out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
         }
-        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", offsets.len() + 1, xref_pos).as_bytes());
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+                offsets.len() + 1,
+                xref_pos
+            )
+            .as_bytes(),
+        );
         return Ok(out);
     }
     let pixels: Vec<u8> = rgba.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect();
@@ -307,18 +325,21 @@ pub fn image_overlay_pdf(
     for offset in &offsets {
         out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", offsets.len() + 1, xref_pos).as_bytes());
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+            offsets.len() + 1,
+            xref_pos
+        )
+        .as_bytes(),
+    );
     Ok(out)
 }
 
 /// Build an N-page transparent page-number overlay PDF.
 /// `position`: `"bottom-center"`, `"bottom-right"`, `"bottom-left"`, `"top-center"`, `"top-right"`.
 /// Build a full-page solid colour underlay PDF matching each page size.
-pub fn background_pdf(
-    sizes: &[(f64, f64)],
-    rgb: [f64; 3],
-    opacity: f64,
-) -> Result<Vec<u8>> {
+pub fn background_pdf(sizes: &[(f64, f64)], rgb: [f64; 3], opacity: f64) -> Result<Vec<u8>> {
     if sizes.is_empty() || sizes.len() > 20_000 {
         return Err("Unsupported page count".into());
     }
@@ -344,8 +365,12 @@ pub fn background_pdf(
                 .into_bytes(),
         );
         objects.push(
-            format!("<< /Length {} >>\nstream\n{}endstream", content.len(), content)
-                .into_bytes(),
+            format!(
+                "<< /Length {} >>\nstream\n{}endstream",
+                content.len(),
+                content
+            )
+            .into_bytes(),
         );
         kids.push(format!("{page_num} 0 R"));
     }
@@ -362,11 +387,8 @@ pub fn background_pdf(
     for _ in 0..sizes.len() {
         let page_num = fixed.len() + 1;
         let content_num = page_num + 1;
-        let page = String::from_utf8_lossy(&objects[src + 1]).replacen(
-            "/Contents ",
-            "/Contents ",
-            1,
-        );
+        let page =
+            String::from_utf8_lossy(&objects[src + 1]).replacen("/Contents ", "/Contents ", 1);
         let _ = page;
         let page_obj = String::from_utf8_lossy(&objects[src]);
         let content_obj = objects[src + 1].clone();
@@ -472,13 +494,28 @@ mod tests {
 
     #[test]
     fn generates_valid_watermark_and_page_numbers() {
-        let wm = watermark_pdf("CONFIDENTIAL (Draft)", 612.0, 792.0, 0.22, 42.0, [0.5, 0.1, 0.1]).unwrap();
+        let wm = watermark_pdf(
+            "CONFIDENTIAL (Draft)",
+            612.0,
+            792.0,
+            0.22,
+            42.0,
+            [0.5, 0.1, 0.1],
+        )
+        .unwrap();
         let text = String::from_utf8_lossy(&wm);
         assert!(text.starts_with("%PDF-1.4\n"));
         assert!(text.contains("CONFIDENTIAL \\(Draft\\)"));
         assert!(text.contains("%%EOF"));
 
-        let pn = page_numbers_pdf(&[(612.0, 792.0), (792.0, 612.0)], 1, "bottom-center", "Page ", true).unwrap();
+        let pn = page_numbers_pdf(
+            &[(612.0, 792.0), (792.0, 612.0)],
+            1,
+            "bottom-center",
+            "Page ",
+            true,
+        )
+        .unwrap();
         let ptext = String::from_utf8_lossy(&pn);
         assert!(ptext.contains("/Count 2"));
         assert!(ptext.contains("Page 1 / 2"));
