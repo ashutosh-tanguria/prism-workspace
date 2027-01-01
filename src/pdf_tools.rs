@@ -432,119 +432,205 @@ fn qpdf_str(v: &Value) -> String {
     }
 }
 
-fn collect_fields(
-    objects: &Value,
-    node_ref: &str,
-    prefix: &str,
-    depth: usize,
-    out: &mut Vec<Value>,
-) {
-    if depth > 16 || out.len() >= 500 {
-        return;
-    }
-    let Some(dict) = objects.get(format!("obj:{node_ref}")).and_then(|o| o.get("value")) else {
-        return;
-    };
-    let part = dict.get("/T").map(qpdf_str).unwrap_or_default();
-    let full = if prefix.is_empty() {
-        part
-    } else if part.is_empty() {
-        prefix.to_owned()
-    } else {
-        format!("{prefix}.{part}")
-    };
-    let ft = dict.get("/FT").and_then(Value::as_str);
-    let kids = dict.get("/Kids").and_then(|k| qpdf_resolve(objects, k)).and_then(Value::as_array);
-    let is_field = ft.is_some();
-    if let Some(children) = kids {
-        // Recurse into non-terminal parent nodes or containers whose children are fields.
-        let child_has_name = children.iter().any(|c| {
-            c.as_str()
-                .and_then(|r| objects.get(format!("obj:{r}")))
-                .and_then(|o| o.get("value"))
-                .and_then(|d| d.get("/T"))
-                .is_some()
-        });
-        if !is_field || child_has_name {
-            for c in children {
-                if let Some(r) = c.as_str().filter(|s| s.ends_with(" R")) {
-                    collect_fields(objects, r, &full, depth + 1, out);
+#[derive(Clone, Copy, Default)]
+struct Attributes<'a> {
+    ft: Option<&'a str>,
+    flags: u64,
+    limit: Option<u64>,
+    value: Option<&'a Value>,
+    options: Option<&'a Value>,
+}
+
+#[derive(Default)]
+struct Form {
+    seen: std::collections::HashSet<String>,
+    fields: Vec<Value>,
+}
+
+impl Form {
+    fn visit<'a>(
+        &mut self,
+        objects: &'a Value,
+        node: &str,
+        prefix: &str,
+        depth: usize,
+        mut attrs: Attributes<'a>,
+    ) -> Result<()> {
+        if depth > 24 || self.seen.len() >= 4096 || !self.seen.insert(node.to_owned()) {
+            return Err("Excessive or cyclic PDF form tree".into());
+        }
+        let dict = &objects[format!("obj:{node}")]["value"];
+        if !dict.is_object() || !node.ends_with(" R") {
+            return Err("Invalid field reference".into());
+        }
+        let get = |key: &str| dict.get(key).and_then(|v| qpdf_resolve(objects, v));
+        let part = get("/T").map(qpdf_str).unwrap_or_default();
+        let name = match (prefix.is_empty(), part.is_empty()) {
+            (true, true) => node.to_owned(),
+            (true, false) => part,
+            (_, true) => prefix.to_owned(),
+            _ => format!("{prefix}.{part}"),
+        };
+        if name.len() > 4096 {
+            return Err("Form field name too long".into());
+        }
+        attrs.ft = get("/FT").and_then(Value::as_str).or(attrs.ft);
+        if dict.get("/Ff").is_some() {
+            attrs.flags = get("/Ff")
+                .and_then(Value::as_u64)
+                .ok_or("Invalid field flags")?;
+        }
+        attrs.limit = get("/MaxLen").and_then(Value::as_u64).or(attrs.limit);
+        attrs.value = get("/V").or(attrs.value);
+        attrs.options = get("/Opt").or(attrs.options);
+        let kids = get("/Kids")
+            .map(|v| v.as_array().ok_or("Malformed field children"))
+            .transpose()?;
+        let mut widgets = Vec::new();
+        if let Some(children) = kids {
+            if children.len() > 4096 {
+                return Err("Too many form children".into());
+            }
+            let mut nested = false;
+            for child in children {
+                let id = child.as_str().ok_or("Unsupported direct field")?;
+                let widget = qpdf_resolve(objects, child).ok_or("Missing field child")?;
+                if widget["/Subtype"] == "/Widget"
+                    && widget.get("/T").is_none()
+                    && widget.get("/FT").is_none()
+                {
+                    widgets.push(id);
+                } else {
+                    nested = true;
+                    self.visit(objects, id, &name, depth + 1, attrs)?;
                 }
             }
-            if !is_field {
-                return;
+            if nested {
+                if !widgets.is_empty() {
+                    return Err("Mixed widgets and fields".into());
+                }
+                return Ok(());
             }
         }
-    }
-    let Some(ft) = ft else { return; };
-    let ff = dict.get("/Ff").and_then(Value::as_u64).unwrap_or(0);
-    let readonly = (ff & 1) != 0;
-    let kind = match ft {
-        "/Tx" => "text",
-        "/Btn" if (ff & (1 << 16)) != 0 => "pushbutton",
-        "/Btn" if (ff & (1 << 15)) != 0 => "radio",
-        "/Btn" => "checkbox",
-        "/Ch" => "choice",
-        _ => return,
-    };
-    if kind == "pushbutton" {
-        return;
-    }
-    let value = match dict.get("/V") {
-        Some(v) => {
-            if let Some(s) = v.as_str() {
-                if s.starts_with('/') {
-                    s[1..].to_owned()
-                } else {
-                    qpdf_str(v)
+        let ff = attrs.flags;
+        let kind = match attrs.ft {
+            Some("/Tx") => "text",
+            Some("/Btn") if ff & (1 << 16) != 0 => return Ok(()),
+            Some("/Btn") if ff & (1 << 15) != 0 => "radio",
+            Some("/Btn") => "checkbox",
+            Some("/Ch") => "choice",
+            Some("/Sig") if attrs.value.is_some_and(|v| !v.is_null()) => {
+                return Err("Cannot rewrite signed forms".into())
+            }
+            _ => return Ok(()),
+        };
+        if self.fields.len() >= 500 {
+            return Err("More than 500 PDF fields".into());
+        }
+        let mut readonly =
+            ff & 1 != 0 || attrs.value.is_some_and(|v| !v.is_string() && !v.is_null());
+        let value = attrs
+            .value
+            .map(|v| {
+                v.as_str()
+                    .and_then(|s| s.strip_prefix('/'))
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| qpdf_str(v))
+            })
+            .unwrap_or_default();
+        let mut options = Vec::new();
+        let mut states = json!({});
+        if kind == "choice" {
+            readonly |= ff & (1 << 21) != 0;
+            if let Some(items) = attrs.options.and_then(Value::as_array) {
+                if items.len() > 2000 {
+                    return Err("Too many PDF choices".into());
+                }
+                for item in items {
+                    let opt = qpdf_resolve(objects, item).ok_or("Missing choice")?;
+                    let export = opt.as_array().and_then(|a| a.first()).unwrap_or(opt);
+                    if !export.as_str().is_some_and(|s| s.starts_with("u:")) {
+                        readonly = true;
+                    }
+                    options.push(qpdf_str(export));
+                }
+            }
+            readonly |= options.is_empty() && ff & (1 << 18) == 0;
+        } else if kind == "text" {
+            // Passwords, file selectors and rich text need dedicated editors.
+            readonly |= ff & ((1 << 13) | (1 << 20) | (1 << 25)) != 0 || dict.get("/RV").is_some();
+        }
+        if widgets.is_empty() {
+            widgets.push(node);
+        }
+        for id in &widgets {
+            if *id != node
+                && (!id.ends_with(" R")
+                    || self.seen.len() >= 4096
+                    || !self.seen.insert(id.to_string()))
+            {
+                return Err("Invalid or shared PDF widget".into());
+            }
+            if !matches!(kind, "radio" | "checkbox") {
+                continue;
+            }
+            let widget = &objects[format!("obj:{id}")]["value"];
+            let normal = qpdf_resolve(objects, &widget["/AP"])
+                .and_then(|ap| qpdf_resolve(objects, &ap["/N"]))
+                .and_then(Value::as_object);
+            let mut names = normal
+                .into_iter()
+                .flat_map(|m| m.keys())
+                .filter_map(|k| k.strip_prefix('/'))
+                .filter(|s| *s != "Off");
+            if let Some(state) = names.next() {
+                readonly |= names.next().is_some() || state.is_empty();
+                states[*id] = json!(state);
+                if !options.iter().any(|s| s == state) {
+                    options.push(state.to_owned());
                 }
             } else {
-                String::new()
+                readonly = true;
             }
         }
-        None => String::new(),
-    };
-    let mut options = Vec::new();
-    if kind == "choice" {
-        if let Some(arr) = dict.get("/Opt").and_then(|o| qpdf_resolve(objects, o)).and_then(Value::as_array) {
-            for item in arr.iter().take(200) {
-                if let Some(pair) = item.as_array() {
-                    if let Some(v) = pair.first() {
-                        options.push(qpdf_str(v));
-                    }
-                } else {
-                    options.push(qpdf_str(item));
-                }
-            }
+        if kind == "checkbox" {
+            readonly |= options.len() != 1;
+        }
+        self.fields
+            .push(json!({"ref":node,"name":name,"kind":kind,"value":value,
+            "readonly":readonly,"onState":options.first(),"options":options,"states":states,
+            "widgets":widgets,"maxLen":attrs.limit,"multiline":kind=="text" && ff & (1<<12)!=0}));
+        Ok(())
+    }
+}
+
+fn form_fields(doc: &Value) -> Result<Vec<Value>> {
+    let objects = &doc["qpdf"][1];
+    let root = qpdf_resolve(objects, &objects["trailer"]["value"]["/Root"])
+        .ok_or("Missing PDF catalog")?;
+    let af = qpdf_resolve(objects, &root["/AcroForm"]).ok_or("Missing PDF form dictionary")?;
+    if !af["/XFA"].is_null() {
+        return Err("XFA forms cannot be safely edited".into());
+    }
+    if !root["/Perms"]["/DocMDP"].is_null() || af["/SigFlags"].as_u64().unwrap_or(0) & 1 != 0 {
+        return Err("Cannot rewrite a signed or signature-enabled PDF".into());
+    }
+    let mut form = Form::default();
+    if !af.is_null() {
+        let list = qpdf_resolve(objects, &af["/Fields"])
+            .and_then(Value::as_array)
+            .ok_or("Invalid PDF field list")?;
+        for item in list {
+            form.visit(
+                objects,
+                item.as_str().ok_or("Unsupported direct field")?,
+                "",
+                0,
+                Attributes::default(),
+            )?;
         }
     }
-    let mut on_state = "Yes".to_owned();
-    if kind == "checkbox" {
-        let mut ap_dict = dict.get("/AP").and_then(|v| qpdf_resolve(objects, v));
-        if ap_dict.is_none() {
-            if let Some(first_kid) = kids.and_then(|k| k.first()).and_then(Value::as_str) {
-                ap_dict = objects
-                    .get(format!("obj:{first_kid}"))
-                    .and_then(|o| o.get("value"))
-                    .and_then(|d| d.get("/AP"))
-                    .and_then(|v| qpdf_resolve(objects, v));
-            }
-        }
-        if let Some(n) = ap_dict.and_then(|a| a.get("/N")).and_then(|v| qpdf_resolve(objects, v)).and_then(Value::as_object) {
-            if let Some(k) = n.keys().find(|k| k.starts_with('/') && *k != "/Off") {
-                on_state = k[1..].to_owned();
-            }
-        }
-    }
-    out.push(json!({
-        "ref": node_ref,
-        "name": if full.is_empty() { node_ref } else { &full },
-        "kind": kind,
-        "value": value,
-        "readonly": readonly,
-        "options": options,
-        "onState": on_state,
-    }));
+    Ok(form.fields)
 }
 
 fn forms_snapshot(src: &str, staged: &Path) -> Result<(std::path::PathBuf, Value, String)> {
@@ -562,7 +648,16 @@ fn forms_snapshot(src: &str, staged: &Path) -> Result<(std::path::PathBuf, Value
         return Err("PDF metadata exceeds 32 MiB".into());
     }
     let bytes = fs::read(&meta)?;
-    let revision = openssl::sha::sha256(&bytes)
+    use std::io::Read;
+    let mut input = File::open(&source)?;
+    let mut digest = openssl::sha::Sha256::new();
+    let mut buf = [0; 65536];
+    loop {
+        let count = input.read(&mut buf)?;
+        if count == 0 { break; }
+        digest.update(&buf[..count]);
+    }
+    let revision = digest.finish()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
@@ -576,22 +671,7 @@ fn forms_snapshot(src: &str, staged: &Path) -> Result<(std::path::PathBuf, Value
 /// Inspect interactive AcroForm fields (XFA excluded) into a JSON manifest.
 pub fn list_forms(src: &str, staged: &Path) -> Result<()> {
     let (_source, doc, revision) = forms_snapshot(src, staged)?;
-    let objects = &doc["qpdf"][1];
-    let root_ref = objects["trailer"]["value"]["/Root"].as_str();
-    let acro_ref = root_ref
-        .and_then(|r| objects.get(format!("obj:{r}")))
-        .and_then(|o| o.get("value"))
-        .and_then(|d| d.get("/AcroForm"));
-    let mut fields = Vec::new();
-    if let Some(af) = acro_ref.and_then(|v| qpdf_resolve(objects, v)) {
-        if let Some(list) = af.get("/Fields").and_then(|v| qpdf_resolve(objects, v)).and_then(Value::as_array) {
-            for item in list {
-                if let Some(r) = item.as_str().filter(|s| s.ends_with(" R")) {
-                    collect_fields(objects, r, "", 0, &mut fields);
-                }
-            }
-        }
-    }
+    let fields = form_fields(&doc)?;
     serde_json::to_writer(
         File::create(staged)?,
         &json!({"revision": revision, "fields": fields}),
@@ -651,35 +731,45 @@ pub fn fill_forms(src: &str, staged: &Path, patch_path: &str) -> Result<()> {
     let values = patch_doc["values"].as_array().ok_or("Missing form values")?;
     let mut updates = json!({});
     let objects = &doc["qpdf"][1];
-    for item in values.iter().take(500) {
-        let Some(r) = item["ref"].as_str().filter(|s| s.ends_with(" R")) else {
-            continue;
-        };
-        let key = format!("obj:{r}");
-        let Some(mut entry) = objects.get(&key).cloned() else {
-            continue;
-        };
-        let kind = item["kind"].as_str().unwrap_or("text");
-        let val = item["value"].as_str().unwrap_or("");
-        if val.len() > 4096 || val.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
-            return Err("Invalid form field value".into());
+    let fields = form_fields(&doc)?;
+    if values.is_empty() || values.len()>fields.len() { return Err("Invalid number of field changes".into()); }
+    for item in values {
+        let r = item["ref"].as_str().ok_or("Missing field reference")?;
+        let field=fields.iter().find(|f| f["ref"]==r).ok_or("Unknown field")?;
+        if field["readonly"]!=false || field["kind"]!=item["kind"] {return Err("Read-only or mismatched field".into());}
+        let key=format!("obj:{r}");
+        if updates.get(&key).is_some() { return Err("Duplicate field change".into()); }
+        let kind=field["kind"].as_str().unwrap();
+        let val=item["value"].as_str().ok_or("Missing field value")?;
+        if val.len()>4096 || val.chars().any(|c| c.is_control() && !(field["multiline"]==true && matches!(c,'\r'|'\n'|'\t')))
+            || field["maxLen"].as_u64().is_some_and(|n| val.chars().count() as u64>n) {
+            return Err("Invalid form field value or length".into());
         }
-        let dict = entry["value"].as_object_mut().ok_or("Invalid form object")?;
-        if kind == "checkbox" {
-            let on = item["onState"].as_str().filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')).unwrap_or("Yes");
-            let state = if val == "1" || val.eq_ignore_ascii_case("true") || val == on {
-                format!("/{on}")
-            } else {
-                "/Off".to_owned()
-            };
-            dict.insert("/V".into(), json!(state));
-            dict.insert("/AS".into(), json!(state));
-        } else {
-            dict.insert("/V".into(), json!(format!("u:{val}")));
-            // Drop stale appearance stream so viewers regenerate from /V via /NeedAppearances.
-            dict.remove("/AP");
+        let opts=field["options"].as_array().unwrap();
+        if (kind=="radio" || (kind=="choice" && !opts.is_empty())) && !opts.iter().any(|s| s==val) {
+            return Err("Invalid form selection".into());
         }
-        updates[key] = entry;
+        let button=matches!(kind,"checkbox"|"radio");
+        let state=if kind=="checkbox" {
+            match val {
+                "1"|"true"=>field["onState"].as_str().ok_or("Missing checkbox state")?,
+                "0"|"false"=>"Off",
+                _=>return Err("Invalid checkbox value".into()),
+            }
+        } else {val};
+        updates[&key]=objects[&key].clone();
+        let dict=updates[&key]["value"].as_object_mut().ok_or("Invalid field")?;
+        dict.insert("/V".into(),if button {json!(format!("/{state}"))} else {json!(format!("u:{val}"))});
+        if kind=="choice" {dict.remove("/I");}
+        for widget in field["widgets"].as_array().unwrap() {
+            let id=widget.as_str().unwrap();
+            let wk=format!("obj:{id}");
+            if id!=r {updates[&wk]=objects[&wk].clone();}
+            let w=updates[&wk]["value"].as_object_mut().ok_or("Invalid widget")?;
+            if button {
+                w.insert("/AS".into(),if field["states"][id]==state {json!(format!("/{state}"))} else {json!("/Off")});
+            } else {w.remove("/AP");}
+        }
     }
     // Set /NeedAppearances true on /AcroForm so readers draw updated field text.
     if let Some(root_ref) = objects["trailer"]["value"]["/Root"].as_str() {
