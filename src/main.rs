@@ -168,7 +168,7 @@ fn worker(a: &[String]) -> Result<()> {
         "pdf-forms" => pdf_tools::list_forms(src, &staged)?,
         "pdf-fill" => pdf_tools::fill_forms(src, &staged, arg)?,
         "pdf-info" => pdf_tools::read_metadata(src, &staged)?,
-        "pdf-resize" => pdf_tools::resize_pages(src, &staged, arg)?,
+        "pdf-resize" | "pdf-canvas" => pdf_tools::resize_pages(src, &staged, arg, op == "pdf-resize")?,
         "pdf-bookmarks-get" => pdf_tools::read_bookmarks(src, &staged)?,
         "pdf-bookmarks-set" => pdf_tools::write_bookmarks(src, &staged, arg)?,
         "pdf-insert" => pdf_tools::insert_pages(src, &staged, arg, a.get(4).map(String::as_str).unwrap_or("end"))?,

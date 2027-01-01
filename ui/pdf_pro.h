@@ -380,7 +380,8 @@ static void pdf_pro_run_resize(W *w, Doc *d) {
     W *out_w = g_object_get_data(G_OBJECT(box), "out");
     W *spec_w = g_object_get_data(G_OBJECT(box), "resize_spec");
     if (!*TXT(out_w) || !*TXT(spec_w)) { msg(d->s, "Enter output PDF path and target size (e.g. A4, Letter, 600x800)"); return; }
-    job(d->s, NULL, "pdf-resize", TXT(out_w), (char *[]){d->pdf, (char *)TXT(spec_w), NULL}, NULL);
+    const char *op = g_object_get_data(G_OBJECT(w),"canvas-only") ? "pdf-canvas" : "pdf-resize";
+    job(d->s, NULL, op, TXT(out_w), (char *[]){d->pdf, (char *)TXT(spec_w), NULL}, NULL);
 }
 static void pdf_searchable_copy(W *w, Doc *d) {
     W *out = g_object_get_data(G_OBJECT(gtk_widget_get_parent(w)), "out");
@@ -573,7 +574,9 @@ static void pdf_pro_open(W *w, Doc *d) {
     gtk_editable_set_text(GTK_EDITABLE(resize_spec), "A4");
     APP(b, resize_spec);
     g_object_set_data(G_OBJECT(b), "resize_spec", resize_spec);
-    btn(b, NULL, "Resize all pages", pdf_pro_run_resize, d);
+    btn(b, NULL, "Fit visible content to new page size", pdf_pro_run_resize, d);
+    W *canvas = btn(b, NULL, "Change bounds only · may clip or reveal content", pdf_pro_run_resize, d);
+    g_object_set_data(G_OBJECT(canvas), "canvas-only", b);
     APP(b, label("Installed OCR languages · e.g. eng or eng+hin"));
     W *lang = entry("Tesseract language codes");
     gtk_editable_set_text(GTK_EDITABLE(lang), "eng");

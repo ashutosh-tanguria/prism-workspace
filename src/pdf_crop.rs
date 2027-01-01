@@ -113,6 +113,84 @@ fn crop_box(objects: &Value, page: &Value, mut margins: [f64; 4]) -> Result<[f64
     Ok(result)
 }
 
+// Fit the visible box without rasterizing content. Wrap each page independently,
+// since multiple pages may reference the same source streams.
+pub(super) fn fit_pages(doc: &mut Value, width: f64, height: f64) -> Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut next = doc["qpdf"][0]["maxobjectid"]
+        .as_u64()
+        .filter(|v| *v < 2_147_000_000)
+        .ok_or("Invalid object count")?
+        + 1;
+    let pages = doc["pages"]
+        .as_array()
+        .filter(|v| !v.is_empty() && v.len() <= 100_000)
+        .ok_or("Invalid page count")?;
+    let objects = &doc["qpdf"][1];
+    let mut updates = json!({});
+    for page in pages {
+        let key = page["object"].as_str().ok_or("Invalid page reference")?;
+        let original = object(objects, key)?;
+        let [x, y, right, top] = crop_box(objects, original, [0.; 4])?;
+        let rotation = inherited(objects, original, "/Rotate")?
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let (w, h) = if rotation.rem_euclid(180) == 90 {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        if let Some(annotations) = inherited(objects, original, "/Annots")?
+            && !annotations.as_array().is_some_and(Vec::is_empty)
+        {
+            return Err("Fit cannot reposition interactive annotations. Keep the original or use canvas-only resize".into());
+        }
+        let scale = (w / (right - x)).min(h / (top - y));
+        let dx = (w - (right - x) * scale) / 2. - x * scale;
+        let dy = (h - (top - y) * scale) / 2. - y * scale;
+        let mut streams = vec![json!(format!("{next} 0 R"))];
+        let prefix = format!(
+            "q\n{scale:.12} 0 0 {scale:.12} {dx:.9} {dy:.9} cm\n{x:.9} {y:.9} {:.9} {:.9} re W n\n",
+            right - x,
+            top - y
+        );
+        updates[format!("obj:{next} 0 R")] =
+            json!({"stream":{"dict":{},"data":STANDARD.encode(prefix)}});
+        next += 1;
+        for stream in page["contents"].as_array().ok_or("Missing page contents")? {
+            let id = stream.as_str().ok_or("Invalid page content")?;
+            if !objects[format!("obj:{id}")]["stream"].is_object() {
+                return Err("Expected a PDF content stream".into());
+            }
+            streams.push(stream.clone());
+        }
+        streams.push(json!(format!("{next} 0 R")));
+        updates[format!("obj:{next} 0 R")] =
+            json!({"stream":{"dict":{},"data":STANDARD.encode("\nQ\n")}});
+        next += 1;
+        let mut dict = original.clone();
+        dict["/Contents"] = streams.into();
+        dict["/MediaBox"] = json!([0, 0, w, h]);
+        dict["/CropBox"] = json!([0, 0, w, h]);
+        dict["/UserUnit"] = 1.into();
+        for key in ["/TrimBox", "/ArtBox", "/BleedBox"] {
+            if let Some(value) = original.get(key) {
+                let [l, b, r, t] = rectangle(objects, resolve(objects, value)?)?;
+                dict[key] = json!([
+                    l * scale + dx,
+                    b * scale + dy,
+                    r * scale + dx,
+                    t * scale + dy
+                ]);
+            }
+        }
+        updates[format!("obj:{key}")] = json!({"value":dict});
+    }
+    doc["qpdf"][0]["maxobjectid"] = json!(next - 1);
+    doc["qpdf"][1] = updates;
+    Ok(())
+}
+
 pub fn export(src: &str, staged: &Path, spec: &str) -> Result<()> {
     let (range, values) = spec
         .split_once(':')
@@ -173,7 +251,11 @@ fn link_action(target: &str, pages: &[Value]) -> Result<Value> {
             if parts.len() == 3 {
                 let x = parts[0].trim().parse::<f64>().ok();
                 let y = parts[1].trim().parse::<f64>().ok();
-                let z = parts[2].trim().parse::<f64>().ok().filter(|v| *v > 0.0 && *v <= 16.0);
+                let z = parts[2]
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| *v > 0.0 && *v <= 16.0);
                 return Ok(json!({"/S":"/GoTo","/D":[pref,"/XYZ",x,y,z]}));
             }
             return Err("Use #page, #page:fitw, or #page:x,y,zoom".into());
@@ -218,7 +300,9 @@ fn link_action(target: &str, pages: &[Value]) -> Result<Value> {
         || target.len() > 2048
         || !target.bytes().all(|c| c.is_ascii_graphic() && c != 92)
     {
-        return Err("Use an HTTPS URL, mailto: address, #page[:fitw|x,y,zoom] or @named dest".into());
+        return Err(
+            "Use an HTTPS URL, mailto: address, #page[:fitw|x,y,zoom] or @named dest".into(),
+        );
     }
     Ok(json!({"/S":"/URI","/URI":format!("u:{target}")}))
 }
@@ -342,7 +426,13 @@ fn destination(objects: &Value, entry: &Value, pages: &[Value]) -> Option<String
     let index = pages.iter().position(|p| p["object"] == page)?;
     if arr.get(1).and_then(Value::as_str) == Some("/XYZ") && arr.len() >= 5 {
         let fmt = |v: &Value| v.as_f64().map(|x| format!("{x:.2}")).unwrap_or_default();
-        return Some(format!("#{}:{},{},{}", index + 1, fmt(&arr[2]), fmt(&arr[3]), fmt(&arr[4])));
+        return Some(format!(
+            "#{}:{},{},{}",
+            index + 1,
+            fmt(&arr[2]),
+            fmt(&arr[3]),
+            fmt(&arr[4])
+        ));
     }
     if arr.get(1).and_then(Value::as_str) == Some("/FitH") {
         return Some(format!("#{}:fitw", index + 1));

@@ -714,7 +714,7 @@ pub fn fill_forms(src: &str, staged: &Path, patch_path: &str) -> Result<()> {
 }
 
 /// Resize all pages' MediaBox (and CropBox if present) to a standard preset or WxH in points.
-pub fn resize_pages(src: &str, staged: &Path, spec: &str) -> Result<()> {
+pub fn resize_pages(src: &str, staged: &Path, spec: &str, fit: bool) -> Result<()> {
     let source = fs::canonicalize(src)?;
     if fs::metadata(&source)?.len() > 512 << 20 {
         return Err("PDF exceeds 512 MiB".into());
@@ -743,28 +743,26 @@ pub fn resize_pages(src: &str, staged: &Path, spec: &str) -> Result<()> {
         .args(["--json=2", "--json-key=qpdf", "--json-key=pages", "--json-stream-data=none"])
         .arg(&source)
         .stdout(File::create(&meta)?))?;
+    if meta.metadata()?.len() > 32 << 20 { return Err("PDF metadata exceeds 32 MiB".into()); }
     let mut doc: Value = serde_json::from_slice(&fs::read(&meta)?)?;
     if !doc["qpdf"][1]["trailer"]["value"]["/Encrypt"].is_null() {
         return Err("Encrypted documents require an unlocked copy first".into());
     }
-    let pages = doc["pages"].as_array().ok_or("Missing pages")?.clone();
-    let objects = doc["qpdf"][1].as_object().ok_or("Missing qpdf objects")?.clone();
-    let mut updates = json!({});
-    let mbox = json!([0, 0, w, h]);
-    for page in &pages {
-        let Some(key) = page["object"].as_str() else { continue };
-        let obj_key = format!("obj:{key}");
-        if let Some(mut entry) = objects.get(&obj_key).cloned() {
-            if let Some(dict) = entry["value"].as_object_mut() {
-                dict.insert("/MediaBox".into(), mbox.clone());
-                if dict.contains_key("/CropBox") {
-                    dict.insert("/CropBox".into(), mbox.clone());
-                }
-            }
-            updates[obj_key] = entry;
+    if fit {
+        super::pdf_crop::fit_pages(&mut doc,w,h)?;
+    } else {
+        let mut updates = json!({});
+        for page in doc["pages"].as_array().ok_or("Missing pages")? {
+            let key = page["object"].as_str().ok_or("Missing page id")?;
+            let id = format!("obj:{key}");
+            let mut entry = doc["qpdf"][1].get(&id).ok_or("Missing page object")?.clone();
+            let dict = entry["value"].as_object_mut().ok_or("Invalid page object")?;
+            dict.insert("/MediaBox".into(), json!([0,0,w,h]));
+            dict.insert("/CropBox".into(), json!([0,0,w,h]));
+            updates[id] = entry;
         }
+        doc["qpdf"][1] = updates;
     }
-    doc["qpdf"][1] = updates;
     let patch = staged.with_extension("resize-patch.json");
     serde_json::to_writer(File::create(&patch)?, &doc)?;
     run(Command::new("qpdf")
