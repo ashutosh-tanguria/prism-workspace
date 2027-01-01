@@ -2,6 +2,23 @@
 
 Use a separate branch and small Conventional Commits. Include a reproducible example, checks run, and screenshots for visible changes. Use generated fixtures without personal data. Read SECURITY.md and CODE_OF_CONDUCT.md first.
 
+## First contribution
+
+1. Pick a [good first issue](https://github.com/ashutosh-tanguria/prism-workspace/issues?q=is%3Aopen+label%3A%22good+first+issue%22). Check for an existing pull request and describe your approach in the issue.
+2. Fork the repository, then replace YOUR-USERNAME below with your account name.
+
+```sh
+git clone https://github.com/YOUR-USERNAME/prism-workspace.git
+cd prism-workspace
+git switch -c fix/short-description
+```
+
+3. Documentation changes need only a Markdown preview and link checks. For the portable Rust library, install stable Rust and run `cargo test --locked --no-default-features --lib`. This path needs no GTK installation.
+4. For the full desktop, start with the install, build and run commands below. Use a synthetic file you created. Pick checks related to your change. Packaging is optional.
+5. Review `git diff --check`, stage only the intended files, commit and push your branch. Open a pull request against `main` and link the issue. Describe any untested platforms.
+
+For Windows see [the preview](packaging/windows/README.md) and [MSVC build steps](.github/workflows/windows.yml). For Linux packages see [installation and validation](docs/INSTALL.md).
+
 ## Native build
 
 Use modern stable Rust with edition 2024, Bash, GCC, xxd, pkg-config and the development libraries below. Package names are for Ubuntu. Install dependencies only on a machine you manage.
@@ -46,3 +63,7 @@ Run `bash tests/velocity` for independent C reader geometry tests and, when kotl
 Run `bash tests/refinement` for the standalone motion, scheduler, geometry and Kotlin gesture checks. These are not substitutes for `cargo build --locked` and the native regression suites. Android clean-source CI uses the pinned Maven ZXing dependency and Gradle 8.12.1. The project remains GPL-3.0-or-later.
 
 For the optional Office integration check, install python-pptx in your test environment plus LibreOffice Impress, Bubblewrap, coreutils and Poppler. Run `python3 tests/office.py target/debug/prism`. The test creates a temporary two-slide deck. Never attach personal documents to a regression report.
+
+## Distribution source archive
+
+The attached source tarball includes the locked Cargo dependencies. In the extracted folder, run `cargo build --release --locked --offline` with the native prerequisites above. The source snapshot in `linux-0.1.1-src/` corresponds to the unchanged 0.1.1 Linux executable. To build that snapshot in a disposable copy, rename `src` to `preview-src` and rename `linux-0.1.1-src` to `src` first. Keep the default tree for Windows. GitHub's automatic source downloads require Cargo registry access on the first build.

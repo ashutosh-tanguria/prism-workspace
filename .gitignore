@@ -94,3 +94,25 @@ __pycache__/
 .vs/
 .DS_Store
 Thumbs.db
+
+# Local build products outside the staging directories
+/packaging/windows/*.exe
+/packaging/windows/*.lib
+/packaging/arch/*.pkg.tar.*
+/packaging/arch/*.deb
+/packaging/arch/pkg/
+/packaging/arch/src/
+/packaging/fedora/*.rpm
+/apps/android/**/local.properties
+/.envrc
+/.secrets/
+/credentials/
+/signing/
+/*.a
+/*.so
+/*.dylib
+/*.tar
+/*.7z
+/*.dump
+/*.sqlite3-*
+/tmp/

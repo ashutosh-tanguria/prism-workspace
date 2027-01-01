@@ -1,8 +1,8 @@
 # Architecture
-See [portability boundaries](PORTABILITY.md) and the [PR1 transfer contract](docs/CONNECT_PROTOCOL.md). The portable Rust library builds independently from the desktop feature. Continuous PDF sessions reuse a resource-limited Poppler child and retire after 45 seconds of inactivity.
+See [portability boundaries](PORTABILITY.md) and the [PR1 transfer contract](docs/CONNECT_PROTOCOL.md). The [Windows x64 preview](packaging/windows/README.md) uses a small Win32 host, OS PDF and image decoders and the Rust prism-core process. GTK remains the Linux desktop. The portable Rust library builds independently from the desktop feature. Continuous PDF sessions reuse a resource-limited Poppler child and retire after 45 seconds of inactivity.
 
 
-One Cargo package owns argument routing, file transformations and output publication. build.rs links a GTK4 translation unit split by feature. The installed runtime already includes GSK and GStreamer. C avoids compiling a large binding crate on this memory-constrained host but increases lifetime review requirements. Qt is viable, switching would discard GtkSourceView and current work. No comparative toolkit benchmarks.
+One Cargo package owns argument routing, file transformations and output publication. build.rs links a GTK4 translation unit split by feature. GTK provides GSK. Media backends depend on the installed system. C avoids compiling a large binding crate on this memory-constrained host but increases lifetime review requirements. Qt is viable, switching would discard GtkSourceView and current work. No comparative toolkit benchmarks.
 
 Prefer short-lived workers over loading Office and PDF engines into the UI. Direct Cairo drawing avoids a browser dependency. SQLite stores local state, with serialized board data designed around JSON Canvas nodes. Android uses Kotlin and platform document grants to avoid ABI packaging for Rust. Keep the transfer wire contract independent of platform renderers.
 

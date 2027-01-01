@@ -1,5 +1,6 @@
 ---
 name: Report a defect
+labels: bug
 about: Reproduce an unexpected result with safe sample data
 ---
 ## Version, OS, display backend or Android API
