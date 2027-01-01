@@ -1,5 +1,13 @@
 # PRISM — Engineering Progress
 
+## Development resumed from 416b260 · 1 January 2027
+
+- Studio now keeps picture opacity in percent and quarter-turn rotation independent from frame angles. Picture adjustments add resettable ellipse, diamond and rounded masks. PPTX carries object orientation and solid color alpha. ODP content copies carry positioned text and internal PNG pictures and reject unsupported layer types. Unsupported ODP styling, arbitrary master layouts, group transforms and full Office fidelity remain open.
+- PDF Studio shapes Unicode seed text with Pango, checks overflow and creates flattened searchable copies offline. OCR works page by page and rejects missing models. This machine has English recognition only. The original seed preserved π, while OCR rendered it as tt. Nested outlines preserve page targets through insertion. Bookmark editing normalizes page destinations to Fit and expands the tree. Insertion preserves the primary catalog, not the inserted file's document-level features.
+- Pocket adds paper sizes, orientation, multi-page creation and insertion, reverse and repeated ranges, Unicode ActualText for invisible OCR, one renderer per image or raster export, and a JPEG budget. Physical results are unverified.
+- Focused checks passed with cargo build --locked, python3 tests/layer_exchange.py target/debug/prism, bash tests/pdf_ocr.sh target/debug/prism, python3 tests/pdf_outline.py target/debug/prism and offline compileReleaseKotlin. Use ANDROID_HOME=$HOME/Projects/Arovia/.runtime/sdk with cached Gradle 8.12, --max-workers=1 and -Dorg.gradle.jvmargs=-Xmx1536m.
+- Work remains in both phases. Continue from the section rows in COMPLETION.md. No WAN or NAT qualification, NSS identity verification, independent secure-redaction review, physical gesture testing or other-platform qualification in this pass. No installation or release.
+
 ## Phase I functional closure (continued) · 1 January 2027 · development/prism-integration-1231
 
 Resumed from `c1001aa` on `development/prism-integration-1231`. Closed remaining actionable Phase I functional gaps:

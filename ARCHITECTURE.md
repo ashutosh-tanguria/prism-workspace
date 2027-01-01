@@ -62,3 +62,7 @@ The GTK worker and Pocket share a ZIP envelope containing UTF-8 space.json and f
 
 ### Pocket library boundaries
 DocumentSearch reads app-owned incoming, export, embedded Space and paired files on demand. Search opens PDF and PPTX locations directly and identifies paragraph or sheet references for Office hits. It limits Office/PDF inputs to 16 MiB and PDFs to 200 pages. MediaStore enumeration uses names. LocalFiles stages ZIP extraction in a hidden directory before a single publish. Extraction refuses hidden or ambiguous path components, more than 16 levels, 2048 entries or 440 MiB expanded. ZIP creation flattens the selected files with collision suffixes. Trash retains the source subtree under a unique recovery ID.
+
+### Layer units and interchange
+
+Picture layers (type 4) store rotation as quarter turns and opacity as 0–100. Their outer frameRotation uses degrees. Other layers use rotation in degrees and opacity in 0.05–1. Picture mask values 0–3 select none, ellipse, diamond and rounded corners in cropped normalized coordinates. Office picture copies bake adjustment pixels. Keep the PRISM source for reversible edits. ODP picture references resolve only inside the package through the bounded Office decoder. Presentation frame geometry uses points. ODP is a content copy with limited styling.

@@ -1,5 +1,11 @@
 # Zenith acceptance ledger
 
+### Development metrics · 1 January 2027
+
+Run `python3 scripts/coverage.py` for the current totals. Add `--refresh` to regenerate the subsystem table from the individual rows. Phase I uses A–J, M, N, O and Q. Phase II uses K, L and P as a proxy for craftsmanship. Mixed requirements retain their original sections. R contributes to the full weighted roadmap only. The later dated and stopped entries below are historical.
+
+Image opacity, PDF creation and offline OCR have implementation evidence with remaining UI checks. No new verified rows. See PROGRESS.md for format limitations and commands.
+
 Baseline da2a784. Each section shares its implementation or target path and prior evidence in PROGRESS.md. An open row requires finishing the named behavior and demonstrating it end to end on representative inputs. In progress includes partial coverage. A dash means no sufficient evidence recorded. Verified counts toward implementation alongside Implemented but unverified. Each section splits its weight equally across its rows. Run python3 scripts/coverage.py for totals. Release requires all security, device, packaging, license and compatibility gates. Preserve compatibility paths and GPL-3.0-or-later. No stable release or public APK until gates pass.
 
 
@@ -29,31 +35,31 @@ Resumed from `cf1ec1e` and closed remaining Phase I functional gaps across deskt
 
 The full ledger includes recent PDF, Office, Sheets, Pocket, library and continuity work. Desktop connector editing advances a partial Spaces row. No acceptance changes or new functional checks in this packaging pass. The three blocked rows require physical pinch input. WAN, provider recovery and fidelity checks remain pending.
 
-### Engineering snapshot · 2026-12-31
+### Engineering snapshot · 1 January 2027
 
 All 366 rows retain their original names and weights. Each row below has one disposition. Partial means In progress. Pending means Not implemented. Built includes Verified and Implemented but unverified only. Partial work receives no completion credit. Percentages within a subsystem use its own row count. Overall scores use the original section weights.
 
 | Subsystem | Rows | Built | Verified | Verified rows | Built only | Partial | Blocked | Pending |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | A. Native foundation | 17 | 11.76% | 11.76% | 2 | 0 | 15 | 0 | 0 |
-| B. Independent PDF engine and reader | 24 | 12.50% | 12.50% | 3 | 0 | 19 | 2 | 0 |
+| B. Independent PDF engine and reader | 24 | 16.67% | 12.50% | 3 | 1 | 18 | 2 | 0 |
 | C. Native Office engines | 19 | 0.00% | 0.00% | 0 | 0 | 19 | 0 | 0 |
-| D. PRISM Docs | 17 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 0 |
-| E. PRISM Slides | 18 | 0.00% | 0.00% | 0 | 0 | 18 | 0 | 0 |
-| F. PRISM Sheets | 18 | 22.22% | 11.11% | 2 | 2 | 14 | 0 | 0 |
-| G. Creative Studio and graphics | 14 | 0.00% | 0.00% | 0 | 0 | 14 | 0 | 0 |
-| H. PDF Studio Pro | 19 | 10.53% | 0.00% | 0 | 2 | 17 | 0 | 0 |
-| I. Spaces 2.0 | 26 | 0.00% | 0.00% | 0 | 0 | 26 | 0 | 0 |
-| J. File management and Spotlight | 24 | 0.00% | 0.00% | 0 | 0 | 24 | 0 | 0 |
-| K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 8 | 0 | 19 |
-| L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 13 | 0 | 4 |
+| D. PRISM Docs | 17 | 5.88% | 0.00% | 0 | 1 | 16 | 0 | 0 |
+| E. PRISM Slides | 18 | 5.56% | 0.00% | 0 | 1 | 17 | 0 | 0 |
+| F. PRISM Sheets | 18 | 27.78% | 11.11% | 2 | 3 | 13 | 0 | 0 |
+| G. Creative Studio and graphics | 14 | 14.29% | 0.00% | 0 | 2 | 12 | 0 | 0 |
+| H. PDF Studio Pro | 19 | 42.11% | 0.00% | 0 | 8 | 11 | 0 | 0 |
+| I. Spaces 2.0 | 26 | 3.85% | 0.00% | 0 | 1 | 25 | 0 | 0 |
+| J. File management and Spotlight | 24 | 8.33% | 0.00% | 0 | 2 | 22 | 0 | 0 |
+| K. Project Fluid — exceptional UI | 27 | 0.00% | 0.00% | 0 | 0 | 14 | 0 | 13 |
+| L. Motion engineering | 18 | 5.56% | 5.56% | 1 | 0 | 14 | 0 | 3 |
 | M. PRISM Pocket — Android | 27 | 0.00% | 0.00% | 0 | 0 | 26 | 1 | 0 |
 | N. Connect and Continuity | 26 | 3.85% | 3.85% | 1 | 0 | 25 | 0 | 0 |
 | O. Cross-platform architecture | 14 | 0.00% | 0.00% | 0 | 0 | 14 | 0 | 0 |
 | P. Performance and system efficiency | 18 | 0.00% | 0.00% | 0 | 0 | 15 | 0 | 3 |
 | Q. Security and reliability | 17 | 0.00% | 0.00% | 0 | 0 | 17 | 0 | 0 |
 | R. Professional open-source release | 23 | 43.48% | 26.09% | 6 | 4 | 10 | 0 | 3 |
-| **Weighted overall** | **366** | **5.27%** | **3.51%** | 15 | 8 | 311 | 3 | 29 |
+| **Weighted overall** | **366** | 9.87% | 3.51% | 15 | 23 | 303 | 3 | 22 |
 
 ## A. Native foundation (8) · `src/lib.rs`
 
@@ -208,9 +214,9 @@ Text, images and vector objects. | In progress | —
 Layers and grouping. | In progress | Named groups, group movement, resizing and geometry edits checked against locked members and page bounds. Interaction checks pending.
 Object locking. | In progress | Art object lock prevents transforms, text edits, stacking and deletion. Interaction pending.
 Crop, rotate, resize and flip. | In progress | —
-Image opacity. | In progress | —
+Image opacity. | Implemented but unverified | Picture adjustment and object dialogs use 0–100 percent. Cairo and Office output now apply opacity once. tests/layer_exchange.py checked masked PNG alpha in PPTX and ODP. GTK reopen pending.
 Brightness and contrast. | In progress | Project parameters, Cairo preview and Office PNG export. Colour fidelity pending.
-Non-destructive effects. | In progress | Source pixels retained for grayscale, opacity, crop and tone changes. Reopen and export evidence pending.
+Non-destructive effects. | In progress | Source pixels retained for ellipse, diamond and rounded masks, grayscale, opacity, crop and tone changes. Reopen and export evidence pending.
 Custom backgrounds. | In progress | Page colour picker and persisted slideBackground. Interchange and visual checks pending.
 Rulers, guides and snapping. | Implemented but unverified | Page grid interval, coordinate labels, drag snapping, object/page alignment guides and persistent movable vertical/horizontal guides with undo. Compiles; pointer interaction unverified.
 Reliable transformations. | In progress | ui/create · test representative multi-page projects and exports
@@ -221,7 +227,7 @@ PNG, SVG and PDF exports where appropriate. | In progress | SVG current artboard
 
 Requirement | Status | Evidence and remaining work
 ---|---|---
-PDF creation. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
+PDF creation. | Implemented but unverified | Blank and Unicode text-seeded pages, 1–200 pages, named or custom sizes. tests/pdf_ocr.sh checked Unicode extraction and rejection of overflow. GTK interaction pending.
 Images to PDF. | In progress | Rust JPEG and PNG path on desktop and portable CLI. Two RGBA pages and masks passed structural checks. Other formats use desktop compatibility path.
 Merge and split. | Implemented but unverified | merge via qpdf and split into chunked page PDFs into a new folder; split CLI checked with qpdf. GTK control unverified.
 Extract and insert pages. | In progress | —
@@ -235,7 +241,7 @@ Metadata and bookmarks. | In progress | Desktop Info and Pocket metadata and boo
 Links. | In progress | PDF Studio adds internal page or HTTPS regions to a copy. Worker added, listed, retargeted and removed links on a copy, rejected a stale revision and preserved a second HTTPS link. GTK navigation and other destination types pending.
 Password protection. | In progress | Desktop qpdf and Pocket PDFBox AES-256. Interoperability and security review outstanding.
 Forms and form filling. | In progress | Pocket AcroForm text, choices and buttons. XFA excluded. Unverified.
-Offline OCR where supported. | In progress | See PROGRESS.md and tests/workflows.py. Expand representative workloads
+Offline OCR where supported. | Implemented but unverified | Desktop text and flattened searchable PDF copies with installed Tesseract models. tests/pdf_ocr.sh checked both pages and missing model rejection. English OCR misread π. GTK interaction pending.
 Print. | Implemented but unverified | GTK print dialog for the source PDF. Local ink must be exported first.
 Visual signatures. | Implemented but unverified | Typed signature text and PNG/JPEG drawn-signature overlays through PDF Studio Pro controls and workers. Compiles; UI unverified.
 Certificate signing and validation where supported. | In progress | Poppler CAdES signing and offline reports wired. NSS database unavailable here. Credentialed workflow unverified.
@@ -321,12 +327,12 @@ Useful error states. | Not implemented | —
 Accessible empty states. | Not implemented | —
 Appearance Studio. | In progress | —
 Light, dark and system appearance. | In progress | —
-Burgundy Noir. | Not implemented | —
-Smoky purple. | Not implemented | —
-Espresso brown. | Not implemented | —
-Graphite. | Not implemented | —
-Frosted ivory. | Not implemented | —
-Adjustable tint and transparency. | Not implemented | —
+Burgundy Noir. | In progress | ui/style.h desktop palette and controls. Cross-screen and Pocket consistency pending.
+Smoky purple. | In progress | ui/style.h desktop palette and controls. Cross-screen and Pocket consistency pending.
+Espresso brown. | In progress | ui/style.h desktop palette and controls. Cross-screen and Pocket consistency pending.
+Graphite. | In progress | ui/style.h desktop palette and controls. Cross-screen and Pocket consistency pending.
+Frosted ivory. | In progress | ui/style.h desktop palette and controls. Cross-screen and Pocket consistency pending.
+Adjustable tint and transparency. | In progress | ui/style.h desktop palette and controls. Cross-screen and Pocket consistency pending.
 Native compositor blur where supported. | Not implemented | —
 Efficient simulated materials elsewhere. | In progress | —
 High contrast and reduced motion. | In progress | —
@@ -345,7 +351,7 @@ Rapid-click retargeting. | In progress | Omni frame observations in PROGRESS.md 
 No duplicate selection backgrounds. | Verified | PROGRESS.md · Apex / Omni (single-file LAN, Ubuntu and Android scope)
 Elastic Android navigation. | In progress | —
 Sidebar expansion and collapse. | In progress | —
-Tab transitions. | Not implemented | —
+Tab transitions. | In progress | ui/tab_motion.h frame-clock indicator. Interruption and reduced-motion acceptance pending.
 Segmented controls. | Not implemented | —
 Popover transitions. | Not implemented | —
 Contextual toolbar motion. | In progress | —
@@ -376,7 +382,7 @@ Image viewing and editing. | In progress | —
 Media playback. | In progress | —
 Supported Office viewing. | In progress | Physical PPTX swipe and ink passed. Simplified rendering. Binary PPT opens in a bounded text-only view; device check pending.
 Document scanning. | In progress | Camera2, automatic/manual capture, gallery, page editing, bundled OCR, searchable PDF, sharing and queued sync integrated. Physical operation unverified.
-PDF creation and utilities. | In progress | PROGRESS.md · reader baseline only. Verify across input types and layouts
+PDF creation and utilities. | In progress | Pocket creation and insertion, ordered repeated ranges, searchable export. Device acceptance pending.
 Notes and drawing. | In progress | Notebook.kt and tests/NotebookChecks.kt · history, recovery and bounded UTF-8 import. Signed device UI observed. Recovery interaction and drawing still pending.
 Spaces. | In progress | SpacesScreen.kt · cards, nested boards, note editing, page targets and relinking integrated. Bundles and device qualification open.
 Practical native authoring. | In progress | OfficeScreens.kt · DOCX, XLSX and CSV subset. Rich round-trip fidelity open.
