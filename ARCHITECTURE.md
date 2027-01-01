@@ -66,3 +66,7 @@ DocumentSearch reads app-owned incoming, export, embedded Space and paired files
 ### Layer units and interchange
 
 Picture layers (type 4) store rotation as quarter turns and opacity as 0–100. Their outer frameRotation uses degrees. Other layers use rotation in degrees and opacity in 0.05–1. Picture mask values 0–3 select none, ellipse, diamond and rounded corners in cropped normalized coordinates. Office picture copies bake adjustment pixels. Keep the PRISM source for reversible edits. ODP picture references resolve only inside the package through the bounded Office decoder. Presentation frame geometry uses points. ODP is a content copy with limited styling.
+
+### Pocket OpenDocument boundaries
+
+Pocket reads UTF-8 OpenDocument content through a namespace-aware SAX handler with depth and expansion budgets. It excludes DTDs and external entities. ODT maps to editable paragraphs, ODS to sparse cells with a limited local formula vocabulary, and ODP to a text-only Deck. Content copies omit embedded resources and detailed styling. The portable exchange check uses the desktop converter to produce fixtures and independently reopen Pocket exports. Run `bash tests/pocket_exchange.sh` after building desktop debug and compiling release Kotlin. Set ANDROID_HOME to the local SDK and KOTLIN_STDLIB to the runtime JAR.

@@ -81,6 +81,7 @@ internal fun DocxScreen(onBack: () -> Unit, initialUri: Uri? = null) {
             try {
                 val model = DocxModel(paragraphs.toMutableList(), filename.substringBeforeLast('.'))
                 val bytes = when (kind) {
+                    "odt" -> withContext(Dispatchers.IO) { OpenDocumentWriter.document(model) }
                     "docx" -> withContext(Dispatchers.IO) { DocxEngine.write(model) }
                     "txt" -> paragraphs.joinToString("\n\n") { p ->
                         (if (p.list) "• " else "") + p.text
@@ -95,10 +96,11 @@ internal fun DocxScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Share document")
                 } else {
                     val outName = when (kind) {
+                        "odt" -> safeFileName(filename.substringBeforeLast('.') + ".odt")
                         "txt" -> safeFileName(filename.substringBeforeLast('.') + ".txt")
                         else -> safeFileName(filename.substringBeforeLast('.') + ".docx")
                     }
-                    val mime = if (kind == "txt") "text/plain" else
+                    val mime = if (kind == "odt") "application/vnd.oasis.opendocument.text" else if (kind == "txt") "text/plain" else
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     withContext(Dispatchers.IO) { saveToDownloads(context, bytes, outName, mime) }
                     if (kind == "docx" && paragraphs == model.paragraphs) dirty = false
@@ -125,6 +127,7 @@ internal fun DocxScreen(onBack: () -> Unit, initialUri: Uri? = null) {
         }
         ChipRow {
             ActionButton("Save DOCX", primary = true, enabled = !busy) { save("docx") }
+            ActionButton("ODT · text and headings", enabled = !busy) { save("odt") }
             ActionButton("Save text", enabled = !busy) { save("txt") }
             ActionButton("Share", enabled = !busy) { save("share") }
             ActionButton("+ Paragraph") {
@@ -299,6 +302,8 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                 val sheet = wb.sheets.getOrNull(sheetIndex) ?: wb.sheets.first()
                 val (bytes, mime, outName) = withContext(Dispatchers.IO) {
                     when (kind) {
+                        "ods" -> Triple(OpenDocumentWriter.workbook(wb), "application/vnd.oasis.opendocument.spreadsheet",
+                            safeFileName(filename.substringBeforeLast('.') + ".ods"))
                         "csv" -> Triple(SheetEngine.writeCsv(sheet, wb), "text/csv",
                             safeFileName(filename.substringBeforeLast('.') + "-${sheet.name}.csv"))
                         else -> Triple(SheetEngine.writeXlsx(wb),
@@ -395,6 +400,7 @@ internal fun SheetsScreen(onBack: () -> Unit, initialUri: Uri? = null) {
             ActionButton("Col ▶", enabled = colStart + 5 < 16384) { colStart = (colStart + 6).coerceAtMost(16379) }
             ActionButton("Row ▲", enabled = rowStart > 1) { rowStart = (rowStart - 24).coerceAtLeast(1) }
             ActionButton("Row ▼", enabled = rowStart + 23 < 1048576) { rowStart = (rowStart + 24).coerceAtMost(1048553) }
+            ActionButton("ODS · values and local formulas", enabled = !busy) { save("ods") }
             ActionButton("CSV") { save("csv") }
             ActionButton("Share") { save("share") }
         }

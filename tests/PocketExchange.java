@@ -37,6 +37,8 @@ class PocketExchange {
             assert doc.getParagraphs().get(0).getText().equals("A & B");
             var wb = SheetEngine.INSTANCE.parseXlsx(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[1]))).getFirst();
             assert wb.getSheets().get(0).getCells().get("B2").getInput().equals("=SUM(A1:A2)");
+            java.nio.file.Files.write(java.nio.file.Path.of(args[0]+".odt"), OpenDocumentWriter.INSTANCE.document(doc));
+            java.nio.file.Files.write(java.nio.file.Path.of(args[1]+".ods"), OpenDocumentWriter.INSTANCE.workbook(wb));
             var slides = OpenDocument.INSTANCE.slides(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[2])));
             assert slides.equals(List.of("Opening"));
         }

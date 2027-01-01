@@ -15,3 +15,13 @@ PY
 classes=apps/android/build/tmp/kotlin-classes/release
 cp="$classes:${KOTLIN_STDLIB:?Set KOTLIN_STDLIB to the Kotlin runtime jar}:${ANDROID_HOME:?}/platforms/android-35/android.jar"
 java -ea -cp "$cp" tests/PocketExchange.java "$temp/0" "$temp/3" "$temp/1"
+target/debug/prism convert office-import "$temp/doc" "$temp/0.odt"
+target/debug/prism convert office-import "$temp/book" "$temp/3.ods"
+python3 - "$temp" <<'PY'
+import json,sys
+from pathlib import Path
+root = Path(sys.argv[1])
+assert json.loads((root/"doc").read_text())["pages"][0]["body"] == "# A & B"
+assert json.loads((root/"book").read_text())["pages"][0]["cells"]["B2"] == "=SUM(A1:A2)"
+print("Pocket to desktop ODT and ODS passed")
+PY

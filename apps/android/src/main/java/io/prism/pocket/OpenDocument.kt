@@ -33,6 +33,18 @@ internal object OpenDocument {
         return slides
     }
 
+    private val functions = setOf("SUM","AVERAGE","COUNT","MIN","MAX","ABS","ROUND","IF","AND","OR","DATE")
+    private val call = Regex("[A-Za-z][A-Za-z0-9]*\\s*\\(")
+    fun localFormula(expr: String): String {
+        require(expr.length in 5..1024 && expr.startsWith("of:="))
+        val raw = expr.drop(4).replace("[.", "").replace(":.",":").replace("]","")
+        require(raw.all { it in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz$+-*/().:; %<>=^" } &&
+            call.findAll(raw).all { it.value.dropLast(1).trim().uppercase() in functions }) {
+            "Unsupported OpenFormula expression. Use XLSX or open on desktop."
+        }
+        return "="+raw.replace(';',',')
+    }
+
     private fun parse(parts: Map<String,ByteArray>, kind: String): Reader {
         require(parts["mimetype"]?.decodeToString()?.trim() == mime+kind) { "Wrong OpenDocument type" }
         val xml = requireNotNull(parts["content.xml"]).decodeToString(throwOnInvalidSequence = true)
@@ -108,13 +120,8 @@ internal object OpenDocument {
                     val expr = a.getValue(table,"formula")
                     cellValue = when {
                         expr != null -> {
-                            require(rows == 1 && columns == 1 && expr.length <= 1024 && expr.startsWith("of:="))
-                            val raw = expr.drop(4).replace("[.", "").replace(":. ",":").replace(":.",":").replace("]","")
-                            require(raw.all { it in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz$+-*/().:; %<>=^" } &&
-                                Regex("[A-Za-z][A-Za-z0-9]*\\s*\\(").findAll(raw).all {
-                                    it.value.dropLast(1).trim().uppercase() in setOf("SUM","AVERAGE","COUNT","MIN","MAX","ABS","ROUND","IF","AND","OR","DATE")
-                                }) { "Unsupported OpenFormula expression. Open on desktop." }
-                            "="+raw.replace(';',',')
+                            require(rows == 1 && columns == 1)
+                            localFormula(expr)
                         }
                         else -> when (a.getValue(office,"value-type")) {
                             "float","currency","percentage" -> requireNotNull(a.getValue(office,"value")).also { require(it.toDouble().isFinite()) }
